@@ -1,0 +1,7 @@
+add_executable(PirateBattle main.cpp Battle.h Battle.cpp Ocean.cpp Shaders/Water.vert Shaders/Water.frag)
+target_link_libraries(PirateBattle PRIVATE OpenSandboxRender glfw imgui)
+target_compile_definitions(PirateBattle PRIVATE PIRATE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/")
+set_target_properties(PirateBattle PROPERTIES FOLDER "Applications")
+if(MSVC)
+    target_compile_options(PirateBattle PRIVATE /utf-8)
+endif()

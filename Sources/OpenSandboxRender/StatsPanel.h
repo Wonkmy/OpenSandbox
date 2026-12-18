@@ -54,6 +54,8 @@ namespace OpenSandbox::Render
         bool vsync = true, reset = false, discardGPU = false;
 
     public:
+        // 游戏可默认隐藏面板，工具仍默认显示。
+        explicit StatsPanel(bool show = true) : visible(show) {}
         bool VSync() const { return vsync; }
         void StartLoop() { loopStart = Clock::now(); }
 
