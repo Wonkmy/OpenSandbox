@@ -30,6 +30,14 @@ namespace OpenSandbox::Context
 	class Driver
 	{
 	public:
+		struct DrawStats
+		{
+			uint64_t calls = 0, batches = 0, triangles = 0;
+			uint64_t vertices = 0, indices = 0;
+			bool indirect = false, unknownBatches = false;
+		};
+		const DrawStats& GetDrawStats() const { return m_drawStats; }
+
 		Driver(const Settings::DriverSettings& p_driverSettings);
 		~Driver() = default;
 
@@ -69,6 +77,8 @@ namespace OpenSandbox::Context
 		float GetMaxAnisotropy() const;
 
 	private:
+		DrawStats m_drawStats;
+		void CountDraw(Settings::EPrimitiveMode mode, uint32_t count, uint32_t instances, bool indexed);
 		void SetPipelineState(Data::PipelineState p_state, bool p_force = false);
 		void ResetPipelineState();
 

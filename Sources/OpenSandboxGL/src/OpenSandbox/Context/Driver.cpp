@@ -115,7 +115,29 @@ OpenSandbox::Context::Driver::Driver(const Settings::DriverSettings& p_driverSet
 
 void OpenSandbox::Context::Driver::OnFrameCompleted()
 {
+	m_drawStats = {};
 	ResetPipelineState();
+}
+
+void OpenSandbox::Context::Driver::CountDraw(Settings::EPrimitiveMode mode, uint32_t count, uint32_t instances, bool indexed)
+{
+	using Mode = Settings::EPrimitiveMode;
+	++m_drawStats.calls;
+	++m_drawStats.batches;
+	// 索引引用次数与网格实际顶点数分开记录。
+	auto& total = indexed ? m_drawStats.indices : m_drawStats.vertices;
+	total += uint64_t(count) * instances;
+	uint64_t triangles = 0;
+	switch (mode)
+	{
+	case Mode::TRIANGLES: triangles = count / 3; break;
+	case Mode::TRIANGLE_STRIP:
+	case Mode::TRIANGLE_FAN: triangles = count > 2 ? count - 2 : 0; break;
+	case Mode::TRIANGLES_ADJACENCY: triangles = count / 6; break;
+	case Mode::TRIANGLE_STRIP_ADJACENCY: triangles = count >= 6 ? count / 2 - 2 : 0; break;
+	default: break;
+	}
+	m_drawStats.triangles += triangles * instances;
 }
 
 void OpenSandbox::Context::Driver::SetViewport(int32_t p_x, int32_t p_y, uint32_t p_width, uint32_t p_height)
@@ -191,6 +213,7 @@ void OpenSandbox::Context::Driver::Draw(OpenSandbox::Data::PipelineState p_pipel
 	{
 		glDrawArraysInstanced(static_cast<GLenum>(p_primitiveMode), 0, static_cast<GLsizei>(p_vertexCount), static_cast<GLsizei>(p_instances));
 	}
+	CountDraw(p_primitiveMode, p_vertexCount, p_instances, false);
 
 	p_vertexArray.Unbind();
 }
@@ -214,6 +237,7 @@ void OpenSandbox::Context::Driver::DrawIndexed(OpenSandbox::Data::PipelineState 
 	{
 		glDrawElementsInstanced(static_cast<GLenum>(p_primitiveMode), static_cast<GLsizei>(p_indexCount), static_cast<GLenum>(p_indexType), nullptr, static_cast<GLsizei>(p_instances));
 	}
+	CountDraw(p_primitiveMode, p_indexCount, p_instances, true);
 
 	p_vertexArray.Unbind();
 }
@@ -231,6 +255,9 @@ void OpenSandbox::Context::Driver::MultiDrawIndexedIndirect(OpenSandbox::Data::P
 
 	glBindBuffer(GL_DRAW_INDIRECT_BUFFER, p_commandBuffer.GetID());
 	glMultiDrawElementsIndirect(static_cast<GLenum>(p_primitiveMode), static_cast<GLenum>(p_indexType), nullptr, static_cast<GLsizei>(p_drawCount), sizeof(OpenSandbox::Data::DrawElementsIndirectCommand));
+	++m_drawStats.calls;
+	m_drawStats.batches += p_drawCount;
+	m_drawStats.indirect = true;
 	glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);
 
 	p_vertexArray.Unbind();
@@ -250,6 +277,10 @@ void OpenSandbox::Context::Driver::MultiDrawIndexedIndirectCount(OpenSandbox::Da
 	glBindBuffer(GL_DRAW_INDIRECT_BUFFER, p_commandBuffer.GetID());
 	glBindBuffer(GL_PARAMETER_BUFFER, p_countBuffer.GetID());
 	glMultiDrawElementsIndirectCount(static_cast<GLenum>(p_primitiveMode), static_cast<GLenum>(p_indexType), nullptr, 0, static_cast<GLsizei>(p_maxDrawCount), sizeof(OpenSandbox::Data::DrawElementsIndirectCommand));
+	// 实际批次数由 GPU 决定，避免同步回读命令缓冲。
+	++m_drawStats.calls;
+	m_drawStats.indirect = true;
+	m_drawStats.unknownBatches = true;
 	glBindBuffer(GL_PARAMETER_BUFFER, 0);
 	glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);
 

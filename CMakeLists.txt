@@ -7,6 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(OPENSANDBOX_BUILD_FRAMEWORK "Build the OpenSandbox framework on top of the OpenGL wrapper" ON)
 option(OPENSANDBOX_BUILD_SANDBOX "Build the Sandbox application and its experiments" ON)
+option(OPENSANDBOX_BUILD_FLUID_TOOL "Build the standalone fluid editor" ${OPENSANDBOX_BUILD_FRAMEWORK})
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     set_property(GLOBAL PROPERTY USE_FOLDERS ON)
@@ -36,8 +37,12 @@ if(NOT TARGET glad)
 endif()
 
 add_subdirectory(Sources/OpenSandboxGL)
+add_subdirectory(Sources/OpenSandboxRender)
 
-if(OPENSANDBOX_BUILD_FRAMEWORK)
+# 批处理创建的独立工具也需要 GLFW 和 ImGui。
+file(GLOB TOOL_PROJECTS CONFIGURE_DEPENDS "Sources/Applications/*/CMakeLists.txt")
+# if(OPENSANDBOX_BUILD_FRAMEWORK OR OPENSANDBOX_BUILD_FLUID_TOOL)
+if(OPENSANDBOX_BUILD_FRAMEWORK OR OPENSANDBOX_BUILD_FLUID_TOOL OR TOOL_PROJECTS)
     set(GLFW_BUILD_DOCS     OFF CACHE BOOL "" FORCE)
     set(GLFW_BUILD_TESTS    OFF CACHE BOOL "" FORCE)
     set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -61,7 +66,18 @@ if(OPENSANDBOX_BUILD_FRAMEWORK)
     target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
     target_link_libraries(imgui PUBLIC glfw)
     set_target_properties(imgui PROPERTIES FOLDER "Dependencies")
+endif()
 
+if(OPENSANDBOX_BUILD_FLUID_TOOL)
+    add_subdirectory(Sources/FluidTool)
+endif()
+
+foreach(TOOL_FILE IN LISTS TOOL_PROJECTS)
+    get_filename_component(TOOL_DIR "${TOOL_FILE}" DIRECTORY)
+    add_subdirectory("${TOOL_DIR}")
+endforeach()
+
+if(OPENSANDBOX_BUILD_FRAMEWORK)
     add_subdirectory(Sources/OpenSandbox)
 
     if(OPENSANDBOX_BUILD_SANDBOX)
