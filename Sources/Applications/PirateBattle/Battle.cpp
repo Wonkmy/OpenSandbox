@@ -371,8 +371,15 @@ void Battle::Hud()
         ImVec2 p = project(hit.pos,0.65f);
         ui->AddCircle(p,7+24*t,IM_COL32(255,hit.damage?165:245,hit.damage?67:255,int(255*(1-t))),24,4);
     }
+    // 在瞄准点和炮弹之后绘制，避免遮住玩家血条。受击只闪边框，血量保持绿色。
+    const ImVec2 hpPos = project(player.pos, player.height + 4.1f);
+    const float hpRatio = std::clamp(float(player.hp) / rules.playerHP, 0.f, 1.f);
+    ui->AddRectFilled({hpPos.x-38, hpPos.y-6}, {hpPos.x+38, hpPos.y+6}, navy, 5);
+    ui->AddRectFilled({hpPos.x-36, hpPos.y-4}, {hpPos.x-36+72*hpRatio, hpPos.y+4},
+                      IM_COL32(76, 232, 122, 255), 3);
     if (player.hit > 0)
     {
+        ui->AddRect({hpPos.x-38, hpPos.y-6}, {hpPos.x+38, hpPos.y+6}, ivory, 5, 0, 2);
         ui->AddRect({3,3},{w-3,h-3},IM_COL32(255,72,36,int(player.hit*560)),0,0,8);
     }
 
