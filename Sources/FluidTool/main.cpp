@@ -63,6 +63,13 @@ static void Run(GLFWwindow* window)
 
 int main()
 {
+#ifdef OPENSANDBOX_PORTABLE
+    extern bool UsePortableDirectory();
+    if (!UsePortableDirectory())
+    {
+        return 1;
+    }
+#endif
     glfwSetErrorCallback([](int, const char* message) { std::cerr << message << '\n'; });
     if (!glfwInit())
     {

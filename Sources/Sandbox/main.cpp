@@ -11,6 +11,13 @@
 
 int main(int p_argc, char** p_argv)
 {
+#ifdef OPENSANDBOX_PORTABLE
+    extern bool UsePortableDirectory();
+    if (!UsePortableDirectory())
+    {
+        return 1;
+    }
+#endif
 	OpenSandbox::Core::Sandbox sandbox({ .Title = "OpenSandbox" });
 
 	sandbox.RegisterExperiment<Sandbox::Experiments::TriangleExperiment>("Triangle", "Vertex buffer, index buffer and vertex array. Edit the shaders while it runs, they reload when saved.");
