@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(OpenSandbox LANGUAGES C CXX)
+option(OSB_PORTABLE "Load CLI staged resources beside the executable" OFF)
+if(OSB_PORTABLE)
+    add_compile_definitions(OSB_PORTABLE)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -40,7 +44,12 @@ add_subdirectory(Sources/OpenSandboxGL)
 add_subdirectory(Sources/OpenSandboxRender)
 
 # 批处理创建的独立工具也需要 GLFW 和 ImGui。
-file(GLOB TOOL_PROJECTS CONFIGURE_DEPENDS "Sources/Applications/*/CMakeLists.txt")
+if(OSB_APP_DIR)
+    # 外部工作区只加载本次选择的游戏。
+    set(TOOL_PROJECTS "${OSB_APP_DIR}/CMakeLists.txt")
+else()
+    file(GLOB TOOL_PROJECTS CONFIGURE_DEPENDS "Sources/Applications/*/CMakeLists.txt")
+endif()
 # if(OPENSANDBOX_BUILD_FRAMEWORK OR OPENSANDBOX_BUILD_FLUID_TOOL)
 if(OPENSANDBOX_BUILD_FRAMEWORK OR OPENSANDBOX_BUILD_FLUID_TOOL OR TOOL_PROJECTS)
     set(GLFW_BUILD_DOCS     OFF CACHE BOOL "" FORCE)
@@ -74,7 +83,11 @@ endif()
 
 foreach(TOOL_FILE IN LISTS TOOL_PROJECTS)
     get_filename_component(TOOL_DIR "${TOOL_FILE}" DIRECTORY)
-    add_subdirectory("${TOOL_DIR}")
+    if(OSB_APP_DIR)
+        add_subdirectory("${TOOL_DIR}" "${CMAKE_BINARY_DIR}/Game")
+    else()
+        add_subdirectory("${TOOL_DIR}")
+    endif()
 endforeach()
 
 if(OPENSANDBOX_BUILD_FRAMEWORK)

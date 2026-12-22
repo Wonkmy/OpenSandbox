@@ -5,6 +5,7 @@
 #include <imgui_impl_opengl3.h>
 #include "Scene.h"
 #include <OpenSandboxRender/StatsPanel.h>
+#include <OpenSandboxRender/Preview.h>
 #include <iostream>
 
 static void Run(GLFWwindow* window)
@@ -37,6 +38,7 @@ static void Run(GLFWwindow* window)
 
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
+        OpenSandbox::Render::preview.Input();
         ImGui::NewFrame();
         stats.BeginFrame();
         scene.Panel();
@@ -48,6 +50,8 @@ static void Run(GLFWwindow* window)
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
         stats.Mark(Stage::ImGuiDraw);
+        const auto& draws = scene.GetDrawStats();
+        OpenSandbox::Render::preview.Capture(window, width, height, draws.calls, draws.triangles);
         glfwSwapBuffers(window);
         stats.Mark(Stage::Swap);
         scene.EndFrame();
@@ -59,7 +63,8 @@ static void Run(GLFWwindow* window)
     }
 }
 
-int main()
+// int main()  // 保留普通启动，额外接收 CLI 预览参数。
+int main(int argc, char** argv)
 {
     glfwSetErrorCallback([](int, const char* error) { std::cerr << error << '\n'; });
     if (!glfwInit())
@@ -69,6 +74,7 @@ int main()
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    OpenSandbox::Render::preview.Configure(argc, argv);
     GLFWwindow* window = glfwCreateWindow(1280, 800, APP_TITLE, nullptr, nullptr);
     if (!window)
     {

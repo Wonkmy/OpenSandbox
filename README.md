@@ -23,6 +23,36 @@ OpenSandbox is a personal OpenGL wrapper and framework, built to learn and exper
   <img src=".github/screenshots/deferred.png" alt="OpenSandbox running the Deferred experiment: coloured point lights over a field of cubes, with the sandbox and profiler panels">
 </p>
 
+## OpenSandbox Skill
+
+### Windows 快速安装
+
+1. 下载并解压，双击 **安装.bat**。仓库开发版直接双击 Install.bat。组件缺失时确认后通过 WinGet 安装，首次可能需数 GB 空间及管理员确认。
+2. 重启 Codex 或 Claude Code，在自己的工作区说「用 OpenSandbox 做一款收集金币的航海游戏」。不需要打开引擎目录。若没有自动匹配，在 Codex 用 `$opensandbox`，Claude Code 用 `/opensandbox`。
+
+分发版安装在 %LOCALAPPDATA%\OpenSandbox\0.3，安装成功后可移除下载和解压文件。游戏保存在当前工作区的独立文件夹。开发版原地注册。默认使用 Python 3.10+、CMake 3.20+、Visual Studio C++ 和 Windows SDK。游戏需要支持 OpenGL 4.6 的显卡和驱动。手动体验海盗示例可在安装目录双击 TestOpenSandbox.bat 选 2。
+
+安装仅为当前 Windows 用户写入两个轻量入口，分别位于 [Codex](https://learn.chatgpt.com/docs/build-skills) 的 `~/.agents/skills/opensandbox/SKILL.md` 和 [Claude Code](https://code.claude.com/docs/en/skills) 的 `~/.claude/skills/opensandbox/SKILL.md`。Claude Code 设置了 CLAUDE_CONFIG_DIR 时使用该目录。两个入口指向同一份本地引擎。插件由 CLI 按文件名发现，安装时不会执行插件或下载依赖。
+
+### 更新、迁移与卸载
+
+- **Git 版**双击 Update.bat，从当前分支的上游获取更新，仅允许快进。若本地修改阻止更新，先备份并处理冲突。脚本不会强制重置或清理文件。没有上游的本地分支不能自动更新。
+- **ZIP 版**从 0.1 升级时，先在旧版双击 Uninstall.bat，再安装新版。旧版自定义技能、插件及游戏留在旧目录，按需迁移。同版本重复安装沿用已有文件。卸载入口请运行安装目录里的 Uninstall.bat。
+- **更换路径**先在旧目录双击 Uninstall.bat，再在新目录双击 Install.bat。卸载仅移除当前目录生成且未被修改的入口，保留引擎、插件和游戏。若原目录已丢失，手动核对上述两个入口的路径后再处理。
+
+### 其他智能体
+
+在智能体中指定本仓库的 [SKILL.md](SKILL.md) 作为入口，保留整个仓库。示例指令为「读取根目录 SKILL.md，用 OpenSandbox 创建一个名为 Harbor 的航海游戏，保留 PirateBattle」。
+
+在 Windows 仓库根目录使用 Python 3.10+、CMake 和 C++20 编译工具链。
+
+```powershell
+python CLI/osb.py list
+python CLI/osb.py run PirateBattle
+```
+
+[永久海盗示例](Skills/pirate-battle.md) · [创建与发布](Skills/project.md) · [后台预览](Skills/preview.md) · [自定义技能和插件](Skills/customize.md)
+
 ## Features
 - Modern OpenGL 4.6 wrapped API using Direct State Access
 - A single sandbox application with experiments that can be switched while running
