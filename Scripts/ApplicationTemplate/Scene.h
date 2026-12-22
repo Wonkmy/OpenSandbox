@@ -19,6 +19,11 @@ private:
     OpenSandbox::Render::Environment environment;
     OpenSandbox::Resources::ShaderProgram cubeShader, materialShader;
     OpenSandbox::Render::Mesh cube, model;
+    OpenSandbox::Resources::ShaderProgram shipShader;
+    OpenSandbox::Render::Mesh ship;
+    bool shipLoaded = false, showShip = false;
+    float shipYaw = 58.f, shipSize = 2.f;
+    void LoadShip();
 
     glm::vec3 cubeColor{0.05f, 0.48f, 0.85f};
     float rotation = 0, speed = 30, distance = 5;
