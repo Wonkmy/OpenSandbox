@@ -11,6 +11,7 @@ static void Run(GLFWwindow* window)
 {
     // 场景内的 GL 资源必须在窗口销毁前释放。
     Scene scene;
+    scene.player.Capture(window,true);
     // 场景内部也需要记录分段耗时，共用同一面板。
     // OpenSandbox::Render::StatsPanel stats;
     auto& stats = scene.stats;
@@ -39,6 +40,7 @@ static void Run(GLFWwindow* window)
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
         stats.BeginFrame();
+        scene.UpdatePlayer(window,io.DeltaTime);
         scene.Panel();
         stats.Mark(Stage::UI);
         scene.Draw(width, height, io.DeltaTime);

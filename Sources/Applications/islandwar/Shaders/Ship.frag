@@ -23,5 +23,7 @@ void main()
     float specular = pow(max(dot(n, normalize(viewDir + sun)), 0.0), 32.0);// 高光反射
     vec3 light = kd * albedo.rgb * (0.65 * ambientLight() + vec3(0.16 * sunlight * diffuse));// 光照计算
     light += vec3(0.025 * sunlight * diffuse * specular);// 高光反射
-    color = vec4(pow(max(light, vec3(0)), vec3(1.0 / 2.2)), 1.0);// 伽马校正
+    //color = vec4(pow(max(light, vec3(0)), vec3(1.0 / 2.2)), 1.0);// 伽马校正
+    //color = vec4(albedo.rgb, 1.0);
+    color = vec4(n * 0.5 + 0.5, 1.0);
 }
