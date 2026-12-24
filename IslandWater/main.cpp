@@ -41,6 +41,7 @@ struct Island
 {
     Vector3 center{};
     float width=0,depth=0;
+    float shoreRadius=0;
     Model land{};
     Texture2D texture{};
     std::vector<Vector3> trees;
@@ -56,6 +57,7 @@ struct Island
     {
         Clear();
         trees.clear();
+        shoreRadius=0;
         const auto area=layout[index];
         bool mainIsland=index==0;
         // 小岛只在各自海域内扰动，随机重建后也不会填平主航道。
@@ -83,6 +85,8 @@ struct Island
                 float t=Clamp(coast,0,.84f)*Clamp((.93f-radius)/.22f,0,1);
                 if (mainIsland && radius<.13f) { t=.84f; }
                 auto g=(unsigned char)(t*255);
+                // 只统计露出水面的地形，不把高度图的水下边框计入岛屿间距。
+                if (t*height>=bottom) { shoreRadius=std::max(shoreRadius,radius); }
                 ImageDrawPixel(&map,x,z,{g,g,g,255});
                 Color tint=t<.44f ? Color{239,210,153,255} : Color{111,178,72,255};
                 if (t>.68f) { tint={87,148,72,255}; }
@@ -135,22 +139,52 @@ struct IslandLab
         for (int i=0;i<islandCount;++i) { islands[i].Generate(shader,seed+137*i,i); }
     }
 
+    // 沿两岛连线估计岸线范围，长岛和窄岛占用的空间不同。
+    static float Shore(const Island& island,Vector2 direction)
+    {
+        return .5f*island.shoreRadius*Vector2Length({island.width*direction.x,island.depth*direction.y});
+    }
+
+    float IslandScale(int i) const
+    {
+        const auto& island=islands[i];
+        Vector2 center{island.center.x,island.center.z};
+        // 船停在原点，预留三格水面。相邻岛屿各自最多使用一半的空隙。
+        float limit=(Vector2Length(center)-3.f)/Shore(island,Vector2Normalize(center));
+        for (int j=0;j<int(count);++j)
+        {
+            if (i==j) { continue; }
+            const auto& other=islands[j];
+            Vector2 delta=Vector2{other.center.x,other.center.z}-center;
+            Vector2 dir=Vector2Normalize(delta);
+            float radius=Shore(island,dir);
+            float gap=Vector2Length(delta)-radius-Shore(other,dir)-1.5f;
+            limit=std::min(limit,1.f+gap*.5f/radius);
+        }
+        // 1 保留原貌，3 表示用满各岛可用的扩张空间，密集区域增长更少。
+        float growth=Clamp((limit-1.f)/2.f,0.f,1.f);
+        return 1.f+(size-1.f)*growth;
+    }
+
     void DrawLand(Sea& sea,Vector3 origin) const
     {
         // 复用已经生成的岛屿，拖动数量滑条不重新生成地形。
         for (int i=0;i<int(count);++i)
         {
             const auto& island=islands[i];
-            Vector3 corner=island.center-Vector3{island.width*.5f,0,island.depth*.5f};
-            sea.DrawPart(island.land,origin+corner*size,size);
-            Vector3 base=origin+Vector3{island.center.x,0,island.center.z}*size;
-            for (auto tree:island.trees) { sea.DrawPart(sea.models[Sea::Palm],base+tree*size,.8f); }
+            float scale=IslandScale(i);
+            // 旧版 origin+corner*size 会把岛心一起推远。现在仅缩放岛内局部坐标。
+            Vector3 base=origin+Vector3{island.center.x,0,island.center.z};
+            Vector3 corner={-island.width*.5f,island.center.y,-island.depth*.5f};
+            sea.DrawPart(island.land,base+corner*scale,scale);
+            for (auto tree:island.trees) { sea.DrawPart(sea.models[Sea::Palm],base+tree*scale,.8f); }
+            if (i==0)
+            {
+                sea.DrawPart(sea.models[Sea::Tower],base+Vector3{0,island.peak-.15f,0}*scale,.85f);
+                sea.DrawPart(sea.models[owned ? Sea::Flag : Sea::BlackFlag],
+                             base+Vector3{1.4f,island.flagY,0}*scale,1);
+            }
         }
-        const auto& mainIsland=islands[0];
-        Vector3 base=origin+Vector3{mainIsland.center.x,0,mainIsland.center.z}*size;
-        sea.DrawPart(sea.models[Sea::Tower],base+Vector3{0,mainIsland.peak-.15f,0}*size,.85f);
-        sea.DrawPart(sea.models[owned ? Sea::Flag : Sea::BlackFlag],
-                     base+Vector3{1.4f,mainIsland.flagY,0}*size,1);
     }
 };
 
@@ -183,12 +217,12 @@ int main()
         if (!lab.paused) { time+=std::min(GetFrameTime(),.05f)*lab.rate; }
         bool over=OverStats() || (panel && CheckCollisionPointRec(GetMousePosition(),{16,16,334,548}));
         // 与地形统一为左键旋转、右键拖动；旧版右键旋转由 MoveOrbit 接管。
-        float viewScale=std::max(1.f,lab.size);
-        MoveOrbit(lab.target,lab.yaw,lab.pitch,lab.distance,lab.moveSpeed,over,3,62*viewScale,true);
+        // 岛心固定后，镜头和海面范围只跟随实际观察距离。
+        MoveOrbit(lab.target,lab.yaw,lab.pitch,lab.distance,lab.moveSpeed,over,3,186,true);
         if (IsKeyPressed(KEY_HOME))
         {
-            lab.target=Vector3{-6,1,-9}*viewScale;
-            lab.distance=44*viewScale;
+            lab.target={-6,1,-9};
+            lab.distance=44;
             lab.yaw=0;
             lab.pitch=.68f;
         }
@@ -204,6 +238,7 @@ int main()
             continue;
         }
         BeginSceneStats();
+        float viewScale=std::max(1.f,lab.distance/62.f);
         // 大群岛拉远镜头时同步扩大海面覆盖，避免远岛被裁掉。
         sea.config.farClip=110*viewScale;
         sea.config.grid=352+2*int(ceilf(16*(viewScale-1)));
@@ -219,7 +254,7 @@ int main()
             for (int i=0;i<5;++i)
             {
                 auto r=stones[i];
-                float side=lab.showLand ? (r.x<0 ? -5.f : 5.f)*lab.size : 0;
+                float side=lab.showLand ? (r.x<0 ? -5.f : 5.f) : 0;
                 sea.DrawPart(rocks[i],origin+Vector3{r.x+side,r.y,r.z},lab.rockSize*r.w);
             }
         }
