@@ -2,6 +2,7 @@
 #include "Sea.h"
 #include "Orbit.h"
 #include <algorithm>
+#include <vector>
 
 // 原流体实验的五块礁石。沿球面法线扰动，直接更新 raylib 生成的网格。
 static constexpr Vector4 stones[]={
@@ -28,18 +29,21 @@ static Model MakeRock(float seed,Shader shader,Texture texture)
     return model;
 }
 
-struct IslandLab
+// x、z、地形宽度、地形深度。原点预留给停泊的船，岛间留出水道。
+static constexpr Vector4 layout[]={
+    {0,-23,50,46}, {-27,-7,23,18}, {27,-13,19,26},
+    {-13,5,16,13}, {16,4,21,15}, {-23,-43,19,24}, {22,-44,26,17}
+};
+static constexpr int islandCount=sizeof(layout)/sizeof(layout[0]);
+
+struct Island
 {
-    float yaw=.48f, pitch=.48f, distance=27, size=1, level=0, rate=1;
-    Vector3 target{0,1,0};
-    float moveSpeed=12,rockSize=1;
-    bool rocks=false,showLand=true;
-    int seed=42;
-    bool paused=false, showShip=true, owned=true;
+    Vector3 center{};
+    float width=0,depth=0;
     Model land{};
     Texture2D texture{};
-    Vector3 trees[7]{};
-    float peak=0;
+    std::vector<Vector3> trees;
+    float peak=0,flagY=0;
 
     void Clear()
     {
@@ -47,43 +51,102 @@ struct IslandLab
         if (texture.id) { UnloadTexture(texture); }
     }
 
-    void Generate(Shader shader)
+    void Generate(Shader shader,int seed,int index)
     {
         Clear();
+        trees.clear();
+        const auto area=layout[index];
+        bool mainIsland=index==0;
+        // 小岛只在各自海域内扰动，随机重建后也不会填平主航道。
+        float dx=mainIsland ? 0.f : 1.5f*sinf(float(seed));
+        float dz=mainIsland ? 0.f : 1.5f*cosf(float(seed));
+        center={area.x+dx,0,area.y+dz};
+        width=area.z;
+        depth=area.w;
+        float height=mainIsland ? 11.f : 7.f;
+        float bottom=height*.36f;
         // 径向衰减生成浅滩边缘，使用同一高度图安放棕榈和塔楼。
-        const int n=129;
-        Image noise=GenImagePerlinNoise(n,n,seed,seed*3,4);
+        const int n=mainIsland ? 193 : 81;
+        int mid=n/2;
+        Image noise=GenImagePerlinNoise(n,n,seed,seed*3,mainIsland ? 5.f : 3.f);
         Image map=GenImageColor(n,n,BLACK), colors=GenImageColor(n,n,WHITE);
         for (int z=0;z<n;++z)
         {
             for (int x=0;x<n;++x)
             {
-                float u=(x-64)/64.f,v=(z-64)/64.f;
+                float u=float(x-mid)/mid,v=float(z-mid)/mid;
                 float a=GetImageColor(noise,x,z).r/255.f;
-                float t=Clamp(1.02f-sqrtf(u*u+v*v)*1.12f+(a-.5f)*.48f,0,.84f);
+                float radius=sqrtf(u*u+v*v);
+                float coast=1.02f-radius*1.12f+(a-.5f)*.54f;
+                // 边缘沉入水下，避免出现方形截面；塔楼附近保留平顶。
+                float t=Clamp(coast,0,.84f)*Clamp((.93f-radius)/.22f,0,1);
+                if (mainIsland && radius<.13f) { t=.84f; }
                 auto g=(unsigned char)(t*255);
                 ImageDrawPixel(&map,x,z,{g,g,g,255});
-                Color tint=t<.42f ? Color{239,210,153,255} : Color{111,178,72,255};
+                Color tint=t<.44f ? Color{239,210,153,255} : Color{111,178,72,255};
                 if (t>.68f) { tint={87,148,72,255}; }
                 ImageDrawPixel(&colors,x,z,ColorBrightness(tint,(a-.5f)*.24f));
             }
         }
-        land=LoadModelFromMesh(GenMeshHeightmap(map,{22,5,22}));
+        land=LoadModelFromMesh(GenMeshHeightmap(map,{width,height,depth}));
         texture=LoadTextureFromImage(colors);
         SetTextureFilter(texture,TEXTURE_FILTER_BILINEAR);
         land.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture=texture;
         land.materials[0].shader=shader;
-        auto altitude=[&](int x,int z){ return GetImageColor(map,x,z).r*(5.f/255)-1.65f; };
-        peak=altitude(64,64);
-        for (int i=0;i<7;++i)
+        center.y=-bottom;
+        auto altitude=[&](int x,int z){ return GetImageColor(map,x,z).r*(height/255)-bottom; };
+        peak=altitude(mid,mid);
+        flagY=altitude(mid+int(roundf(1.4f*(n-1)/width)),mid);
+        // 同一张高度图决定树根高度，避开水面和塔楼。
+        int count=mainIsland ? 36 : 9;
+        for (int i=0;i<count;++i)
         {
-            float a=i*2*PI/7;
-            int x=int(cosf(a)*26),z=int(sinf(a)*26);
-            trees[i]={x*11.f/64,altitude(64+x,64+z),z*11.f/64};
+            float angle=2.39996f*i+seed;
+            float radius=mid*(.2f+.4f*sqrtf((i+.5f)/count));
+            int x=int(cosf(angle)*radius),z=int(sinf(angle)*radius);
+            float y=altitude(mid+x,mid+z);
+            if (y>.35f) { trees.push_back({x*width/(n-1),y-.08f,z*depth/(n-1)}); }
         }
         UnloadImage(map);
         UnloadImage(colors);
         UnloadImage(noise);
+    }
+};
+
+struct IslandLab
+{
+    float yaw=0, pitch=.68f, distance=44, size=1, level=0, rate=1;
+    Vector3 target{-6,1,-9};
+    float moveSpeed=12,rockSize=1;
+    bool rocks=false,showLand=true;
+    int seed=42;
+    bool paused=false, showShip=true, owned=true;
+    Island islands[islandCount]{};
+
+    void Clear()
+    {
+        for (auto& island:islands) { island.Clear(); }
+    }
+
+    void Generate(Shader shader)
+    {
+        for (int i=0;i<islandCount;++i) { islands[i].Generate(shader,seed+137*i,i); }
+    }
+
+    void DrawLand(Sea& sea,Vector3 origin) const
+    {
+        for (const auto& island:islands)
+        {
+            Vector3 corner=island.center-Vector3{island.width*.5f,0,island.depth*.5f};
+            sea.DrawPart(island.land,origin+corner*size,size);
+            Vector3 base=origin+Vector3{island.center.x,0,island.center.z}*size;
+            for (auto tree:island.trees) { sea.DrawPart(sea.models[Sea::Palm],base+tree*size,.8f); }
+        }
+        const auto& mainIsland=islands[0];
+        Vector3 base=origin+Vector3{mainIsland.center.x,0,mainIsland.center.z}*size;
+        sea.DrawPart(sea.models[Sea::Tower],base+Vector3{0,mainIsland.peak-.15f,0}*size,.85f);
+        sea.DrawPart(sea.models[owned ? Sea::Flag : Sea::BlackFlag],
+                     base+Vector3{1.4f,mainIsland.flagY,0}*size,1);
     }
 };
 
@@ -117,7 +180,7 @@ int main()
         bool over=OverStats() || (panel && CheckCollisionPointRec(GetMousePosition(),{16,16,334,548}));
         // 与地形统一为左键旋转、右键拖动；旧版右键旋转由 MoveOrbit 接管。
         MoveOrbit(lab.target,lab.yaw,lab.pitch,lab.distance,lab.moveSpeed,over,3,62,true);
-        if (IsKeyPressed(KEY_HOME)) { lab.target={0,1,0}; lab.distance=27; lab.yaw=.48f; lab.pitch=.48f; }
+        if (IsKeyPressed(KEY_HOME)) { lab.target={-6,1,-9}; lab.distance=44; lab.yaw=0; lab.pitch=.68f; }
         Vector3 target=lab.target;
         Vector3 dir{sinf(lab.yaw)*cosf(lab.pitch),sinf(lab.pitch),cosf(lab.yaw)*cosf(lab.pitch)};
         Camera3D camera{target+dir*lab.distance,target,{0,1,0},48,CAMERA_PERSPECTIVE};
@@ -134,11 +197,7 @@ int main()
         Vector3 origin{0,-lab.level,0};
         if (lab.showLand)
         {
-            sea.DrawPart(lab.land,origin+Vector3{-11,-1.65f,-11}*lab.size,lab.size);
-            Vector3 top=origin+Vector3{0,lab.peak-.15f,0}*lab.size;
-            sea.DrawPart(sea.models[Sea::Tower],top,.72f);
-            sea.DrawPart(sea.models[lab.owned ? Sea::Flag : Sea::BlackFlag],top+Vector3{1.4f,0,0},1);
-            for (auto tree:lab.trees) { sea.DrawPart(sea.models[Sea::Palm],origin+tree*lab.size,.8f); }
+            lab.DrawLand(sea,origin);
         }
         if (lab.rocks)
         {
@@ -150,15 +209,21 @@ int main()
             }
         }
         auto& c=sea.config;
-        float a=time*.18f,r=9*lab.size+2;
-        Vector2 p{r*sinf(a),r*cosf(a)}, f{cosf(a),-sinf(a)}, right{-f.y,f.x};
+        // 旧版环岛轨迹停用，船位和航向固定，只采样船身四周的波高。
+        // float a=time*.18f,r=9*lab.size+2;
+        // Vector2 p{r*sinf(a),r*cosf(a)}, f{cosf(a),-sinf(a)}, right{-f.y,f.x};
         if (lab.showShip)
         {
+            constexpr Vector2 p{0,0};
+            constexpr float heading=1.05f;
+            Vector2 f{sinf(heading),-cosf(heading)},right{-f.y,f.x};
             float pitch=(WaveHeight(p+f*1.45f,time,c)-WaveHeight(p-f*1.45f,time,c))/2.9f;
             float roll=(WaveHeight(p+right*.8f,time,c)-WaveHeight(p-right*.8f,time,c))/1.6f;
-            sea.ShipAt({p.x,WaveHeight(p,time,c),p.y},PI/2-a,pitch,roll,true);
+            sea.ShipAt({p.x,WaveHeight(p,time,c),p.y},heading,pitch,roll,true);
         }
-        sea.End(time,{p.x,p.y,f.x,f.y},lab.showShip ? r*.18f : 0);
+        // 停泊时没有推进速度，不绘制航行尾浪。
+        // sea.End(time,{p.x,p.y,f.x,f.y},lab.showShip ? r*.18f : 0);
+        sea.End(time);
         EndSceneStats();
         if (panel)
         {
@@ -174,7 +239,7 @@ int main()
                 Slider(272,"浪花",c.foam,0,1);
                 Slider(308,"岸边泡沫",c.shore,0,2);
                 Slider(344,"海平面",lab.level,-1,2);
-                Slider(380,"岛屿大小",lab.size,.5f,1.5f);
+                Slider(380,"群岛大小",lab.size,.75f,1.5f);
             }
             else if (page==1)
             {
@@ -195,7 +260,7 @@ int main()
                 Slider(236,"太阳光",c.sunlight,0,12);
                 Slider(272,"云量",c.clouds,0,1);
                 Slider(308,"时间倍率",lab.rate,0,5);
-                GuiCheckBox({36,348,20,20},"环岛航行",&lab.showShip);
+                GuiCheckBox({36,348,20,20},"显示船",&lab.showShip);
                 GuiCheckBox({180,348,20,20},"友方旗帜",&lab.owned);
             }
             else if (page==3)
@@ -224,7 +289,7 @@ int main()
                 Slider(348,"移动速度",lab.moveSpeed,1,80);
                 TextAt(34,384,"Home 重置相机    滚轮缩放");
             }
-            if (GuiButton({34,422,140,34},"随机海岛"))
+            if (GuiButton({34,422,140,34},"随机群岛"))
             {
                 lab.seed=GetRandomValue(1,9000);
                 lab.Generate(sea.material);
