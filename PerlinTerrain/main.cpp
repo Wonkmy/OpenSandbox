@@ -74,6 +74,8 @@ int main()
     InitWindow(1280,800,"Perlin Terrain");
     SetWindowMinSize(960,600);
     InitUi();
+    // 与 main 分支一致，启动时显示右上角的 FPS 和垂直同步开关。
+    statsVisible=true;
     ChangeDirectory(GetApplicationDirectory());
     SetExitKey(KEY_NULL);
     Terrain world;
