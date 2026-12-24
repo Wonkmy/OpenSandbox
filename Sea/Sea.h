@@ -13,7 +13,7 @@ struct SeaConfig
     Vector2 drift{.012f,.006f};
     bool background=true,wire=false;
     int grid=352;
-    float waterStep=0; // 群岛实验的世界网格间距，0 保留海战的近景网格
+    float waterStep=-1; // 负值按镜头距离自动计算，正值指定间距，0 使用旧网格
     float nearClip=.1f, farClip=110;
     // 岛体、塔楼、双棕榈和旗帜的局部坐标与缩放。
     Vector4 sand{0,-.26f,0,1.36f}, tower{0,.24f,0,.61f};

@@ -244,8 +244,8 @@ int main()
         // 大群岛拉远镜头时同步扩大海面覆盖，避免远岛被裁掉。
         sea.config.farClip=110*viewScale;
         sea.config.grid=352+2*int(ceilf(16*(viewScale-1)));
-        // 近看保留 FluidTool 的精度，拉远时让均匀网格覆盖主要视野。
-        sea.config.waterStep=std::max(12.f/224.f,2.f*lab.distance/sea.config.grid);
+        // 网格间距已由 Sea::End 统一计算，海战也使用同一套抗闪烁处理。
+        // sea.config.waterStep=std::max(12.f/224.f,2.f*lab.distance/sea.config.grid);
         SetShaderValue(sea.water,GetShaderLocation(sea.water,"viewScale"),&viewScale,SHADER_UNIFORM_FLOAT);
         sea.Begin(camera,time);
         Vector3 origin{0,-lab.level,0};
