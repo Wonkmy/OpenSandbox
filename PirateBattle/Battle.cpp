@@ -85,16 +85,42 @@ void Battle::Sail(Ship& s, float throttle, float steer, float dt)
     float starboard = Height(s.pos + rules.beam*right, time), port = Height(s.pos - rules.beam*right, time);
     s.height += (0.25f*(bow+stern+port+starboard) - s.height) * rules.heaveRate * dt;
     s.pitch += ((bow-stern)/(2*rules.bow) - s.pitch) * rules.pitchRate * dt;
-    s.roll += ((starboard-port)/(2*rules.beam) - s.turn*rules.bank - s.roll) * rules.rollRate * dt;
+    const bool isPlayer = &s == &player;
+    float bank = isPlayer ? rules.playerBank : rules.bank;
+    s.roll += ((starboard-port)/(2*rules.beam) - s.turn*bank - s.roll) * rules.rollRate * dt;
 
-    // 舵要时间打满，回正后角速度仍会延续。横浪会推偏船头。
-    s.rudder += (steer - s.rudder) * rules.rudderRate * dt;
     float speed = glm::dot(s.velocity, f);
-    float grip = rules.lowGrip + (1-rules.lowGrip) * std::min(1.f, fabsf(speed)/rules.gripSpeed);
-    s.turn += (s.rudder*rules.steerForce*grip - rules.turnDrag*s.turn + rules.waveTurn*(port-starboard)) * dt;
-    s.yaw += s.turn * dt;
-    s.velocity += (f*(throttle*rules.thrust - rules.drag*speed - rules.quadraticDrag*speed*fabsf(speed) - s.pitch*rules.slopeForce)
-                 - right*(rules.lateralDrag*glm::dot(s.velocity, right) + s.roll*rules.slopeForce)) * dt;
+    float drag = rules.drag, sideDrag = rules.lateralDrag, wavePush = rules.slopeForce;
+    if (isPlayer)
+    {
+        // 玩家直接控制目标角速度，低速也能瞄准。松键或反打时快速消除旧转速。
+        s.rudder = steer;
+        float target = steer*rules.playerTurnSpeed*DEG2RAD;
+        float response = (steer==0 || steer*s.turn<0) ? rules.playerTurnStop : rules.playerTurnResponse;
+        s.turn += (target-s.turn)*(1.f-expf(-response*dt));
+        s.yaw += s.turn*dt;
+
+        // 让航向跟随本帧的转角，保留少量侧滑和炮击后坐力。
+        float angle = s.turn*dt*rules.playerCourseFollow;
+        s.velocity = s.velocity*cosf(angle) + vec2(-s.velocity.y,s.velocity.x)*sinf(angle);
+        f = s.Forward();
+        right = vec2(-f.y,f.x);
+        speed = glm::dot(s.velocity,f);
+        sideDrag = rules.playerSideDrag;
+        wavePush *= rules.playerWavePush;
+        if (throttle==0) { drag += rules.playerCoastDrag; }
+        else if (throttle*speed<0) { drag += rules.playerBrake; }
+    }
+    else
+    {
+        // 敌船保留原来的舵效、惯性和横浪偏航，避免改变 AI 的预判。
+        s.rudder += (steer - s.rudder) * rules.rudderRate * dt;
+        float grip = rules.lowGrip + (1-rules.lowGrip) * std::min(1.f, fabsf(speed)/rules.gripSpeed);
+        s.turn += (s.rudder*rules.steerForce*grip - rules.turnDrag*s.turn + rules.waveTurn*(port-starboard)) * dt;
+        s.yaw += s.turn * dt;
+    }
+    s.velocity += (f*(throttle*rules.thrust - drag*speed - rules.quadraticDrag*speed*fabsf(speed) - s.pitch*wavePush)
+                 - right*(sideDrag*glm::dot(s.velocity, right) + s.roll*wavePush)) * dt;
     s.pos += s.velocity * dt;
     for (const auto& base : bases)
     {

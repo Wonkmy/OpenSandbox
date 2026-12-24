@@ -40,7 +40,7 @@ static void Hud(Battle& b,Camera3D camera)
         {
             TextAt(x-185,y+74,c.moveHint,c.ivory);
             TextAt(x-185,y+103,c.attackHint,c.ivory);
-            TextAt(x-185,y+132,"提前回舵，留意横浪。金色岛屿为目标。",c.cyan);
+            TextAt(x-185,y+132,"点按 A / D 调整船头，金色岛屿为目标。",c.cyan);
             float goal=float(b.goal);
             TextAt(x-185,y+170,"胜利岛数",c.gold);
             if (c.islandCount>1)
