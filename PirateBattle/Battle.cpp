@@ -106,10 +106,29 @@ void Battle::Sail(Ship& s, float throttle, float steer, float dt)
         f = s.Forward();
         right = vec2(-f.y,f.x);
         speed = glm::dot(s.velocity,f);
-        sideDrag = rules.playerSideDrag;
-        wavePush *= rules.playerWavePush;
-        if (throttle==0) { drag += rules.playerCoastDrag; }
-        else if (throttle*speed<0) { drag += rules.playerBrake; }
+        // 旧版玩家和敌船共用推力、波浪和阻力积分，低速时难以精确靠岸。
+        // sideDrag = rules.playerSideDrag;
+        // wavePush *= rules.playerWavePush;
+        // if (throttle==0) { drag += rules.playerCoastDrag; }
+        // else if (throttle*speed<0) { drag += rules.playerBrake; }
+
+        // 纵向逐步接近目标速度。反向按键先刹停，再开始倒船。
+        float targetSpeed = throttle*rules.playerMaxSpeed;
+        float acceleration = throttle<0 ? rules.playerReverseAcceleration : rules.playerAcceleration;
+        if (throttle==0)
+        {
+            acceleration = rules.playerCoastDeceleration;
+        }
+        else if (throttle*speed<0)
+        {
+            targetSpeed = 0;
+            acceleration = rules.playerBrakeDeceleration;
+        }
+        float change = acceleration*dt;
+        speed += std::clamp(targetSpeed-speed,-change,change);
+        // 浪只影响船身姿态，转弯时仍保留横向惯性和水阻。
+        float lateral = glm::dot(s.velocity,right)*std::max(0.f,1.f-rules.playerSideDrag*dt);
+        s.velocity = f*speed + right*lateral;
     }
     else
     {
@@ -118,9 +137,9 @@ void Battle::Sail(Ship& s, float throttle, float steer, float dt)
         float grip = rules.lowGrip + (1-rules.lowGrip) * std::min(1.f, fabsf(speed)/rules.gripSpeed);
         s.turn += (s.rudder*rules.steerForce*grip - rules.turnDrag*s.turn + rules.waveTurn*(port-starboard)) * dt;
         s.yaw += s.turn * dt;
+        s.velocity += (f*(throttle*rules.thrust - drag*speed - rules.quadraticDrag*speed*fabsf(speed) - s.pitch*wavePush)
+                     - right*(sideDrag*glm::dot(s.velocity, right) + s.roll*wavePush)) * dt;
     }
-    s.velocity += (f*(throttle*rules.thrust - drag*speed - rules.quadraticDrag*speed*fabsf(speed) - s.pitch*wavePush)
-                 - right*(sideDrag*glm::dot(s.velocity, right) + s.roll*wavePush)) * dt;
     s.pos += s.velocity * dt;
     for (const auto& base : bases)
     {

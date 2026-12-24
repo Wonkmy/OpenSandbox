@@ -40,8 +40,12 @@ struct GameConfig
     // 玩家转速单位为度/秒。响应和回正数值越大，起转和停转越快。
     float playerTurnSpeed=125, playerTurnResponse=10, playerTurnStop=22;
     float playerCourseFollow=.8f; // 0 保留原航向惯性，1 让速度方向完全跟随船头
-    float playerSideDrag=3.5f, playerCoastDrag=.65f, playerBrake=1.1f;
-    float playerWavePush=.35f, playerBank=.065f;
+    float playerSideDrag=3.5f, playerBank=.065f;
+    // 旧版纵向阻力和浪推会拖慢起步，并让船在松键后持续漂移。
+    // float playerCoastDrag=.65f, playerBrake=1.1f, playerWavePush=.35f;
+    // 玩家速度单位为米/秒，加减速单位为米/秒²。倒船速度按 reverse 比例计算。
+    float playerMaxSpeed=8.5f, playerAcceleration=8.f, playerReverseAcceleration=5.f;
+    float playerCoastDeceleration=4.8f, playerBrakeDeceleration=14.f;
 
     // 敌船瞄准、绕岛和距离控制
     float avoidRadius=5.4f, detour=8, aimGain=2.2f, turnBrake=1.5f, rudderBrake=.4f;
