@@ -29,7 +29,7 @@
     <ClCompile>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc11</LanguageStandard_C>
-      <AdditionalIncludeDirectories>$(ProjectDir);Sea;vendor\glm;vendor\raygui;vendor\raylib\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir);Sea;vendor\glm;vendor\raylib\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalOptions>/utf-8 /bigobj %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
@@ -39,11 +39,10 @@
       <AdditionalDependencies>$(ProjectDir)build\raylib-dev\$(Configuration)\raylib.lib;opengl32.lib;winmm.lib;gdi32.lib;user32.lib;shell32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
+  <Import Project="RayUi.props" />
   <ItemGroup>
-    <ClCompile Include="Gui.c" />
     <ClInclude Include="Sea\SceneShader.h" />
     <ClInclude Include="Orbit.h" />
-    <ClInclude Include="Ui.h" />
     <ClCompile Include="IslandWater\main.cpp" />
     <ClCompile Include="Sea\Sea.cpp" />
     <ClInclude Include="Sea\Sea.h" />

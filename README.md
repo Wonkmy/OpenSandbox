@@ -1,8 +1,18 @@
 # RaylibDemo
 
-使用安装了 C++ 桌面开发组件的 VS2022 打开根目录的 RaylibDemo.sln，选择 Debug x64，按 F5 运行。窗口应显示 raylib 6.2，按 Esc 退出。
+使用安装了 C++ 桌面开发组件的 VS2022 打开根目录的 RaylibDemo.sln，选择 Debug x64，按 F5 运行。拖动滑条改变多边形转速、半径和边数，勾选显示轮廓，点击暂停或恢复默认，按 Esc 退出。
 
-解决方案包含一个 [raylib 6.2](https://github.com/raysan5/raylib/tree/6.2) 静态库和四个程序。原 RaylibDemo 的入口仍为 `main.c`。右键要运行的程序，选择“设为启动项目”，按 F5。三个新程序使用 C++20 和 [raygui](https://github.com/raysan5/raygui/tree/592ca12771d9c473cf8ea6a6533481e2184d3c4c)，中文界面优先使用 Windows 等线字体。
+解决方案包含 [raylib 6.2](https://github.com/raysan5/raylib/tree/6.2) 和 RayUi 两个静态库及四个程序。RaylibDemo 的入口为 [main.c](main.c)，其余三个程序使用 C++20。右键要运行的程序，选择“设为启动项目”，按 F5。
+
+## RayUi 共享界面
+
+1. 已链接 raylib 的项目在 `.vcxproj` 的编译、链接设置之后、`Microsoft.Cpp.targets` 之前导入 `<Import Project="RayUi.props" />`。子目录按实际相对路径填写。属性表包含项目引用、头文件路径和静态库链接设置。
+2. 包含 [Ui.h](Ui.h)，在 `InitWindow` 后调用 `InitUi()`。需要额外中文字形时改用 `InitUiWithText("项目用到的文字")`。源文件使用 UTF-8。
+3. 在绘制循环中调用 `Panel`、`TextAt`、`UiSlider`、`UiListView`、`UiTextBox`、`GuiButton`、`GuiCheckBox` 等。C++ 原有的 `Slider` 布局和 F3 统计面板仍可用。关闭窗口前调用 `UnloadUi()`。
+
+在 [main.c](main.c) 中，图形列表支持滚轮和滚动条，选中项与边数滑条同步。名称输入框实时更新预览文字，按回车或点击框外结束编辑。列表的滚动位置、选中下标和输入框的字符数组、编辑状态应在绘制循环外初始化。中文显示范围由加载的字形决定。
+
+[raygui](https://github.com/raysan5/raygui/tree/592ca12771d9c473cf8ea6a6533481e2184d3c4c) 的实现只在 RayUi 项目中编译一次。应用项目不要再编译 `Gui.c` 或定义 `RAYGUI_IMPLEMENTATION`。
 
 ## PirateBattle
 

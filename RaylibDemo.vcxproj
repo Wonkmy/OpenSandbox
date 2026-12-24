@@ -38,6 +38,7 @@
       <AdditionalDependencies>$(OutDir)raylib.lib;opengl32.lib;winmm.lib;gdi32.lib;user32.lib;shell32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
+  <Import Project="RayUi.props" />
   <ItemGroup>
     <ClCompile Include="main.c" />
     <!-- 项目引用保留构建依赖，链接顺序由上方显式指定。 -->
