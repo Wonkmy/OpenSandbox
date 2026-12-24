@@ -32,7 +32,9 @@ struct GameConfig
     int innerCapacity=12;
 
     // 舵、阻力、浮力
-    float reverse=.58f, thrust=3.6f, drag=.24f, quadraticDrag=.042f, lateralDrag=1.45f;
+    // 原倒航比例 reverse=.58f。按《战舰世界》32 节驱逐舰换算。
+    float reverse=(32.f/4.f+4.9f)/32.f;
+    float thrust=3.6f, drag=.24f, quadraticDrag=.042f, lateralDrag=1.45f;
     float rudderRate=3, steerForce=2.05f, turnDrag=1.48f, waveTurn=1.9f;
     float lowGrip=.58f, gripSpeed=4, slopeForce=3, bank=.12f;
     float bow=1.45f, beam=.8f, heaveRate=9, pitchRate=7, rollRate=6;
@@ -43,9 +45,13 @@ struct GameConfig
     float playerSideDrag=3.5f, playerBank=.065f;
     // 旧版纵向阻力和浪推会拖慢起步，并让船在松键后持续漂移。
     // float playerCoastDrag=.65f, playerBrake=1.1f, playerWavePush=.35f;
-    // 玩家速度单位为米/秒，加减速单位为米/秒²。倒船速度按 reverse 比例计算。
-    float playerMaxSpeed=8.5f, playerAcceleration=8.f, playerReverseAcceleration=5.f;
-    float playerCoastDeceleration=4.8f, playerBrakeDeceleration=14.f;
+    // 旧版匀加速接近限速，缺少高速水阻和入弯掉速。
+    // float playerMaxSpeed=8.5f, playerAcceleration=8.f, playerReverseAcceleration=5.f;
+    // float playerCoastDeceleration=4.8f, playerBrakeDeceleration=14.f;
+    // 按 Minetest Game 船只的推力与转速换算，推导见 README。
+    float playerMaxSpeed=6.95f, playerAcceleration=6.71f; // 米/秒、米/秒²
+    float playerTurnRetention=.84f; // 满舵时的目标航速比例
+    float playerCoastAssist=.53f;   // 松键辅助减速占推力的比例
 
     // 敌船瞄准、绕岛和距离控制
     float avoidRadius=5.4f, detour=8, aimGain=2.2f, turnBrake=1.5f, rudderBrake=.4f;
@@ -85,6 +91,8 @@ struct GameConfig
 };
 inline constexpr GameConfig rules{};
 static_assert(rules.enemyCount >= 0 && rules.playerHP > 0 && rules.enemyHP > 0);
+static_assert(rules.playerMaxSpeed>0 && rules.playerTurnSpeed>0 && rules.playerAcceleration>0);
+static_assert(rules.playerTurnRetention>0 && rules.playerTurnRetention<=1 && rules.playerCoastAssist>=0 && rules.reverse>0);
 static_assert(rules.playerMagazine > 0 && rules.enemyMagazine > 0 && rules.damage > 0);
 static_assert(rules.playerInterval > 0 && rules.enemyInterval > 0 && rules.playerReload > 0 && rules.enemyReload > 0);
 static_assert(rules.shotSpeed > 0 && rules.shotLifetime > 0 && rules.enemyRange > 0);

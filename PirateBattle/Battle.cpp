@@ -112,7 +112,7 @@ void Battle::Sail(Ship& s, float throttle, float steer, float dt)
         // if (throttle==0) { drag += rules.playerCoastDrag; }
         // else if (throttle*speed<0) { drag += rules.playerBrake; }
 
-        // 纵向逐步接近目标速度。反向按键先刹停，再开始倒船。
+        /* 旧版匀加减速，保留以便对照水阻曲线。
         float targetSpeed = throttle*rules.playerMaxSpeed;
         float acceleration = throttle<0 ? rules.playerReverseAcceleration : rules.playerAcceleration;
         if (throttle==0)
@@ -125,6 +125,27 @@ void Battle::Sail(Ship& s, float throttle, float steer, float dt)
             acceleration = rules.playerBrakeDeceleration;
         }
         float change = acceleration*dt;
+        */
+        // 按实际转速逐渐增加水阻，回正后自然恢复航速。
+        float turnRatio = std::min(1.f, fabsf(s.turn)/(rules.playerTurnSpeed*DEG2RAD));
+        float limit = rules.playerMaxSpeed*(1.f-turnRatio*(1.f-rules.playerTurnRetention));
+        float targetSpeed = throttle*limit;
+        float ratio = speed/limit;
+        float resistance = ratio*ratio;
+        float power = rules.playerCoastAssist + resistance;
+        if (throttle*speed < 0)
+        {
+            // 反向操作先用全推力制动，停稳后才切换方向。
+            targetSpeed = 0;
+            power = 1.f + resistance;
+        }
+        else if (throttle != 0)
+        {
+            // 推力与平方水阻平衡时达到目标速度，倒船也能快速起步。
+            float relativeSpeed = speed/targetSpeed;
+            power = fabsf(1.f-relativeSpeed*relativeSpeed);
+        }
+        float change = rules.playerAcceleration*power*dt;
         speed += std::clamp(targetSpeed-speed,-change,change);
         // 浪只影响船身姿态，转弯时仍保留横向惯性和水阻。
         float lateral = glm::dot(s.velocity,right)*std::max(0.f,1.f-rules.playerSideDrag*dt);

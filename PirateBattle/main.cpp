@@ -175,9 +175,9 @@ int main()
         EndSceneStats();
         double water=GetTime();
         Hud(b,camera);
-        Stats(TextFormat("逻辑 %.2f ms   模型 %.2f ms\n水面 %.2f ms   HUD %.2f ms\n绘制 %u 次    三角形 %u\n顶点 %u    索引 %u",
+        Stats(TextFormat("逻辑 %.2f ms   模型 %.2f ms\n水面 %.2f ms   HUD %.2f ms\n绘制 %u 次    三角形 %u\n顶点%u 索引%u 船速%.2f m/s",
             (updated-start)*1000,(models-updated)*1000,(water-models)*1000,(GetTime()-water)*1000,
-            sea.calls,sea.triangles,sea.vertices,sea.indices));
+            sea.calls,sea.triangles,sea.vertices,sea.indices,glm::dot(p.velocity,f)));
         EndDrawing();
     }
     sea.Unload();
