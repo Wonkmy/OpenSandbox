@@ -23,7 +23,11 @@ class Battle
 public:
     Ship player;
     // std::array<Ship, 3> enemies; // 敌船数量改由配置决定
-    std::array<Ship, rules.enemyCount> enemies;
+    // std::array<Ship, rules.enemyCount> enemies; // 只保存本波已入场的船
+    std::vector<Ship> enemies;
+    static constexpr int waves = rules.enemyCount<rules.waveCount ? rules.enemyCount : rules.waveCount;
+    int wave=0, waveEnd=0, spawned=0, sunk=0;
+    float spawnTimer=0;
     std::array<Island, rules.islandCount> bases;
     std::vector<Shot> shots;
     std::vector<Impact> impacts;
@@ -33,8 +37,10 @@ public:
     float time = 0;
     bool started = false;
     // bool pointerOnUi = false; // 自动炮不读取鼠标
-    bool Finished() const { return player.hp <= 0 || captured >= goal; }
+    // bool Finished() const { return player.hp <= 0 || captured >= goal; } // 占岛胜利保留给练习模式
+    bool Finished() const { return player.hp<=0 || (waves>0 ? sunk>=rules.enemyCount : captured>=goal); }
     void Reset();
+    void UpdateWaves(float dt);
     void UpdateLock();
     Vector3 GunPosition() const;
     void UpdateGun(float dt);

@@ -3,10 +3,14 @@
 // 只改这里的默认值，时间单位为秒。弹夹容量为 1 时，每发都需要完整装填。
 struct GameConfig
 {
-    int enemyCount = 3;            // 敌船数量，0 可练习航行
+    int enemyCount = 10;          // 整局敌船总数，0 保留占岛练习
+    int waveCount = 3;            // 波次按 1、2、3… 分配，至少每波一艘
+    float spawnInterval=.6f, waveBreak=3.f; // 逐艘入场间隔、清场后休整时间
+    float spawnDistance=18.f;     // 从玩家周围的空旷水域入场
+    int islandHeal=2;             // 每个据点首次占领时恢复的船体值
     int playerHP = 10;
     int enemyHP = 3;
-    int victoryIslands = 3;        // 默认胜利目标，开局可选 1 到 islandCount
+    int victoryIslands = 3;        // 仅占岛练习使用
     float captureDistance = 8.f;
 
     int playerMagazine = 1;        // 玩家每夹弹数
@@ -15,7 +19,7 @@ struct GameConfig
     int enemyMagazine = 1;
     float enemyInterval = 0.55f;
     float enemyReload = 3.6f;
-    float enemyFirstDelay = 2.5f;  // 开局首次开火延迟
+    float enemyFirstDelay = 2.5f;  // 每艘敌船入场后的首次开火延迟
     float enemyRange = 21.f;
 
     float shotSpeed = 21.f;
@@ -103,6 +107,8 @@ struct GameConfig
 };
 inline constexpr GameConfig rules{};
 static_assert(rules.enemyCount >= 0 && rules.playerHP > 0 && rules.enemyHP > 0);
+static_assert(rules.waveCount>0 && rules.spawnInterval>0 && rules.waveBreak>=0 && rules.islandHeal>=0);
+static_assert(rules.spawnDistance>rules.shipDistance && rules.spawnDistance<rules.boundary);
 static_assert(rules.playerMaxSpeed>0 && rules.playerTurnSpeed>0 && rules.playerAcceleration>0);
 static_assert(rules.playerTurnRetention>0 && rules.playerTurnRetention<=1 && rules.playerCoastAssist>=0 && rules.reverse>0);
 static_assert(rules.playerMagazine > 0 && rules.enemyMagazine > 0 && rules.damage > 0);

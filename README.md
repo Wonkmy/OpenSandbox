@@ -6,11 +6,11 @@
 
 ## PirateBattle
 
-在出航面板选择目标岛数。W/S 前进和倒船，A/D 打舵，甲板炮独立旋转并自动射击。接近金色据点后按 E 升旗。R 返回开局，F3 展开帧率和 CPU 分段耗时，V 在面板打开时切换垂直同步。
+出航后击沉所有波次的敌船即可获胜。W/S 前进和倒船，A/D 打舵，甲板炮独立旋转并自动射击。接近金色据点按 E 占岛，每座岛可恢复 2 点船体，最多恢复至满血。R 返回开局，F3 展开帧率和 CPU 分段耗时，V 在面板打开时切换垂直同步。
 
-- [Config.h](PirateBattle/Config.h) 集中设置游戏参数。修改后重新生成项目。默认 3 艘敌船，5 座岛，先占 3 座获胜。设置 `enemyCount=0` 可练习航行，`seed` 设为非零整数可重复岛屿布局。
+- [Config.h](PirateBattle/Config.h) 中的 `enemyCount` 为整局总数，`waveCount` 为波数。默认 10 艘分为 2、3、5 艘三波。每隔 0.6 秒入场一艘，清完一波休整 3 秒。可调整 `spawnInterval`、`waveBreak`、入场距离 `spawnDistance` 和占岛恢复量 `islandHeal`。修改后重新生成项目。
 - [Sea.h](Sea/Sea.h) 定义水面、光照和模型位置的共享默认值。只想修改海战时，在 GameConfig 的 `sea` 中覆盖对应字段，例如 `SeaConfig sea{.amplitude=.4f, .wavelength=9.f};`。
-- 手动检查时可将胜利目标调为 1，观察占岛后结算和再次出航。将 `playerMagazine` 调为 3 可区分夹内射击间隔和整夹装填。
+- 设置 `enemyCount=0` 可练习航行并在出航面板选择占岛胜利目标。将 `seed` 设为非零整数可重复岛屿布局。
 
 甲板炮首次锁定射程内离玩家最近的敌船，直到它被击沉才换目标。红色准星表示目标在射程内，金色准星表示超出射程、保留锁定并停火。小地图金圈标记当前目标。岛屿仍会挡住炮弹。锁定不限制船速或转向。可在 `Config.h` 调整射程 `playerRange`、转速 `gunTurnSpeed`（默认每秒 720 度）、安装位置 `gunMount` 和大小 `gunScale`。
 

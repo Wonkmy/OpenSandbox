@@ -33,27 +33,39 @@ static void Hud(Battle& b,Camera3D camera)
     {
         float y=h*.5f-(b.started ? 82 : 132);
         Panel({x-210,y,420,b.started ? 164.f : 264.f});
-        TextAt(x-185,y+22,!b.started ? "群岛争夺战    /    PIRATE BATTLE" :
-               (p.hp<=0 ? "战舰沉没    /    远航失败" : "群岛归航    /    占领成功"),c.gold,23);
+        const char* title=b.waves>0 ? "海上生存战    /    PIRATE BATTLE" : "群岛争夺战    /    PIRATE BATTLE";
+        if (b.started)
+        {
+            title=p.hp<=0 ? "战舰沉没    /    远航失败" : (b.waves>0 ? "海战胜利    /    远航成功" : "群岛归航    /    占领成功");
+        }
+        TextAt(x-185,y+22,title,c.gold,23);
         DrawLineV({x-185,y+57},{x+185,y+57},Fade(c.cyan,.5f));
         if (!b.started)
         {
             TextAt(x-185,y+74,c.moveHint,c.ivory);
             TextAt(x-185,y+103,c.attackHint,c.ivory);
             TextAt(x-185,y+132,"击沉目标后，火炮自动瞄准最近敌船。",c.cyan);
-            float goal=float(b.goal);
-            TextAt(x-185,y+170,"胜利岛数",c.gold);
-            if (c.islandCount>1)
+            if (b.waves>0)
             {
-                GuiSlider({x-90,y+169,206,20},nullptr,nullptr,&goal,1,float(c.islandCount));
+                TextAt(x-185,y+170,TextFormat("%d 波敌船    击沉目标 %d    占岛恢复 %d",b.waves,c.enemyCount,c.islandHeal),c.gold);
             }
-            b.goal=int(roundf(goal));
-            TextAt(x+135,y+170,TextFormat("%d 座",b.goal),c.gold);
+            else
+            {
+                float goal=float(b.goal);
+                TextAt(x-185,y+170,"胜利岛数",c.gold);
+                if (c.islandCount>1)
+                {
+                    GuiSlider({x-90,y+169,206,20},nullptr,nullptr,&goal,1,float(c.islandCount));
+                }
+                b.goal=int(roundf(goal));
+                TextAt(x+135,y+170,TextFormat("%d 座",b.goal),c.gold);
+            }
             if (GuiButton({x-185,y+206,370,38},"扬帆出航")) { b.started=true; }
         }
         else
         {
-            TextAt(x-185,y+72,TextFormat("已占领 %d / %d 座岛屿",b.captured,b.goal),c.ivory);
+            TextAt(x-185,y+72,b.waves>0 ? TextFormat("第 %d 波    击沉 %d / %d    %.1f 秒",b.wave,b.sunk,c.enemyCount,b.time)
+                                        : TextFormat("已占领 %d / %d 座岛屿",b.captured,b.goal),c.ivory);
             if (GuiButton({x-185,y+105,370,38},"再次出航")) { b.Reset(); }
         }
         return;
@@ -124,7 +136,18 @@ static void Hud(Battle& b,Camera3D camera)
     }
     glm::vec2 r(-f.y,f.x);
     DrawTriangle(map(p.pos+c.mapBow*f),map(p.pos-c.mapStern*f-c.mapBeam*r),map(p.pos-c.mapStern*f+c.mapBeam*r),c.ivory);
-    label({x,25},TextFormat("占领   %d / %d      船体   %d / %d",b.captured,b.goal,p.hp,c.playerHP),c.gold);
+    if (b.waves>0)
+    {
+        label({x,25},TextFormat("波次 %d/%d    击沉 %d/%d    船体 %d/%d",b.wave,b.waves,b.sunk,c.enemyCount,p.hp,c.playerHP),c.gold);
+        if (b.wave>0 && b.sunk==b.waveEnd)
+        {
+            label({x,62},TextFormat("第 %d 波    %.1f 秒后出击",b.wave+1,b.spawnTimer),c.cyan);
+        }
+    }
+    else
+    {
+        label({x,25},TextFormat("占领   %d / %d      船体   %d / %d",b.captured,b.goal,p.hp,c.playerHP),c.gold);
+    }
     if (b.nearby>=0) { label({x,h-129},c.captureHint,c.gold); }
     else if (glm::length(p.pos)>c.boundary-c.warningDistance) { label({x,h-129},"接近海域边界，请调头",c.gold); }
     const char* status=outOfRange ? "目标过远" : (p.ammo==0 ? "火炮装填中" : (p.reload>0 ? "射击间隔" : "火炮就绪"));

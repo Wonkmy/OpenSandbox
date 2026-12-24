@@ -40,6 +40,10 @@ void Battle::Reset()
         float radius = std::uniform_real_distribution<float>(rules.minRadius,rules.maxRadius)(rng);
         bases[i] = {radius * vec2(sinf(a), -cosf(a))};
     }
+    enemies.clear();
+    wave = waveEnd = spawned = sunk = 0;
+    spawnTimer = 0;
+    /* 原开局一次性生成所有敌船，改为出航后按波次入场。
     enemies = {};
     // 保留前三艘的出生位置，额外敌船沿内外两圈分布，避免数量不足时越界。
     const auto& starts = rules.starts;
@@ -62,6 +66,51 @@ void Battle::Reset()
         s.reload = rules.enemyFirstDelay;
     }
     UpdateLock();
+    */
+}
+
+void Battle::UpdateWaves(float dt)
+{
+    if (spawned>=rules.enemyCount) { return; }
+    spawnTimer -= dt;
+    if (spawnTimer>0) { return; }
+    if (sunk==waveEnd)
+    {
+        // 清场后才释放旧船，战斗中不改变锁定目标的下标。
+        enemies.clear();
+        lockedEnemy = -1;
+        ++wave;
+        // 按波次权重计算累计数量，给后续每波至少留一艘。
+        float share = float(wave)*(wave+1)/(std::max(1,waves)*(waves+1.f));
+        waveEnd = std::clamp(int(roundf(rules.enemyCount*share)),waveEnd+1,rules.enemyCount-(waves-wave));
+    }
+    if (spawned>=waveEnd) { return; }
+
+    // 轮换入场方向。找不到空位时下一帧再试，不消耗本波名额。
+    for (int i=0; i<24; ++i)
+    {
+        float angle = (spawned*137.5f+i*15.f)*DEG2RAD;
+        vec2 pos = player.pos+rules.spawnDistance*vec2(cosf(angle),sinf(angle));
+        if (glm::length(pos)>rules.boundary) { continue; }
+        bool blocked = false;
+        for (const auto& island : bases)
+        {
+            if (glm::distance(island.pos,pos)<rules.islandRadius+rules.shipDistance*.5f) { blocked=true; break; }
+        }
+        for (const auto& other : enemies)
+        {
+            if (other.hp>0 && glm::distance(other.pos,pos)<rules.shipDistance) { blocked=true; break; }
+        }
+        if (blocked) { continue; }
+        Ship& enemy = enemies.emplace_back();
+        enemy.pos = pos;
+        enemy.height = Height(pos,time);
+        enemy.yaw = atan2f(player.pos.x-pos.x,pos.y-player.pos.y);
+        enemy.reload = rules.enemyFirstDelay;
+        ++spawned;
+        spawnTimer = rules.spawnInterval;
+        break;
+    }
 }
 
 Vector3 Battle::GunPosition() const
@@ -78,7 +127,7 @@ void Battle::UpdateLock()
     lockedEnemy = -1;
     Vector3 gun = GunPosition();
     float nearest = 0;
-    for (int i=0; i<rules.enemyCount; ++i)
+    for (int i=0; i<int(enemies.size()); ++i)
     {
         if (enemies[i].hp<=0) { continue; }
         if (glm::distance(vec2(gun.x,gun.z),enemies[i].pos)>rules.playerRange) { continue; }
@@ -264,6 +313,7 @@ void Battle::Fire(Ship& ship)
 void Battle::Step(float dt)
 {
     time += dt;
+    UpdateWaves(dt);
     auto down = [](int key) { return IsKeyDown(key) ? 1.f : 0.f; };
     // float steerInput = lockedEnemy>=0 ? 0.f : down(rules.rightKey)-down(rules.leftKey); // 取消锁舵
     float steerInput = down(rules.rightKey)-down(rules.leftKey);
@@ -347,6 +397,11 @@ void Battle::Step(float dt)
             {
                 // --s.hp; // 改用配置伤害，避免血量变成负数
                 s.hp = std::max(0, s.hp - rules.damage);
+                if (shot.friendly && s.hp==0)
+                {
+                    ++sunk;
+                    if (sunk==waveEnd) { spawnTimer=rules.waveBreak; }
+                }
                 s.hit = rules.flashTime;
                 s.velocity += shot.velocity*rules.knockback;
                 damage = stop = true;
@@ -386,7 +441,7 @@ void Battle::Update(float dt)
         return;
     }
     // 限制步长，低帧率时炮弹也不会穿过船身。
-    for (float left = std::min(dt, rules.maxFrame); left > 0 && player.hp > 0; )
+    for (float left = std::min(dt, rules.maxFrame); left > 0 && !Finished(); )
     {
         float step = std::min(left, rules.step);
         Step(step);
@@ -401,9 +456,10 @@ void Battle::Update(float dt)
             break;
         }
     }
-    if (nearby >= 0 && player.hp > 0 && IsKeyPressed(rules.captureKey))
+    if (nearby >= 0 && !Finished() && IsKeyPressed(rules.captureKey))
     {
         bases[nearby].owned = true;
+        if (waves>0) { player.hp=std::min(rules.playerHP,player.hp+rules.islandHeal); }
         ++captured;
         nearby = -1;
     }
