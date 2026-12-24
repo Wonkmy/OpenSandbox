@@ -1,10 +1,4 @@
-.vs/
-.vscode/
-Bin/
-Bin-Int/
-build/
-imgui.ini
-*.aps
-*.vcxproj*
-*.sln
-out/
+/build/
+/out/
+/.vs/
+*.vcxproj.user
