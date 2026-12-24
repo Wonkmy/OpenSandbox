@@ -194,6 +194,8 @@ int main()
     InitWindow(1280,800,"Island + Water");
     SetWindowMinSize(960,600);
     InitUi();
+    // 与地形实验一致，默认显示右上角统计面板。
+    statsVisible=true;
     ChangeDirectory(GetApplicationDirectory());
     Sea sea;
     IslandLab lab;
