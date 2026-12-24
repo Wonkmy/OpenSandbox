@@ -34,15 +34,16 @@
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
-      <AdditionalDependencies>opengl32.lib;winmm.lib;gdi32.lib;user32.lib;shell32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <!-- 先解析 raylib 的 CloseWindow，避免链接到 user32 的同名函数。 -->
+      <AdditionalDependencies>$(OutDir)raylib.lib;opengl32.lib;winmm.lib;gdi32.lib;user32.lib;shell32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="main.c" />
-    <!-- 通过项目引用自动构建并链接 raylib.lib -->
+    <!-- 项目引用保留构建依赖，链接顺序由上方显式指定。 -->
     <ProjectReference Include="raylib.vcxproj">
       <Project>{B2E34A9D-277B-45CA-81B2-CEBF3BD11DB6}</Project>
-      <LinkLibraryDependencies>true</LinkLibraryDependencies>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

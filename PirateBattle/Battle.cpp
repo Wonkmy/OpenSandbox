@@ -1,0 +1,267 @@
+#include "Battle.h"
+#include "raylib.h"
+#include <algorithm>
+#include <cmath>
+#include <random>
+#include <cstdio>
+
+using glm::vec2;
+
+glm::vec2 Ship::Forward() const
+{
+    return {sinf(yaw), -cosf(yaw)};
+}
+
+static float Height(vec2 p,float time)
+{
+    return WaveHeight({p.x,p.y},time,rules.sea);
+}
+
+void Battle::Reset()
+{
+    time = 0;
+    captured = 0;
+    nearby = -1;
+    shots.clear();
+    impacts.clear();
+    player = {};
+    player.pos = {rules.playerStart.x,rules.playerStart.y};
+    player.yaw = rules.playerYaw;
+    player.hp = rules.playerHP;
+    player.ammo = rules.playerMagazine;
+    // 分扇区随机布岛，出生点和航道保持畅通。
+    std::mt19937 rng(rules.seed ? unsigned(rules.seed) : std::random_device{}());
+    for (int i = 0; i < rules.islandCount; ++i)
+    {
+        float a = i * (2*PI/rules.islandCount) + std::uniform_real_distribution<float>(-rules.angleJitter,rules.angleJitter)(rng);
+        float radius = std::uniform_real_distribution<float>(rules.minRadius,rules.maxRadius)(rng);
+        bases[i] = {radius * vec2(sinf(a), -cosf(a))};
+    }
+    enemies = {};
+    // 保留前三艘的出生位置，额外敌船沿内外两圈分布，避免数量不足时越界。
+    const auto& starts = rules.starts;
+    for (int i = 0; i < rules.enemyCount; ++i)
+    {
+        auto& s = enemies[i];
+        if (i < 3)
+        {
+            s.pos = {starts[i].x,starts[i].y};
+        }
+        else
+        {
+            int extra = rules.enemyCount - 3;
+            int inner = std::min(rules.innerCapacity, extra);
+            bool outer = i >= 3 + inner;
+            float angle = 6.283185f * (outer ? (i-3-inner)/float(extra-inner) : (i-3)/float(inner));
+            s.pos = (outer ? rules.outerRadius : rules.innerRadius) * vec2(sinf(angle),cosf(angle));
+        }
+        s.yaw = atan2f(-s.pos.x, s.pos.y) + rules.enemyYawOffset;
+        s.reload = rules.enemyFirstDelay;
+    }
+}
+
+static void KeepOutside(Ship& s, vec2 center, float radius)
+{
+    vec2 diff = s.pos - center;
+    float d = glm::length(diff);
+    if (d < radius)
+    {
+        vec2 normal = d > 0.001f ? diff / d : vec2(1, 0);
+        s.pos = center + radius * normal;
+        s.velocity -= rules.islandBounce * std::min(0.f, glm::dot(s.velocity, normal)) * normal;
+    }
+}
+
+void Battle::Sail(Ship& s, float throttle, float steer, float dt)
+{
+    s.reload = std::max(0.f, s.reload - dt);
+    if (s.ammo == 0 && s.reload <= 0)
+    {
+        s.ammo = (&s == &player) ? rules.playerMagazine : rules.enemyMagazine;
+    }
+    s.hit = std::max(0.f, s.hit - dt);
+    vec2 f = s.Forward(), right(-f.y, f.x);
+    float bow = Height(s.pos + rules.bow*f, time), stern = Height(s.pos - rules.bow*f, time);
+    float starboard = Height(s.pos + rules.beam*right, time), port = Height(s.pos - rules.beam*right, time);
+    s.height += (0.25f*(bow+stern+port+starboard) - s.height) * rules.heaveRate * dt;
+    s.pitch += ((bow-stern)/(2*rules.bow) - s.pitch) * rules.pitchRate * dt;
+    s.roll += ((starboard-port)/(2*rules.beam) - s.turn*rules.bank - s.roll) * rules.rollRate * dt;
+
+    // 舵要时间打满，回正后角速度仍会延续。横浪会推偏船头。
+    s.rudder += (steer - s.rudder) * rules.rudderRate * dt;
+    float speed = glm::dot(s.velocity, f);
+    float grip = rules.lowGrip + (1-rules.lowGrip) * std::min(1.f, fabsf(speed)/rules.gripSpeed);
+    s.turn += (s.rudder*rules.steerForce*grip - rules.turnDrag*s.turn + rules.waveTurn*(port-starboard)) * dt;
+    s.yaw += s.turn * dt;
+    s.velocity += (f*(throttle*rules.thrust - rules.drag*speed - rules.quadraticDrag*speed*fabsf(speed) - s.pitch*rules.slopeForce)
+                 - right*(rules.lateralDrag*glm::dot(s.velocity, right) + s.roll*rules.slopeForce)) * dt;
+    s.pos += s.velocity * dt;
+    for (const auto& base : bases)
+    {
+        KeepOutside(s, base.pos, rules.islandRadius);
+    }
+    if (glm::length(s.pos) > rules.boundary)
+    {
+        vec2 n = glm::normalize(s.pos);
+        s.pos = rules.boundary*n;
+        s.velocity -= rules.edgeBounce*std::max(0.f, glm::dot(s.velocity, n))*n;
+    }
+}
+
+void Battle::Fire(Ship& ship)
+{
+    if (ship.reload > 0)
+    {
+        return;
+    }
+    bool friendly = &ship == &player;
+    vec2 f = ship.Forward();
+    shots.push_back({ship.pos + rules.muzzle*f, rules.shotSpeed*f, 0, ship.height + rules.muzzleHeight + rules.muzzlePitch*ship.pitch, friendly});
+    // 原来每发都装填。现在只有打空时才换弹，保留按住左键连续开炮。
+    // ship.reload = friendly ? 1.15f : 3.6f;
+    --ship.ammo;
+    ship.reload = ship.ammo == 0 ? (friendly ? rules.playerReload : rules.enemyReload)
+                                 : (friendly ? rules.playerInterval : rules.enemyInterval);
+    ship.velocity -= f * rules.recoil;
+}
+
+void Battle::Step(float dt)
+{
+    time += dt;
+    auto down = [](int key) { return IsKeyDown(key) ? 1.f : 0.f; };
+    Sail(player, down(rules.forwardKey)-rules.reverse*down(rules.reverseKey), down(rules.rightKey)-down(rules.leftKey), dt);
+    if (IsMouseButtonDown(rules.fireButton))
+    {
+        Fire(player);
+    }
+
+    for (auto& s : enemies)
+    {
+        if (s.hp <= 0)
+        {
+            continue;
+        }
+        vec2 target = player.pos - s.pos;
+        float distance = glm::length(target);
+        vec2 aim = target + player.velocity * (rules.lead*distance/rules.shotSpeed);
+        bool blocked = false;
+        // 遇岛先绕开，接近射程后减速并用反舵抵消惯性。
+        for (const auto& b : bases)
+        {
+            vec2 delta = b.pos - s.pos;
+            float t = glm::dot(delta,target) / std::max(0.01f,distance*distance);
+            if (t > 0 && t < 1 && glm::length(delta-t*target) < rules.avoidRadius)
+            {
+                vec2 side = vec2(-target.y,target.x)/distance;
+                aim = delta + (glm::dot(delta,side)>0 ? -rules.detour : rules.detour)*side;
+                blocked = true;
+                break;
+            }
+        }
+        vec2 f = s.Forward();
+        float error = atan2f(f.x*aim.y-f.y*aim.x, glm::dot(f,aim));
+        float steer = std::clamp(rules.aimGain*error - rules.turnBrake*s.turn - rules.rudderBrake*s.rudder, -1.f, 1.f);
+        float throttle = distance < rules.retreatDistance ? rules.retreat : (distance > rules.chaseDistance || blocked ? rules.chase : 0.f);
+        if (fabsf(error) > rules.stopAngle && throttle > 0)
+        {
+            throttle = 0;
+        }
+        Sail(s, throttle, steer, dt);
+        KeepOutside(s, player.pos, rules.shipDistance);
+        for (auto& other : enemies)
+        {
+            if (&other != &s && other.hp > 0)
+            {
+                KeepOutside(s, other.pos, rules.shipDistance);
+            }
+        }
+        if (!blocked && distance < rules.enemyRange && glm::dot(s.Forward(), aim) > rules.fireCos*glm::length(aim))
+        {
+            Fire(s);
+        }
+    }
+
+    for (auto& hit : impacts)
+    {
+        hit.age += dt;
+    }
+    std::erase_if(impacts, [](const Impact& h){ return h.age > rules.impactDuration; });
+    for (auto& shot : shots)
+    {
+        shot.age += dt;
+        shot.pos += shot.velocity*dt;
+        bool stop = shot.age >= rules.shotLifetime;
+        for (const auto& b : bases)
+        {
+            stop |= glm::distance(b.pos, shot.pos) < rules.shotIslandRadius;
+        }
+        bool damage = false;
+        auto strike = [&](Ship& s)
+        {
+            // 以船身中轴线段判断命中，侧面对炮火暴露的面积更大。
+            vec2 offset = shot.pos-s.pos;
+            vec2 f = s.Forward();
+            if (!stop && s.hp > 0 && glm::length(offset-f*std::clamp(glm::dot(offset,f),-rules.hitLength,rules.hitLength)) < rules.hitRadius)
+            {
+                // --s.hp; // 改用配置伤害，避免血量变成负数
+                s.hp = std::max(0, s.hp - rules.damage);
+                s.hit = rules.flashTime;
+                s.velocity += shot.velocity*rules.knockback;
+                damage = stop = true;
+            }
+        };
+        if (shot.friendly)
+        {
+            for (auto& s : enemies)
+            {
+                strike(s);
+            }
+        }
+        else
+        {
+            strike(player);
+        }
+        if (stop)
+        {
+            impacts.push_back({shot.pos,0,damage});
+            shot.age = -1;
+        }
+    }
+    std::erase_if(shots, [](const Shot& s){ return s.age < 0; });
+}
+
+void Battle::Update(float dt)
+{
+    if (IsKeyPressed(rules.restartKey))
+    {
+        Reset();
+        started = false;
+    }
+    if (!started || Finished())
+    {
+        return;
+    }
+    // 限制步长，低帧率时炮弹也不会穿过船身。
+    for (float left = std::min(dt, rules.maxFrame); left > 0 && player.hp > 0; )
+    {
+        float step = std::min(left, rules.step);
+        Step(step);
+        left -= step;
+    }
+    nearby = -1;
+    for (int i = 0; i < rules.islandCount; ++i)
+    {
+        if (!bases[i].owned && glm::distance(player.pos,bases[i].pos) < rules.captureDistance)
+        {
+            nearby = i;
+            break;
+        }
+    }
+    if (nearby >= 0 && player.hp > 0 && IsKeyPressed(rules.captureKey))
+    {
+        bases[nearby].owned = true;
+        ++captured;
+        nearby = -1;
+    }
+}
+

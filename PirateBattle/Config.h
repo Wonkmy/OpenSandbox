@@ -1,0 +1,86 @@
+#pragma once
+#include "Sea.h"
+// 只改这里的默认值，时间单位为秒。弹夹容量为 1 时，每发都需要完整装填。
+struct GameConfig
+{
+    int enemyCount = 3;            // 敌船数量，0 可练习航行
+    int playerHP = 10;
+    int enemyHP = 3;
+    int victoryIslands = 3;        // 默认胜利目标，开局可选 1 到 islandCount
+    float captureDistance = 8.f;
+
+    int playerMagazine = 1;        // 玩家每夹弹数
+    float playerInterval = 0.25f;  // 夹内射击间隔
+    float playerReload = 1.15f;    // 打空后整夹装填时间
+    int enemyMagazine = 1;
+    float enemyInterval = 0.55f;
+    float enemyReload = 3.6f;
+    float enemyFirstDelay = 2.5f;  // 开局首次开火延迟
+    float enemyRange = 21.f;
+
+    float shotSpeed = 21.f;
+    float shotLifetime = 1.08f;
+    int damage = 1;                // 双方单发伤害
+
+    // 地图、出生点和边界
+    int islandCount=5, seed=0; // 0 为每局随机
+    float minRadius=19, maxRadius=29, angleJitter=.14f;
+    float boundary=42, warningDistance=3, islandRadius=5.5f, shipDistance=3.4f;
+    float islandBounce=1.25f, edgeBounce=1.3f;
+    Vector2 playerStart{0,0}, starts[3]{{6,-12},{-16,-4},{13,12}};
+    float playerYaw=0, enemyYawOffset=.8f, innerRadius=9, outerRadius=36;
+    int innerCapacity=12;
+
+    // 舵、阻力、浮力
+    float reverse=.58f, thrust=3.6f, drag=.24f, quadraticDrag=.042f, lateralDrag=1.45f;
+    float rudderRate=3, steerForce=2.05f, turnDrag=1.48f, waveTurn=1.9f;
+    float lowGrip=.58f, gripSpeed=4, slopeForce=3, bank=.12f;
+    float bow=1.45f, beam=.8f, heaveRate=9, pitchRate=7, rollRate=6;
+
+    // 敌船瞄准、绕岛和距离控制
+    float avoidRadius=5.4f, detour=8, aimGain=2.2f, turnBrake=1.5f, rudderBrake=.4f;
+    float retreatDistance=6, chaseDistance=12, retreat=-.48f, chase=.76f;
+    float stopAngle=1.15f, fireCos=.996f, lead=1;
+
+    // 炮口、弹道、碰撞、反馈
+    float muzzle=1.95f, muzzleHeight=.75f, muzzlePitch=1.65f, recoil=.65f;
+    float shotArc=4, shotIslandRadius=4.3f, hitLength=1.1f, hitRadius=.95f;
+    float flashTime=.35f, knockback=.05f, impactDuration=.42f, tracer=.045f;
+    int dots=9;
+    float aimStart=2.5f, aimSpacing=.84f, aimHeight=.35f;
+
+    // 镜头、界面与模拟
+    int width=1280, height=800, minWidth=960, minHeight=600, fps=0;
+    bool vsync=true;
+    float maxFrame=.1f, step=1.f/60.f;
+    Vector3 cameraOffset{0,19,15};
+    float fov=54, flagLabel=5.1f, enemyLabel=3.9f, playerLabel=4.1f;
+    Vector2 mapCenter{113,118};
+    float mapRadius=89;
+    Color navy{9,27,40,226}, gold{255,211,113,255}, cyan{95,241,220,255};
+    Color red{255,102,80,255}, ivory{255,248,221,255}, health{76,232,122,255};
+    int forwardKey=KEY_W, reverseKey=KEY_S, leftKey=KEY_A, rightKey=KEY_D;
+    int captureKey=KEY_E, restartKey=KEY_R, statsKey=KEY_F3, fireButton=MOUSE_BUTTON_LEFT;
+    // 修改按键时可同步自定义提示。数值单位为像素。
+    const char* moveHint="W / S   前进与倒船     A / D   左右打舵";
+    const char* attackHint="鼠标左键   船头开炮    E   靠近占岛";
+    const char* captureHint="按 E 占领据点";
+    const char* footer="W S 航行    A D 转舵    左键开炮    E 占岛    R 重开    F3 统计";
+    float baseMarker=7, shipMarker=4.5f, mapBow=4, mapStern=2.5f, mapBeam=2.2f;
+    float dotOutline=3.6f, dotRadius=2.1f, tracerWidth=3, shellRadius=5;
+    float impactY=.65f, impactStart=7, impactGrowth=24, impactWidth=4;
+    Color hitColor{255,165,67,255}, splashColor{255,245,255,255}, flash{255,72,36,196};
+    // 仅需对战单独调整时在这里覆盖 Sea.h 默认值。
+    SeaConfig sea{};
+};
+inline constexpr GameConfig rules{};
+static_assert(rules.enemyCount >= 0 && rules.playerHP > 0 && rules.enemyHP > 0);
+static_assert(rules.playerMagazine > 0 && rules.enemyMagazine > 0 && rules.damage > 0);
+static_assert(rules.playerInterval > 0 && rules.enemyInterval > 0 && rules.playerReload > 0 && rules.enemyReload > 0);
+static_assert(rules.shotSpeed > 0 && rules.shotLifetime > 0 && rules.enemyRange > 0);
+static_assert(rules.victoryIslands >= 1 && rules.victoryIslands <= rules.islandCount && rules.captureDistance > rules.islandRadius);
+
+
+static_assert(rules.islandCount<=26 && rules.minRadius<=rules.maxRadius && rules.innerCapacity>0);
+static_assert(rules.bow>0 && rules.beam>0 && rules.gripSpeed>0 && rules.step>0 && rules.maxFrame>0);
+static_assert(rules.flashTime>0 && rules.impactDuration>0 && rules.boundary>0 && rules.sea.grid>0 && rules.sea.farClip>rules.sea.nearClip);
