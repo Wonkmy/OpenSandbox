@@ -70,6 +70,20 @@ static void Hud(Battle& b,Camera3D camera)
         }
         return;
     }
+    // 与自动炮的水平测距一致，投影到海平面，保持线宽不随透视变化。
+    Vector3 gun=b.GunPosition();
+    glm::vec2 gunCenter(gun.x,gun.z);
+    auto rangePoint=[&](float angle)
+    {
+        return gunCenter+c.playerRange*glm::vec2(cosf(angle),sinf(angle));
+    };
+    Vector2 prev=project(rangePoint(0),0);
+    for (int i=1;i<=144;++i)
+    {
+        Vector2 next=project(rangePoint(2*PI*i/144),0);
+        DrawLineEx(prev,next,2.f,Fade(WHITE,.85f));
+        prev=next;
+    }
     for (int i=0;i<c.islandCount;++i)
     {
         auto& a=b.bases[i];
@@ -121,6 +135,17 @@ static void Hud(Battle& b,Camera3D camera)
     DrawCircleV(center,c.mapRadius+5,c.navy);
     DrawRing(center,c.mapRadius-1,c.mapRadius+1,0,360,64,Fade(c.gold,.7f));
     DrawRing(center,c.mapRadius/2,c.mapRadius/2+1,0,360,48,Fade(c.gold,.25f));
+    // 射程常超出主视野，小地图只显示海域边界以内的白圈。
+    glm::vec2 last=rangePoint(0);
+    for (int i=1;i<=96;++i)
+    {
+        glm::vec2 next=rangePoint(2*PI*i/96);
+        if (glm::length(last)<=c.boundary && glm::length(next)<=c.boundary)
+        {
+            DrawLineEx(map(last),map(next),1.5f,Fade(WHITE,.8f));
+        }
+        last=next;
+    }
     TextAt(center.x-5,center.y-c.mapRadius+2,"N",c.ivory);
     for (auto& a:b.bases) { DrawCircleV(map(a.pos),c.baseMarker,a.owned ? c.cyan : c.gold); }
     for (auto& e:b.enemies)
@@ -128,8 +153,7 @@ static void Hud(Battle& b,Camera3D camera)
         if (e.hp>0) { DrawCircleV(map(e.pos),c.shipMarker,c.red); }
     }
     const Ship* target=b.lockedEnemy>=0 ? &b.enemies[b.lockedEnemy] : nullptr;
-    Vector3 gun=b.GunPosition();
-    bool outOfRange=target && glm::distance(target->pos,glm::vec2(gun.x,gun.z))>c.playerRange;
+    bool outOfRange=target && glm::distance(target->pos,gunCenter)>c.playerRange;
     if (target)
     {
         DrawRing(map(target->pos),c.shipMarker+2,c.shipMarker+4,0,360,32,c.gold);
