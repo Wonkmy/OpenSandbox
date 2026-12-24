@@ -32,7 +32,8 @@ static Model MakeRock(float seed,Shader shader,Texture texture)
 // x、z、地形宽度、地形深度。原点预留给停泊的船，岛间留出水道。
 static constexpr Vector4 layout[]={
     {0,-23,50,46}, {-27,-7,23,18}, {27,-13,19,26},
-    {-13,5,16,13}, {16,4,21,15}, {-23,-43,19,24}, {22,-44,26,17}
+    {-13,5,16,13}, {16,4,21,15}, {-23,-43,19,24}, {22,-44,26,17},
+    {14,-6,11,9}, {-34,-26,17,15}, {36,3,14,18}, {2,16,19,12}, {1,-52,16,12}
 };
 static constexpr int islandCount=sizeof(layout)/sizeof(layout[0]);
 
@@ -116,6 +117,7 @@ struct Island
 struct IslandLab
 {
     float yaw=0, pitch=.68f, distance=44, size=1, level=0, rate=1;
+    float count=7; // 含主岛，沿用整数滑条
     Vector3 target{-6,1,-9};
     float moveSpeed=12,rockSize=1;
     bool rocks=false,showLand=true;
@@ -135,8 +137,10 @@ struct IslandLab
 
     void DrawLand(Sea& sea,Vector3 origin) const
     {
-        for (const auto& island:islands)
+        // 复用已经生成的岛屿，拖动数量滑条不重新生成地形。
+        for (int i=0;i<int(count);++i)
         {
+            const auto& island=islands[i];
             Vector3 corner=island.center-Vector3{island.width*.5f,0,island.depth*.5f};
             sea.DrawPart(island.land,origin+corner*size,size);
             Vector3 base=origin+Vector3{island.center.x,0,island.center.z}*size;
@@ -179,8 +183,15 @@ int main()
         if (!lab.paused) { time+=std::min(GetFrameTime(),.05f)*lab.rate; }
         bool over=OverStats() || (panel && CheckCollisionPointRec(GetMousePosition(),{16,16,334,548}));
         // 与地形统一为左键旋转、右键拖动；旧版右键旋转由 MoveOrbit 接管。
-        MoveOrbit(lab.target,lab.yaw,lab.pitch,lab.distance,lab.moveSpeed,over,3,62,true);
-        if (IsKeyPressed(KEY_HOME)) { lab.target={-6,1,-9}; lab.distance=44; lab.yaw=0; lab.pitch=.68f; }
+        float viewScale=std::max(1.f,lab.size);
+        MoveOrbit(lab.target,lab.yaw,lab.pitch,lab.distance,lab.moveSpeed,over,3,62*viewScale,true);
+        if (IsKeyPressed(KEY_HOME))
+        {
+            lab.target=Vector3{-6,1,-9}*viewScale;
+            lab.distance=44*viewScale;
+            lab.yaw=0;
+            lab.pitch=.68f;
+        }
         Vector3 target=lab.target;
         Vector3 dir{sinf(lab.yaw)*cosf(lab.pitch),sinf(lab.pitch),cosf(lab.yaw)*cosf(lab.pitch)};
         Camera3D camera{target+dir*lab.distance,target,{0,1,0},48,CAMERA_PERSPECTIVE};
@@ -193,6 +204,10 @@ int main()
             continue;
         }
         BeginSceneStats();
+        // 大群岛拉远镜头时同步扩大海面覆盖，避免远岛被裁掉。
+        sea.config.farClip=110*viewScale;
+        sea.config.grid=352+2*int(ceilf(16*(viewScale-1)));
+        SetShaderValue(sea.water,GetShaderLocation(sea.water,"viewScale"),&viewScale,SHADER_UNIFORM_FLOAT);
         sea.Begin(camera,time);
         Vector3 origin{0,-lab.level,0};
         if (lab.showLand)
@@ -232,14 +247,15 @@ int main()
             GuiComboBox({34,76,290,32},"风浪与海岛;水体光学;天空与光照;细节与礁石;色彩与相机",&page);
             if (page==0)
             {
-                Slider(128,"振幅",c.amplitude,0,1.6f);
-                Slider(164,"波长",c.wavelength,2,18);
-                Slider(200,"风向",c.angle,-PI,PI);
-                Slider(236,"陡度",c.steepness,0,1);
-                Slider(272,"浪花",c.foam,0,1);
-                Slider(308,"岸边泡沫",c.shore,0,2);
-                Slider(344,"海平面",lab.level,-1,2);
-                Slider(380,"群岛大小",lab.size,.75f,1.5f);
+                Slider(124,"振幅",c.amplitude,0,1.6f);
+                Slider(156,"波长",c.wavelength,2,18);
+                Slider(188,"风向",c.angle,-PI,PI);
+                Slider(220,"陡度",c.steepness,0,1);
+                Slider(252,"浪花",c.foam,0,1);
+                Slider(284,"岸边泡沫",c.shore,0,2);
+                Slider(316,"海平面",lab.level,-1,2);
+                Slider(348,"岛屿数量",lab.count,1,float(islandCount),true);
+                Slider(380,"群岛大小",lab.size,.75f,3.f);
             }
             else if (page==1)
             {

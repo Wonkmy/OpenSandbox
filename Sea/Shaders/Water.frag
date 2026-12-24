@@ -3,6 +3,7 @@
 uniform vec3 eye, base, crest;
 uniform vec4 wake;
 uniform float speed;
+uniform float viewScale;
 uniform sampler2D sceneDepth;
 uniform vec2 clipPlanes;
 uniform int viewportLeft;
@@ -151,6 +152,7 @@ void main()
     if (environment == 1)
     {
         // 远海渐隐到地平线，避免出现网格截断的硬边。
-        color.rgb = mix(color.rgb,sqrt(skyLight(-v)),smoothstep(26.0,76.0,length(eye-world)));
+        // 未设置群岛缩放时沿用海战原有的渐隐距离。
+        color.rgb = mix(color.rgb,sqrt(skyLight(-v)),smoothstep(26.0,76.0,length(eye-world)/max(1.0,viewScale)));
     }
 }
