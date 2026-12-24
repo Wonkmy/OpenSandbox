@@ -121,10 +121,14 @@ void Sea::IslandAt(Vector3 center,bool owned,float size)
     place(owned ? Flag : BlackFlag,config.flag);
 }
 
-void Sea::ShipAt(Vector3 pos,float yaw,float pitch,float roll,bool enemy)
+Matrix Sea::ShipPose(float yaw,float pitch,float roll)
 {
-    // 船身以水线为支点，甲板炮使用同一姿态。
-    Matrix pose=MatrixMultiply(MatrixMultiply(MatrixRotateZ(-roll),MatrixRotateX(-pitch)),MatrixRotateY(PI-yaw));
+    return MatrixMultiply(MatrixMultiply(MatrixRotateZ(-roll),MatrixRotateX(-pitch)),MatrixRotateY(PI-yaw));
+}
+
+void Sea::ShipAt(Vector3 pos,float yaw,float pitch,float roll,bool enemy,bool fixedGun)
+{
+    Matrix pose=ShipPose(yaw,pitch,roll);
     auto place=[&](Part part,Vector4 local)
     {
         Model m=models[part];
@@ -132,7 +136,7 @@ void Sea::ShipAt(Vector3 pos,float yaw,float pitch,float roll,bool enemy)
         DrawPart(m,pos+Vector3Transform({local.x,local.y,local.z},pose),local.w);
     };
     place(enemy ? Pirate : Vessel,config.hull);
-    place(Cannon,config.gun);
+    if (fixedGun) { place(Cannon,config.gun); }
 }
 
 void Sea::End(float time,Vector4 wake,float speed)

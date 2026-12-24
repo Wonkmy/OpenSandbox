@@ -29,11 +29,15 @@ public:
     std::vector<Impact> impacts;
     int goal = rules.victoryIslands, captured = 0, nearby = -1;
     int lockedEnemy = -1;
+    float gunYaw = 0;
     float time = 0;
-    bool started = false, pointerOnUi = false;
+    bool started = false;
+    // bool pointerOnUi = false; // 自动炮不读取鼠标
     bool Finished() const { return player.hp <= 0 || captured >= goal; }
     void Reset();
     void UpdateLock();
+    Vector3 GunPosition() const;
+    void UpdateGun(float dt);
     void Sail(Ship& ship, float throttle, float steer, float dt);
     void Fire(Ship& ship);
     void Step(float dt);

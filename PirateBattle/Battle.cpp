@@ -1,5 +1,6 @@
 #include "Battle.h"
 #include "raylib.h"
+#include "raymath.h"
 #include <algorithm>
 #include <cmath>
 #include <random>
@@ -27,6 +28,8 @@ void Battle::Reset()
     player = {};
     player.pos = {rules.playerStart.x,rules.playerStart.y};
     player.yaw = rules.playerYaw;
+    gunYaw = player.yaw;
+    lockedEnemy = -1;
     player.hp = rules.playerHP;
     player.ammo = rules.playerMagazine;
     // 分扇区随机布岛，出生点和航道保持畅通。
@@ -61,30 +64,59 @@ void Battle::Reset()
     UpdateLock();
 }
 
+Vector3 Battle::GunPosition() const
+{
+    // 炮座跟随甲板起伏，绘制和发射共用这一位置。
+    Vector3 offset = Vector3Transform(rules.gunMount,Sea::ShipPose(player.yaw,player.pitch,player.roll));
+    return {player.pos.x+offset.x,player.height+offset.y,player.pos.y+offset.z};
+}
+
 void Battle::UpdateLock()
 {
-    // 始终选射程内最近的存活敌船，距离相同时按出生顺序选择。
+    // 目标脱离射程也保留锁定，只有击沉后才重新选敌。
+    if (lockedEnemy>=0 && enemies[lockedEnemy].hp>0) { return; }
     lockedEnemy = -1;
-    float nearest = rules.playerRange;
+    Vector3 gun = GunPosition();
+    float nearest = 0;
     for (int i=0; i<rules.enemyCount; ++i)
     {
         if (enemies[i].hp<=0) { continue; }
+        if (glm::distance(vec2(gun.x,gun.z),enemies[i].pos)>rules.playerRange) { continue; }
         float distance = glm::distance(player.pos,enemies[i].pos);
-        if (distance<nearest || (lockedEnemy<0 && distance<=nearest))
+        if (lockedEnemy<0 || distance<nearest)
         {
             nearest = distance;
             lockedEnemy = i;
         }
     }
+    /* 原锁定会接管玩家船头和速度，改由独立炮塔追踪。
     if (lockedEnemy<0) { return; }
-
-    // 清掉旧舵的惯性，切换目标时保留前进或倒船的方向。
     vec2 delta = enemies[lockedEnemy].pos-player.pos;
     float speed = glm::dot(player.velocity,player.Forward());
     player.turn = player.rudder = 0;
     player.yaw = atan2f(delta.x,-delta.y);
     float limit = rules.playerMaxSpeed*rules.lockSpeedScale;
     player.velocity = player.Forward()*std::clamp(speed,-limit*rules.reverse,limit);
+    */
+}
+
+void Battle::UpdateGun(float dt)
+{
+    if (lockedEnemy<0) { return; }
+    const Ship& target = enemies[lockedEnemy];
+    Vector3 gun = GunPosition();
+    vec2 delta = target.pos-vec2(gun.x,gun.z);
+    float distance = glm::length(delta);
+    // 预瞄移动目标，跨过正负 180 度时仍沿最短方向转炮。
+    float travel = std::max(0.f,distance-rules.gunLength*rules.gunScale)/rules.shotSpeed;
+    vec2 aim = delta+target.velocity*(rules.lead*travel);
+    float error = remainderf(atan2f(aim.x,-aim.y)-gunYaw,2*PI);
+    float step = rules.gunTurnSpeed*DEG2RAD*dt;
+    gunYaw = remainderf(gunYaw+std::clamp(error,-step,step),2*PI);
+    if (distance<=rules.playerRange && fabsf(error)<=step)
+    {
+        Fire(player);
+    }
 }
 
 static void KeepOutside(Ship& s, vec2 center, float radius)
@@ -156,7 +188,7 @@ void Battle::Sail(Ship& s, float throttle, float steer, float dt)
         // 按实际转速逐渐增加水阻，回正后自然恢复航速。
         float turnRatio = std::min(1.f, fabsf(s.turn)/(rules.playerTurnSpeed*DEG2RAD));
         float limit = rules.playerMaxSpeed*(1.f-turnRatio*(1.f-rules.playerTurnRetention));
-        if (lockedEnemy>=0) { limit *= rules.lockSpeedScale; }
+        // if (lockedEnemy>=0) { limit *= rules.lockSpeedScale; } // 转炮不影响航速
         float targetSpeed = throttle*limit;
         float ratio = speed/limit;
         float resistance = ratio*ratio;
@@ -210,8 +242,18 @@ void Battle::Fire(Ship& ship)
     }
     bool friendly = &ship == &player;
     vec2 f = ship.Forward();
-    shots.push_back({ship.pos + rules.muzzle*f, rules.shotSpeed*f, 0, ship.height + rules.muzzleHeight + rules.muzzlePitch*ship.pitch, friendly});
-    // 原来每发都装填。现在只有打空时才换弹，保留按住左键连续开炮。
+    if (friendly)
+    {
+        Vector3 gun = GunPosition();
+        f = vec2(sinf(gunYaw),-cosf(gunYaw));
+        vec2 muzzle = vec2(gun.x,gun.z)+rules.gunLength*rules.gunScale*f;
+        shots.push_back({muzzle,rules.shotSpeed*f,0,gun.y+rules.gunHeight*rules.gunScale,true});
+    }
+    else
+    {
+        shots.push_back({ship.pos + rules.muzzle*f, rules.shotSpeed*f, 0, ship.height + rules.muzzleHeight + rules.muzzlePitch*ship.pitch, friendly});
+    }
+    // 只有打空时才换弹。
     // ship.reload = friendly ? 1.15f : 3.6f;
     --ship.ammo;
     ship.reload = ship.ammo == 0 ? (friendly ? rules.playerReload : rules.enemyReload)
@@ -223,15 +265,17 @@ void Battle::Step(float dt)
 {
     time += dt;
     auto down = [](int key) { return IsKeyDown(key) ? 1.f : 0.f; };
-    // 锁定时由目标接管船头，W/S 仍可接近或后退。
-    float steerInput = lockedEnemy>=0 ? 0.f : down(rules.rightKey)-down(rules.leftKey);
+    // float steerInput = lockedEnemy>=0 ? 0.f : down(rules.rightKey)-down(rules.leftKey); // 取消锁舵
+    float steerInput = down(rules.rightKey)-down(rules.leftKey);
     Sail(player, down(rules.forwardKey)-rules.reverse*down(rules.reverseKey), steerInput, dt);
     UpdateLock();
-    // 与原版一致，操作统计面板时不发射炮弹。
+    UpdateGun(dt);
+    /* 原鼠标开炮改为对准后自动开火。
     if (!pointerOnUi && IsMouseButtonDown(rules.fireButton))
     {
         Fire(player);
     }
+    */
 
     for (auto& s : enemies)
     {

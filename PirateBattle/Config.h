@@ -20,7 +20,7 @@ struct GameConfig
 
     float shotSpeed = 21.f;
     float shotLifetime = 1.08f;
-    float lockSpeedScale = .5f; // 锁定时前进、倒船均限速
+    // float lockSpeedScale = .5f; // 独立炮塔不再限制船速
     int damage = 1;                // 双方单发伤害
 
     // 地图、出生点和边界
@@ -66,8 +66,14 @@ struct GameConfig
     // 原点线瞄准改为环形准星。
     // int dots=9;
     // float aimStart=2.5f, aimSpacing=.84f, aimHeight=.35f;
-    float playerRange=muzzle+shotSpeed*shotLifetime; // 从船中心到炮弹最大射程
-    float aimDistance=8.f, aimHeight=.75f, reticleRadius=18.f;
+    // 玩家甲板炮的安装位置、缩放和模型炮口坐标（局部 +Z 朝前）。
+    Vector3 gunMount{0,.36f,.70f};
+    float gunScale=.52f, gunTurnSpeed=720.f; // 度/秒
+    float gunLength=.991f, gunHeight=.645f;
+    // float playerRange=muzzle+shotSpeed*shotLifetime; // 原固定船头炮
+    float playerRange=gunLength*gunScale+shotSpeed*shotLifetime;
+    // float aimDistance=8.f; // 取消船头手动准星
+    float aimHeight=.75f, reticleRadius=18.f;
 
     // 镜头、界面与模拟
     int width=1280, height=800, minWidth=960, minHeight=600, fps=0;
@@ -80,12 +86,13 @@ struct GameConfig
     Color navy{9,27,40,226}, gold{255,211,113,255}, cyan{95,241,220,255};
     Color red{255,102,80,255}, ivory{255,248,221,255}, health{76,232,122,255};
     int forwardKey=KEY_W, reverseKey=KEY_S, leftKey=KEY_A, rightKey=KEY_D;
-    int captureKey=KEY_E, restartKey=KEY_R, statsKey=KEY_F3, fireButton=MOUSE_BUTTON_LEFT;
+    int captureKey=KEY_E, restartKey=KEY_R, statsKey=KEY_F3;
+    // int fireButton=MOUSE_BUTTON_LEFT; // 改为自动开炮
     // 修改按键时可同步自定义提示。数值单位为像素。
     const char* moveHint="W / S   前进与倒船     A / D   左右打舵";
-    const char* attackHint="鼠标左键   船头开炮    E   靠近占岛";
+    const char* attackHint="火炮自动瞄准开炮    E   靠近占岛";
     const char* captureHint="按 E 占领据点";
-    const char* footer="W S 航行    A D 转舵    左键开炮    E 占岛    R 重开    F3 统计";
+    const char* footer="W S 航行    A D 转舵    自动开炮    E 占岛    R 重开    F3 统计";
     float baseMarker=7, shipMarker=4.5f, mapBow=4, mapStern=2.5f, mapBeam=2.2f;
     // float dotOutline=3.6f, dotRadius=2.1f;
     float tracerWidth=3, shellRadius=5;
@@ -101,7 +108,7 @@ static_assert(rules.playerTurnRetention>0 && rules.playerTurnRetention<=1 && rul
 static_assert(rules.playerMagazine > 0 && rules.enemyMagazine > 0 && rules.damage > 0);
 static_assert(rules.playerInterval > 0 && rules.enemyInterval > 0 && rules.playerReload > 0 && rules.enemyReload > 0);
 static_assert(rules.shotSpeed > 0 && rules.shotLifetime > 0 && rules.enemyRange > 0);
-static_assert(rules.playerRange>0 && rules.lockSpeedScale>0 && rules.lockSpeedScale<=1);
+static_assert(rules.playerRange>0 && rules.gunTurnSpeed>0 && rules.gunScale>0);
 static_assert(rules.victoryIslands >= 1 && rules.victoryIslands <= rules.islandCount && rules.captureDistance > rules.islandRadius);
 
 

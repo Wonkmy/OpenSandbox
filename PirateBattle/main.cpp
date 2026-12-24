@@ -40,7 +40,7 @@ static void Hud(Battle& b,Camera3D camera)
         {
             TextAt(x-185,y+74,c.moveHint,c.ivory);
             TextAt(x-185,y+103,c.attackHint,c.ivory);
-            TextAt(x-185,y+132,"自动瞄准最近敌船时减速，A / D 停用。",c.cyan);
+            TextAt(x-185,y+132,"击沉目标后，火炮自动瞄准最近敌船。",c.cyan);
             float goal=float(b.goal);
             TextAt(x-185,y+170,"胜利岛数",c.gold);
             if (c.islandCount>1)
@@ -116,6 +116,8 @@ static void Hud(Battle& b,Camera3D camera)
         if (e.hp>0) { DrawCircleV(map(e.pos),c.shipMarker,c.red); }
     }
     const Ship* target=b.lockedEnemy>=0 ? &b.enemies[b.lockedEnemy] : nullptr;
+    Vector3 gun=b.GunPosition();
+    bool outOfRange=target && glm::distance(target->pos,glm::vec2(gun.x,gun.z))>c.playerRange;
     if (target)
     {
         DrawRing(map(target->pos),c.shipMarker+2,c.shipMarker+4,0,360,32,c.gold);
@@ -125,22 +127,24 @@ static void Hud(Battle& b,Camera3D camera)
     label({x,25},TextFormat("占领   %d / %d      船体   %d / %d",b.captured,b.goal,p.hp,c.playerHP),c.gold);
     if (b.nearby>=0) { label({x,h-129},c.captureHint,c.gold); }
     else if (glm::length(p.pos)>c.boundary-c.warningDistance) { label({x,h-129},"接近海域边界，请调头",c.gold); }
-    const char* status=p.ammo==0 ? "火炮装填中" : (p.reload>0 ? "射击间隔" : "船头炮就绪");
+    const char* status=outOfRange ? "目标过远" : (p.ammo==0 ? "火炮装填中" : (p.reload>0 ? "射击间隔" : "火炮就绪"));
     label({x,h-86},TextFormat("%s    %d / %d",status,p.ammo,c.playerMagazine),p.reload>0 ? c.ivory : c.cyan);
     float duration=p.ammo==0 ? c.playerReload : c.playerInterval;
     DrawRectangleRec({x-55,h-62,110,4},c.navy);
     DrawRectangleRec({x-55,h-62,110*(1-p.reload/duration),4},c.cyan);
     label({x,h-38},c.footer,c.ivory);
 
-    Vector2 aim=target ? project(target->pos,target->height+c.aimHeight)
-                       : project(p.pos+c.aimDistance*f,p.height+c.aimHeight);
+    // 无目标时不再显示沿船头的手动准星。
+    // Vector2 aim=project(p.pos+c.aimDistance*f,p.height+c.aimHeight);
+    if (!target) { return; }
+    Vector2 aim=project(target->pos,target->height+c.aimHeight);
     float radius=c.reticleRadius;
     // 超出视野时沿屏幕中心到目标的方向显示边缘准星。
     const float y=h*.5f;
     Vector2 offset=aim-Vector2{x,y};
     float scale=std::max({1.f,fabsf(offset.x)/(x-2*radius),fabsf(offset.y)/(y-2*radius)});
     aim=Vector2{x,y}+offset*(1.f/scale);
-    Color tint=target ? c.red : c.gold;
+    Color tint=outOfRange ? c.gold : c.red;
     DrawRing(aim,radius-3,radius+3,0,360,48,c.navy);
     DrawRing(aim,radius-1,radius+1,0,360,48,tint);
     for (Vector2 axis : {Vector2{1,0},Vector2{-1,0},Vector2{0,1},Vector2{0,-1}})
@@ -177,7 +181,7 @@ int main()
         }
         BeginSceneStats(rules.statsKey);
         double start=GetTime();
-        b.pointerOnUi=OverStats();
+        // b.pointerOnUi=OverStats(); // 自动开炮与鼠标位置无关
         b.Update(GetFrameTime());
         double updated=GetTime();
         auto& p=b.player;
@@ -187,7 +191,15 @@ int main()
         for (auto& a:b.bases) { sea.IslandAt({a.pos.x,0,a.pos.y},a.owned); }
         auto draw=[&](const Ship& s,bool enemy)
         {
-            if (s.hp>0) { sea.ShipAt({s.pos.x,s.height,s.pos.y},s.yaw,s.pitch,s.roll,enemy); }
+            if (s.hp<=0) { return; }
+            // 只有敌船保留固定船头炮，玩家炮座跟随甲板，炮管独立旋转。
+            sea.ShipAt({s.pos.x,s.height,s.pos.y},s.yaw,s.pitch,s.roll,enemy,enemy);
+            if (!enemy)
+            {
+                Model cannon=sea.models[Sea::Cannon];
+                cannon.transform=MatrixRotateY(PI-b.gunYaw);
+                sea.DrawPart(cannon,b.GunPosition(),rules.gunScale);
+            }
         };
         draw(p,false);
         for (auto& e:b.enemies) { draw(e,true); }

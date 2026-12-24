@@ -38,6 +38,7 @@ struct Sea
     void Unload();
     void Begin(Camera3D view,float time);
     void IslandAt(Vector3 center,bool owned,float size=1);
-    void ShipAt(Vector3 pos,float yaw,float pitch,float roll,bool enemy);
+    static Matrix ShipPose(float yaw,float pitch,float roll);
+    void ShipAt(Vector3 pos,float yaw,float pitch,float roll,bool enemy,bool fixedGun=true);
     void End(float time,Vector4 wake={},float speed=0);
 };
