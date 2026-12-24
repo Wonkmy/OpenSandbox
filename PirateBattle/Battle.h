@@ -28,10 +28,12 @@ public:
     std::vector<Shot> shots;
     std::vector<Impact> impacts;
     int goal = rules.victoryIslands, captured = 0, nearby = -1;
+    int lockedEnemy = -1;
     float time = 0;
     bool started = false, pointerOnUi = false;
     bool Finished() const { return player.hp <= 0 || captured >= goal; }
     void Reset();
+    void UpdateLock();
     void Sail(Ship& ship, float throttle, float steer, float dt);
     void Fire(Ship& ship);
     void Step(float dt);

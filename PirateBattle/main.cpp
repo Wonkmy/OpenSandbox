@@ -40,7 +40,7 @@ static void Hud(Battle& b,Camera3D camera)
         {
             TextAt(x-185,y+74,c.moveHint,c.ivory);
             TextAt(x-185,y+103,c.attackHint,c.ivory);
-            TextAt(x-185,y+132,"点按 A / D 调整船头，金色岛屿为目标。",c.cyan);
+            TextAt(x-185,y+132,"自动瞄准最近敌船时减速，A / D 停用。",c.cyan);
             float goal=float(b.goal);
             TextAt(x-185,y+170,"胜利岛数",c.gold);
             if (c.islandCount>1)
@@ -71,12 +71,14 @@ static void Hud(Battle& b,Camera3D camera)
         DrawRectangleRounded({v.x-24,v.y-3,48.f*e.hp/c.enemyHP,6},.6f,4,e.hit>0 ? c.ivory : c.red);
     }
     auto f=p.Forward();
+    /* 旧版船头点线改为单个准星。
     for (int i=0;i<c.dots;++i)
     {
         auto at=project(p.pos+(c.aimStart+i*c.aimSpacing)*f,c.aimHeight);
         DrawCircleV(at,c.dotOutline,c.navy);
         DrawCircleV(at,c.dotRadius,p.reload>0 ? c.ivory : c.gold);
     }
+    */
     for (auto& s:b.shots)
     {
         float y=ShotHeight(s);
@@ -113,6 +115,11 @@ static void Hud(Battle& b,Camera3D camera)
     {
         if (e.hp>0) { DrawCircleV(map(e.pos),c.shipMarker,c.red); }
     }
+    const Ship* target=b.lockedEnemy>=0 ? &b.enemies[b.lockedEnemy] : nullptr;
+    if (target)
+    {
+        DrawRing(map(target->pos),c.shipMarker+2,c.shipMarker+4,0,360,32,c.gold);
+    }
     glm::vec2 r(-f.y,f.x);
     DrawTriangle(map(p.pos+c.mapBow*f),map(p.pos-c.mapStern*f-c.mapBeam*r),map(p.pos-c.mapStern*f+c.mapBeam*r),c.ivory);
     label({x,25},TextFormat("占领   %d / %d      船体   %d / %d",b.captured,b.goal,p.hp,c.playerHP),c.gold);
@@ -124,6 +131,24 @@ static void Hud(Battle& b,Camera3D camera)
     DrawRectangleRec({x-55,h-62,110,4},c.navy);
     DrawRectangleRec({x-55,h-62,110*(1-p.reload/duration),4},c.cyan);
     label({x,h-38},c.footer,c.ivory);
+
+    Vector2 aim=target ? project(target->pos,target->height+c.aimHeight)
+                       : project(p.pos+c.aimDistance*f,p.height+c.aimHeight);
+    float radius=c.reticleRadius;
+    // 超出视野时沿屏幕中心到目标的方向显示边缘准星。
+    Vector2 offset=aim-Vector2{x,y};
+    float scale=std::max({1.f,fabsf(offset.x)/(x-2*radius),fabsf(offset.y)/(y-2*radius)});
+    aim=Vector2{x,y}+offset*(1.f/scale);
+    Color tint=target ? c.red : c.gold;
+    DrawRing(aim,radius-3,radius+3,0,360,48,c.navy);
+    DrawRing(aim,radius-1,radius+1,0,360,48,tint);
+    for (Vector2 axis : {Vector2{1,0},Vector2{-1,0},Vector2{0,1},Vector2{0,-1}})
+    {
+        Vector2 from=aim+axis*(radius*.55f), to=aim+axis*(radius*1.35f);
+        DrawLineEx(from,to,5,c.navy);
+        DrawLineEx(from,to,3,tint);
+    }
+    DrawCircleV(aim,3,p.reload>0 ? c.navy : c.ivory);
 }
 
 int main()

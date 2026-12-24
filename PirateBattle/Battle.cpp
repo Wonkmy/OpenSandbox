@@ -58,6 +58,33 @@ void Battle::Reset()
         s.yaw = atan2f(-s.pos.x, s.pos.y) + rules.enemyYawOffset;
         s.reload = rules.enemyFirstDelay;
     }
+    UpdateLock();
+}
+
+void Battle::UpdateLock()
+{
+    // 始终选射程内最近的存活敌船，距离相同时按出生顺序选择。
+    lockedEnemy = -1;
+    float nearest = rules.playerRange;
+    for (int i=0; i<rules.enemyCount; ++i)
+    {
+        if (enemies[i].hp<=0) { continue; }
+        float distance = glm::distance(player.pos,enemies[i].pos);
+        if (distance<nearest || (lockedEnemy<0 && distance<=nearest))
+        {
+            nearest = distance;
+            lockedEnemy = i;
+        }
+    }
+    if (lockedEnemy<0) { return; }
+
+    // 清掉旧舵的惯性，切换目标时保留前进或倒船的方向。
+    vec2 delta = enemies[lockedEnemy].pos-player.pos;
+    float speed = glm::dot(player.velocity,player.Forward());
+    player.turn = player.rudder = 0;
+    player.yaw = atan2f(delta.x,-delta.y);
+    float limit = rules.playerMaxSpeed*rules.lockSpeedScale;
+    player.velocity = player.Forward()*std::clamp(speed,-limit*rules.reverse,limit);
 }
 
 static void KeepOutside(Ship& s, vec2 center, float radius)
@@ -129,6 +156,7 @@ void Battle::Sail(Ship& s, float throttle, float steer, float dt)
         // 按实际转速逐渐增加水阻，回正后自然恢复航速。
         float turnRatio = std::min(1.f, fabsf(s.turn)/(rules.playerTurnSpeed*DEG2RAD));
         float limit = rules.playerMaxSpeed*(1.f-turnRatio*(1.f-rules.playerTurnRetention));
+        if (lockedEnemy>=0) { limit *= rules.lockSpeedScale; }
         float targetSpeed = throttle*limit;
         float ratio = speed/limit;
         float resistance = ratio*ratio;
@@ -195,7 +223,10 @@ void Battle::Step(float dt)
 {
     time += dt;
     auto down = [](int key) { return IsKeyDown(key) ? 1.f : 0.f; };
-    Sail(player, down(rules.forwardKey)-rules.reverse*down(rules.reverseKey), down(rules.rightKey)-down(rules.leftKey), dt);
+    // 锁定时由目标接管船头，W/S 仍可接近或后退。
+    float steerInput = lockedEnemy>=0 ? 0.f : down(rules.rightKey)-down(rules.leftKey);
+    Sail(player, down(rules.forwardKey)-rules.reverse*down(rules.reverseKey), steerInput, dt);
+    UpdateLock();
     // 与原版一致，操作统计面板时不发射炮弹。
     if (!pointerOnUi && IsMouseButtonDown(rules.fireButton))
     {
@@ -295,6 +326,8 @@ void Battle::Step(float dt)
         }
     }
     std::erase_if(shots, [](const Shot& s){ return s.age < 0; });
+    // 敌船移动或沉没后立即更新，画面和下一步操控使用同一个目标。
+    UpdateLock();
 }
 
 void Battle::Update(float dt)

@@ -20,6 +20,7 @@ struct GameConfig
 
     float shotSpeed = 21.f;
     float shotLifetime = 1.08f;
+    float lockSpeedScale = .5f; // 锁定时前进、倒船均限速
     int damage = 1;                // 双方单发伤害
 
     // 地图、出生点和边界
@@ -62,8 +63,11 @@ struct GameConfig
     float muzzle=1.95f, muzzleHeight=.75f, muzzlePitch=1.65f, recoil=.65f;
     float shotArc=4, shotIslandRadius=4.3f, hitLength=1.1f, hitRadius=.95f;
     float flashTime=.35f, knockback=.05f, impactDuration=.42f, tracer=.045f;
-    int dots=9;
-    float aimStart=2.5f, aimSpacing=.84f, aimHeight=.35f;
+    // 原点线瞄准改为环形准星。
+    // int dots=9;
+    // float aimStart=2.5f, aimSpacing=.84f, aimHeight=.35f;
+    float playerRange=muzzle+shotSpeed*shotLifetime; // 从船中心到炮弹最大射程
+    float aimDistance=8.f, aimHeight=.75f, reticleRadius=18.f;
 
     // 镜头、界面与模拟
     int width=1280, height=800, minWidth=960, minHeight=600, fps=0;
@@ -83,7 +87,8 @@ struct GameConfig
     const char* captureHint="按 E 占领据点";
     const char* footer="W S 航行    A D 转舵    左键开炮    E 占岛    R 重开    F3 统计";
     float baseMarker=7, shipMarker=4.5f, mapBow=4, mapStern=2.5f, mapBeam=2.2f;
-    float dotOutline=3.6f, dotRadius=2.1f, tracerWidth=3, shellRadius=5;
+    // float dotOutline=3.6f, dotRadius=2.1f;
+    float tracerWidth=3, shellRadius=5;
     float impactY=.65f, impactStart=7, impactGrowth=24, impactWidth=4;
     Color hitColor{255,165,67,255}, splashColor{255,245,255,255}, flash{255,72,36,196};
     // 仅需对战单独调整时在这里覆盖 Sea.h 默认值。
@@ -96,6 +101,7 @@ static_assert(rules.playerTurnRetention>0 && rules.playerTurnRetention<=1 && rul
 static_assert(rules.playerMagazine > 0 && rules.enemyMagazine > 0 && rules.damage > 0);
 static_assert(rules.playerInterval > 0 && rules.enemyInterval > 0 && rules.playerReload > 0 && rules.enemyReload > 0);
 static_assert(rules.shotSpeed > 0 && rules.shotLifetime > 0 && rules.enemyRange > 0);
+static_assert(rules.playerRange>0 && rules.lockSpeedScale>0 && rules.lockSpeedScale<=1);
 static_assert(rules.victoryIslands >= 1 && rules.victoryIslands <= rules.islandCount && rules.captureDistance > rules.islandRadius);
 
 
