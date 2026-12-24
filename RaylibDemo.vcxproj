@@ -27,7 +27,7 @@
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <LanguageStandard_C>stdc11</LanguageStandard_C>
+      <LanguageStandard>stdcpp20</LanguageStandard>
       <AdditionalIncludeDirectories>vendor\raylib\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalOptions>/utf-8 /bigobj %(AdditionalOptions)</AdditionalOptions>
@@ -40,7 +40,8 @@
   </ItemDefinitionGroup>
   <Import Project="RayUi.props" />
   <ItemGroup>
-    <ClCompile Include="main.c" />
+    <ClCompile Include="main.cpp" />
+    <None Include="demo.json" />
     <!-- 项目引用保留构建依赖，链接顺序由上方显式指定。 -->
     <ProjectReference Include="raylib.vcxproj">
       <Project>{B2E34A9D-277B-45CA-81B2-CEBF3BD11DB6}</Project>

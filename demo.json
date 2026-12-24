@@ -1,0 +1,23 @@
+{
+  "width": 480,
+  "height": 640,
+  "components": [
+    {
+      "id": "title",
+      "type": "Text",
+      "text": "你好，RayUi",
+      "x": 40, "y": 220, "width": 400, "height": 64,
+      "fontSize": 38,
+      "color": "#F1FAFF"
+    },
+    {
+      "id": "start",
+      "type": "Button",
+      "text": "点击这里",
+      "x": 120, "y": 322, "width": 240, "height": 64,
+      "fontSize": 22,
+      "color": "#082D34",
+      "background": "#61E5CB"
+    }
+  ]
+}

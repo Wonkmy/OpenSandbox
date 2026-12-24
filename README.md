@@ -1,8 +1,33 @@
 # RaylibDemo
 
-使用安装了 C++ 桌面开发组件的 VS2022 打开根目录的 RaylibDemo.sln，选择 Debug x64，按 F5 运行。拖动滑条改变多边形转速、半径和边数，勾选显示轮廓，点击暂停或恢复默认，按 Esc 退出。
+使用安装了 C++ 桌面开发组件的 VS2022 打开根目录的 RaylibDemo.sln，选择 Debug x64。右键 RayUiEditor 或 RaylibDemo，选择“设为启动项目”，按 F5。两者默认使用根目录的 [demo.json](demo.json)。示例只有一个文字和一个按钮，点击按钮更新计数。
 
-解决方案包含 [raylib 6.2](https://github.com/raysan5/raylib/tree/6.2) 和 RayUi 两个静态库及四个程序。RaylibDemo 的入口为 [main.c](main.c)，其余三个程序使用 C++20。右键要运行的程序，选择“设为启动项目”，按 F5。
+解决方案包含 [raylib 6.2](https://github.com/raysan5/raylib/tree/6.2) 和 RayUi 两个静态库、四个示例程序及独立的 RayUiEditor。布局读写使用随库编译的 [cJSON 1.7.19](vendor/cJSON/LICENSE)。
+
+## RayUiEditor
+
+1. 顶部输入 JSON 文件路径，点击打开或保存，也可以拖入 JSON。新建、打开其他文件或关闭前请先保存。
+2. 将设计稿图片拖到窗口，设置左侧设计宽高与原图一致。顶部滑条调节参考图透明度。参考图不写入游戏布局。
+3. 点击左侧组件添加到画布。在画布或图层列表选中组件，拖动移动，拖右下角调整尺寸。滚轮缩放，右键平移，Home 复位。默认吸附 8 像素，按住左 Alt 可按 1 像素调整。坐标原点为设计稿左上角。
+4. 右侧输入唯一组件 ID，按回车或点击框外确认。ID 区分大小写，最长 96 个 UTF-8 字节，不能含空白或分号。可输入坐标、尺寸、字号、颜色（`#RRGGBB` 或 `#RRGGBBAA`），也可居中、调整图层顺序。列表文字用分号分隔。
+5. 选中 Image、Panel 或 Button，按住 Shift 拖入图片，设置九宫格边距（四边相同，0 为普通拉伸）。拖入 TTF/OTF 可指定组件字体。资源路径相对于 JSON 所在目录，发布时须一并携带。
+6. 点击预览可体验控件，Esc 返回设计稿。保存后，正在运行的 Demo 每半秒检查一次文件变化。预览只展示控件交互，游戏点击逻辑在 [main.cpp](main.cpp) 中。
+
+### 按 ID 取组件
+
+在创建窗口后调用 `UiLoad("demo.json")`，它会初始化字体。每帧在 `BeginDrawing()` 与 `EndDrawing()` 之间调用以下代码。
+
+```cpp
+UiDraw();
+auto button = getCom("start");
+auto title = getCom("title");
+if (button && title && button->clicked)
+{
+    title->text = "点击";
+}
+```
+
+找不到 ID 时返回 `nullptr`。热更新会替换组件，建议在 `UiDraw()` 后重新取指针。修改示例 ID 时同步修改代码中的查询字符串。关闭窗口前依次调用 `UiReleaseLayout()`、`UnloadUi()`。
 
 ## RayUi 共享界面
 
@@ -10,7 +35,7 @@
 2. 包含 [Ui.h](Ui.h)，在 `InitWindow` 后调用 `InitUi()`。需要额外中文字形时改用 `InitUiWithText("项目用到的文字")`。源文件使用 UTF-8。
 3. 在绘制循环中调用 `Panel`、`TextAt`、`UiSlider`、`UiListView`、`UiTextBox`、`GuiButton`、`GuiCheckBox` 等。C++ 原有的 `Slider` 布局和 F3 统计面板仍可用。关闭窗口前调用 `UnloadUi()`。
 
-在 [main.c](main.c) 中，图形列表支持滚轮和滚动条，选中项与边数滑条同步。名称输入框实时更新预览文字，按回车或点击框外结束编辑。列表的滚动位置、选中下标和输入框的字符数组、编辑状态应在绘制循环外初始化。中文显示范围由加载的字形决定。
+上述直接绘制接口可供 C 和 C++ 使用。C++ 项目也可包含 [UiLayout.h](UiLayout.h)，使用 JSON 布局和 `getCom`。中文显示范围由加载的字形决定。
 
 [raygui](https://github.com/raysan5/raygui/tree/592ca12771d9c473cf8ea6a6533481e2184d3c4c) 的实现只在 RayUi 项目中编译一次。应用项目不要再编译 `Gui.c` 或定义 `RAYGUI_IMPLEMENTATION`。
 

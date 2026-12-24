@@ -14,12 +14,18 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "PirateBattle", "PirateBattl
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RayUi", "RayUi.vcxproj", "{07F72913-D342-422D-85F0-671DA1CF57D6}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RayUiEditor", "RayUiEditor.vcxproj", "{2D039384-AE64-436A-806C-AF67719AC1A7}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
 		Release|x64 = Release|x64
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{2D039384-AE64-436A-806C-AF67719AC1A7}.Debug|x64.ActiveCfg = Debug|x64
+		{2D039384-AE64-436A-806C-AF67719AC1A7}.Debug|x64.Build.0 = Debug|x64
+		{2D039384-AE64-436A-806C-AF67719AC1A7}.Release|x64.ActiveCfg = Release|x64
+		{2D039384-AE64-436A-806C-AF67719AC1A7}.Release|x64.Build.0 = Release|x64
 		{07F72913-D342-422D-85F0-671DA1CF57D6}.Debug|x64.ActiveCfg = Debug|x64
 		{07F72913-D342-422D-85F0-671DA1CF57D6}.Debug|x64.Build.0 = Debug|x64
 		{07F72913-D342-422D-85F0-671DA1CF57D6}.Release|x64.ActiveCfg = Release|x64

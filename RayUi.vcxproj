@@ -31,12 +31,16 @@
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc11</LanguageStandard_C>
       <AdditionalIncludeDirectories>vendor\raylib\src;vendor\raygui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>CJSON_HIDE_SYMBOLS;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalOptions>/utf-8 /bigobj %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="Ui.h" />
+    <ClInclude Include="UiLayout.h" />
+    <ClInclude Include="vendor\cJSON\cJSON.h" />
+    <ClCompile Include="vendor\cJSON\cJSON.c" />
+    <ClCompile Include="UiLayout.cpp" />
     <ClInclude Include="vendor\raygui\raygui.h" />
     <ClCompile Include="Ui.cpp" />
     <ClCompile Include="Gui.c" />
