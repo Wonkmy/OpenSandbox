@@ -136,6 +136,7 @@ static void Hud(Battle& b,Camera3D camera)
                        : project(p.pos+c.aimDistance*f,p.height+c.aimHeight);
     float radius=c.reticleRadius;
     // 超出视野时沿屏幕中心到目标的方向显示边缘准星。
+    const float y=h*.5f;
     Vector2 offset=aim-Vector2{x,y};
     float scale=std::max({1.f,fabsf(offset.x)/(x-2*radius),fabsf(offset.y)/(y-2*radius)});
     aim=Vector2{x,y}+offset*(1.f/scale);
