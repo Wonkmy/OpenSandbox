@@ -4,6 +4,8 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RaylibDemo", "RaylibDemo.vcxproj", "{8AC2B438-F92E-3003-B620-CDD7ABFB17FD}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "raylib", "raylib.vcxproj", "{B2E34A9D-277B-45CA-81B2-CEBF3BD11DB6}"
+EndProject
 Global
     GlobalSection(SolutionConfigurationPlatforms) = preSolution
         Debug|x64 = Debug|x64
@@ -14,5 +16,9 @@ Global
         {8AC2B438-F92E-3003-B620-CDD7ABFB17FD}.Debug|x64.Build.0 = Debug|x64
         {8AC2B438-F92E-3003-B620-CDD7ABFB17FD}.Release|x64.ActiveCfg = Release|x64
         {8AC2B438-F92E-3003-B620-CDD7ABFB17FD}.Release|x64.Build.0 = Release|x64
+        {B2E34A9D-277B-45CA-81B2-CEBF3BD11DB6}.Debug|x64.ActiveCfg = Debug|x64
+        {B2E34A9D-277B-45CA-81B2-CEBF3BD11DB6}.Debug|x64.Build.0 = Debug|x64
+        {B2E34A9D-277B-45CA-81B2-CEBF3BD11DB6}.Release|x64.ActiveCfg = Release|x64
+        {B2E34A9D-277B-45CA-81B2-CEBF3BD11DB6}.Release|x64.Build.0 = Release|x64
     EndGlobalSection
 EndGlobal

@@ -23,13 +23,13 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <PropertyGroup>
     <OutDir>$(ProjectDir)build\raylib-dev\$(Configuration)\</OutDir>
-    <IntDir>$(OutDir)obj\</IntDir>
+    <IntDir>$(OutDir)obj\$(ProjectName)\</IntDir>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
       <LanguageStandard_C>stdc11</LanguageStandard_C>
-      <AdditionalIncludeDirectories>vendor\raylib\src;vendor\raylib\src\external\glfw\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>PLATFORM_DESKTOP;GRAPHICS_API_OPENGL_33;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>vendor\raylib\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalOptions>/utf-8 /bigobj %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
@@ -39,14 +39,11 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="main.c" />
-    <ClCompile Include="vendor\raylib\src\rcore.c" />
-    <ClCompile Include="vendor\raylib\src\rglfw.c" />
-    <ClCompile Include="vendor\raylib\src\rshapes.c" />
-    <ClCompile Include="vendor\raylib\src\rtextures.c" />
-    <ClCompile Include="vendor\raylib\src\rtext.c" />
-    <ClCompile Include="vendor\raylib\src\rmodels.c" />
-    <ClCompile Include="vendor\raylib\src\raudio.c" />
-    <ClInclude Include="vendor\raylib\src\raylib.h" />
+    <!-- 通过项目引用自动构建并链接 raylib.lib -->
+    <ProjectReference Include="raylib.vcxproj">
+      <Project>{B2E34A9D-277B-45CA-81B2-CEBF3BD11DB6}</Project>
+      <LinkLibraryDependencies>true</LinkLibraryDependencies>
+    </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>
