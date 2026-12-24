@@ -150,7 +150,17 @@ void Sea::End(float time,Vector4 wake,float speed)
     SetShaderValueMatrix(water,GetShaderLocation(water,"vp"),MatrixMultiply(rlGetMatrixModelview(),proj));
     const auto& c=config;
     Vector2 clip{c.nearClip,c.farClip};
-    Vector2 origin{roundf(camera.target.x*224/12)*12/224,roundf(camera.target.z*224/12)*12/224};
+    // 群岛以整数格定位窗口，平移时重叠区域的世界采样点不变。
+    Vector2 origin;
+    if (c.waterStep>0)
+    {
+        origin={roundf(camera.target.x/c.waterStep),roundf(camera.target.z/c.waterStep)};
+    }
+    else
+    {
+        origin={roundf(camera.target.x*224/12)*12/224,roundf(camera.target.z*224/12)*12/224};
+    }
+    Uniform(water,"waterStep",c.waterStep);
     int environment=c.background ? 1 : 0;
     SetShaderValue(water,GetShaderLocation(water,"environment"),&environment,SHADER_UNIFORM_INT);
     SetShaderValue(water,GetShaderLocation(water,"grid"),&c.grid,SHADER_UNIFORM_INT);

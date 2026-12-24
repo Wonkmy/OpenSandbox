@@ -4,6 +4,7 @@ uniform vec3 eye, base, crest;
 uniform vec4 wake;
 uniform float speed;
 uniform float viewScale;
+uniform float waterStep;
 uniform sampler2D sceneDepth;
 uniform vec2 clipPlanes;
 uniform int viewportLeft;
@@ -18,7 +19,10 @@ out vec4 color;
 
 vec2 ripple(vec2 p)
 {
-    float fade = 1.0 - smoothstep(0.35,1.15,length(fwidth(p)));
+    // 群岛远景中，细波接近单像素时提前淡出。
+    float footprint = length(fwidth(p));
+    float fade = 1.0 - (waterStep > 0.0 ? smoothstep(0.25,0.85,footprint)
+                                       : smoothstep(0.35,1.15,footprint));
     return fade * field(p).yz;
 }
 
@@ -42,6 +46,13 @@ void main()
         + 0.73*ripple((p+0.17*drift)*10.7*scale)
         + 0.46*ripple((p-0.13*drift)*24.1*scale);
     vec3 n = normalize(normal + ripples*vec3(fine.x,0,fine.y));
+    // 在深度丢弃前计算相邻像素的法线变化，避免高光在单个像素间跳动。
+    float variance = 0.0;
+    if (waterStep > 0.0)
+    {
+        vec3 dx = dFdx(n), dy = dFdy(n);
+        variance = min(0.04,0.125*(dot(dx,dx)+dot(dy,dy)));
+    }
     float facing = clamp(dot(n,v),0.0,1.0);
     vec3 reflected = reflect(-v,n);
     float f0 = (ior-1.0)/(ior+1.0);
@@ -105,7 +116,10 @@ void main()
     */
     vec3 env = skyLight(reflected);
     float glint = max(dot(reflected,sun),0.0);
-    float spec = pow(glint,2.0/(roughness*roughness));
+    // 原高光只看材质粗糙度。局部法线变化大时拓宽亮斑，并补偿峰值强度。
+    // float spec = pow(glint,2.0/(roughness*roughness));
+    float width2 = roughness*roughness + variance;
+    float spec = pow(glint,2.0/width2)*(roughness*roughness/width2);
     vec3 light = mix(water,env,clamp(fresnel*reflection,0.0,1.0));
     light += sunlight*vec3(1.0,0.95,0.83)*spec*(0.32+fresnel);
     light = sqrt(clamp(light,0.0,1.0));
