@@ -149,7 +149,9 @@ int main()
             EndDrawing();
             continue;
         }
+        BeginSceneStats(rules.statsKey);
         double start=GetTime();
+        b.pointerOnUi=OverStats();
         b.Update(GetFrameTime());
         double updated=GetTime();
         auto& p=b.player;
@@ -165,18 +167,20 @@ int main()
         for (auto& e:b.enemies) { draw(e,true); }
         for (auto& s:b.shots)
         {
-            DrawModel(sea.models[Sea::Ball],{s.pos.x,ShotHeight(s),s.pos.y},sea.config.ballScale,WHITE);
+            sea.DrawPart(sea.models[Sea::Ball],{s.pos.x,ShotHeight(s),s.pos.y},sea.config.ballScale);
         }
         auto f=p.Forward();
         double models=GetTime();
         sea.End(b.time,{p.pos.x,p.pos.y,f.x,f.y},glm::dot(p.velocity,f));
+        EndSceneStats();
         double water=GetTime();
         Hud(b,camera);
-        Stats(rules.statsKey,TextFormat("CPU  update   %.2f ms\nCPU  scene    %.2f ms\nCPU  water    %.2f ms\nCPU  HUD      %.2f ms",
-            (updated-start)*1000,(models-updated)*1000,(water-models)*1000,(GetTime()-water)*1000));
+        Stats(TextFormat("逻辑 %.2f ms   模型 %.2f ms\n水面 %.2f ms   HUD %.2f ms\n绘制 %u 次    三角形 %u\n顶点 %u    索引 %u",
+            (updated-start)*1000,(models-updated)*1000,(water-models)*1000,(GetTime()-water)*1000,
+            sea.calls,sea.triangles,sea.vertices,sea.indices));
         EndDrawing();
     }
     sea.Unload();
-    UnloadFont(uiFont);
+    UnloadUi();
     CloseWindow();
 }

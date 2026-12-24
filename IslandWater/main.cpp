@@ -1,11 +1,39 @@
 #include "Ui.h"
 #include "Sea.h"
-#include "raymath.h"
+#include "Orbit.h"
 #include <algorithm>
+
+// 原流体实验的五块礁石。沿球面法线扰动，直接更新 raylib 生成的网格。
+static constexpr Vector4 stones[]={
+    {-2.6f,-.14f,1.3f,.88f},{-1.5f,-.1f,1.8f,.43f},{-3.2f,-.12f,.4f,.52f},
+    {2.2f,-.09f,-1.2f,.67f},{2.95f,-.13f,-.55f,.36f}
+};
+
+static Model MakeRock(float seed,Shader shader,Texture texture)
+{
+    Mesh m=GenMeshSphere(1,24,48);
+    for (int i=0;i<m.vertexCount;++i)
+    {
+        float* v=m.vertices+3*i;
+        float b=asinf(Clamp(v[1],-1,1));
+        float bump=1+.065f*sinf(4*atan2f(v[2],v[0])+seed)*cosf(b)*cosf(5*b)+.04f*sinf(7*v[2]+4*v[1]);
+        v[0]*=1.12f*bump;
+        v[1]*=.86f*bump;
+        v[2]*=.9f*bump;
+    }
+    UpdateMeshBuffer(m,0,m.vertices,m.vertexCount*3*sizeof(float),0);
+    Model model=LoadModelFromMesh(m);
+    model.materials[0].shader=shader;
+    model.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture=texture;
+    return model;
+}
 
 struct IslandLab
 {
     float yaw=.48f, pitch=.48f, distance=27, size=1, level=0, rate=1;
+    Vector3 target{0,1,0};
+    float moveSpeed=12,rockSize=1;
+    bool rocks=false,showLand=true;
     int seed=42;
     bool paused=false, showShip=true, owned=true;
     Model land{};
@@ -69,25 +97,28 @@ int main()
     Sea sea;
     IslandLab lab;
     bool loaded=sea.Load();
-    if (loaded) { lab.Generate(sea.material); }
+    Model rocks[5]{};
+    Image stone=GenImageColor(1,1,{105,99,87,255});
+    Texture stoneTexture=LoadTextureFromImage(stone);
+    UnloadImage(stone);
+    if (loaded)
+    {
+        lab.Generate(sea.material);
+        for (int i=0;i<5;++i) { rocks[i]=MakeRock(stones[i].x,sea.material,stoneTexture); }
+    }
     float time=0;
     bool panel=true;
-    int page=0;
+    int page=0,colorIndex=0;
     while (!WindowShouldClose())
     {
         if (IsKeyPressed(KEY_TAB)) { panel=!panel; }
         if (IsKeyPressed(KEY_SPACE)) { lab.paused=!lab.paused; }
-        if (!lab.paused) { time+=GetFrameTime()*lab.rate; }
-        if (!panel || GetMouseX()>350)
-        {
-            if (IsMouseButtonDown(MOUSE_BUTTON_RIGHT))
-            {
-                lab.yaw-=GetMouseDelta().x*.006f;
-                lab.pitch=std::clamp(lab.pitch+GetMouseDelta().y*.006f,.11f,1.5f);
-            }
-            lab.distance=std::clamp(lab.distance-GetMouseWheelMove()*1.5f,12.f,62.f);
-        }
-        Vector3 target{0,1,0};
+        if (!lab.paused) { time+=std::min(GetFrameTime(),.05f)*lab.rate; }
+        bool over=OverStats() || (panel && CheckCollisionPointRec(GetMousePosition(),{16,16,334,548}));
+        // 与地形统一为左键旋转、右键拖动；旧版右键旋转由 MoveOrbit 接管。
+        MoveOrbit(lab.target,lab.yaw,lab.pitch,lab.distance,lab.moveSpeed,over,3,62,true);
+        if (IsKeyPressed(KEY_HOME)) { lab.target={0,1,0}; lab.distance=27; lab.yaw=.48f; lab.pitch=.48f; }
+        Vector3 target=lab.target;
         Vector3 dir{sinf(lab.yaw)*cosf(lab.pitch),sinf(lab.pitch),cosf(lab.yaw)*cosf(lab.pitch)};
         Camera3D camera{target+dir*lab.distance,target,{0,1,0},48,CAMERA_PERSPECTIVE};
         BeginDrawing();
@@ -98,13 +129,26 @@ int main()
             EndDrawing();
             continue;
         }
+        BeginSceneStats();
         sea.Begin(camera,time);
         Vector3 origin{0,-lab.level,0};
-        DrawModel(lab.land,origin+Vector3{-11,-1.65f,-11}*lab.size,lab.size,WHITE);
-        Vector3 top=origin+Vector3{0,lab.peak-.15f,0}*lab.size;
-        DrawModel(sea.models[Sea::Tower],top,.72f,WHITE);
-        DrawModel(sea.models[lab.owned ? Sea::Flag : Sea::BlackFlag],top+Vector3{1.4f,0,0},1,WHITE);
-        for (auto tree:lab.trees) { DrawModel(sea.models[Sea::Palm],origin+tree*lab.size,.8f,WHITE); }
+        if (lab.showLand)
+        {
+            sea.DrawPart(lab.land,origin+Vector3{-11,-1.65f,-11}*lab.size,lab.size);
+            Vector3 top=origin+Vector3{0,lab.peak-.15f,0}*lab.size;
+            sea.DrawPart(sea.models[Sea::Tower],top,.72f);
+            sea.DrawPart(sea.models[lab.owned ? Sea::Flag : Sea::BlackFlag],top+Vector3{1.4f,0,0},1);
+            for (auto tree:lab.trees) { sea.DrawPart(sea.models[Sea::Palm],origin+tree*lab.size,.8f); }
+        }
+        if (lab.rocks)
+        {
+            for (int i=0;i<5;++i)
+            {
+                auto r=stones[i];
+                float side=lab.showLand ? (r.x<0 ? -5.f : 5.f)*lab.size : 0;
+                sea.DrawPart(rocks[i],origin+Vector3{r.x+side,r.y,r.z},lab.rockSize*r.w);
+            }
+        }
         auto& c=sea.config;
         float a=time*.18f,r=9*lab.size+2;
         Vector2 p{r*sinf(a),r*cosf(a)}, f{cosf(a),-sinf(a)}, right{-f.y,f.x};
@@ -115,11 +159,12 @@ int main()
             sea.ShipAt({p.x,WaveHeight(p,time,c),p.y},PI/2-a,pitch,roll,true);
         }
         sea.End(time,{p.x,p.y,f.x,f.y},lab.showShip ? r*.18f : 0);
+        EndSceneStats();
         if (panel)
         {
             Panel({16,16,334,548});
             TextAt(34,34,"海岛与水面   /   ISLAND",GOLD,22);
-            GuiComboBox({34,76,290,32},"风浪与海岛;水体光学;天空与光照",&page);
+            GuiComboBox({34,76,290,32},"风浪与海岛;水体光学;天空与光照;细节与礁石;色彩与相机",&page);
             if (page==0)
             {
                 Slider(128,"振幅",c.amplitude,0,1.6f);
@@ -134,7 +179,7 @@ int main()
             else if (page==1)
             {
                 Slider(128,"水深",c.depth,.2f,8);
-                Slider(164,"吸收",c.absorption,0,2);
+                Slider(164,"吸收",c.absorption,0,3);
                 Slider(200,"折射率",c.ior,1,2);
                 Slider(236,"反射",c.reflection,0,2);
                 Slider(272,"焦散",c.caustics,0,2);
@@ -142,16 +187,42 @@ int main()
                 Slider(344,"细波",c.ripples,0,.4f);
                 Slider(380,"浪尖阈值",c.threshold,.05f,1);
             }
-            else
+            else if (page==2)
             {
                 Slider(128,"太阳方位",c.azimuth,-180,180);
                 Slider(164,"太阳高度",c.elevation,0,90);
                 Slider(200,"环境光",c.ambient,0,3);
-                Slider(236,"太阳光",c.sunlight,0,10);
+                Slider(236,"太阳光",c.sunlight,0,12);
                 Slider(272,"云量",c.clouds,0,1);
-                Slider(308,"时间倍率",lab.rate,0,3);
+                Slider(308,"时间倍率",lab.rate,0,5);
                 GuiCheckBox({36,348,20,20},"环岛航行",&lab.showShip);
                 GuiCheckBox({180,348,20,20},"友方旗帜",&lab.owned);
+            }
+            else if (page==3)
+            {
+                Slider(128,"波面细节",c.detail,0,1);
+                Slider(164,"白沫密度",c.foamScale,.3f,3);
+                Slider(200,"细波密度",c.scale,.3f,3);
+                Slider(236,"礁石大小",lab.rockSize,.5f,1.5f);
+                GuiCheckBox({36,280,20,20},"显示礁石",&lab.rocks);
+                GuiCheckBox({180,280,20,20},"显示海岛",&lab.showLand);
+                GuiCheckBox({36,322,20,20},"水面线框",&c.wire);
+                GuiCheckBox({180,322,20,20},"环境背景",&c.background);
+                TextAt(34,368,"隐藏海岛可观察礁石接触泡沫");
+            }
+            else
+            {
+                GuiComboBox({34,126,290,30},"深水;浅水;天色",&colorIndex);
+                Vector3& v=colorIndex==0 ? c.base : (colorIndex==1 ? c.crest : c.sky);
+                Color col=ColorFromNormalized({v.x,v.y,v.z,1});
+                Color before=col;
+                GuiColorPicker({34,172,246,144},nullptr,&col);
+                if (col.r!=before.r || col.g!=before.g || col.b!=before.b)
+                {
+                    v={col.r/255.f,col.g/255.f,col.b/255.f};
+                }
+                Slider(348,"移动速度",lab.moveSpeed,1,80);
+                TextAt(34,384,"Home 重置相机    滚轮缩放");
             }
             if (GuiButton({34,422,140,34},"随机海岛"))
             {
@@ -167,13 +238,19 @@ int main()
                 lab.Generate(sea.material);
             }
             if (GuiButton({34,466,290,32},lab.paused ? "继续模拟" : "暂停模拟")) { lab.paused=!lab.paused; }
-            TextAt(34,520,"右键旋转    滚轮缩放    Tab 隐藏");
+            TextAt(34,520,"WASD 平移   左键旋转   右键拖动");
         }
-        Stats();
+        Stats(TextFormat("绘制 %u 次    三角形 %u\n顶点 %u    索引 %u\n水面网格 %d x %d\n相机 X %.1f   Z %.1f",
+            sea.calls,sea.triangles,sea.vertices,sea.indices,c.grid,c.grid,target.x,target.z));
         EndDrawing();
     }
     lab.Clear();
+    for (auto rock:rocks)
+    {
+        if (rock.meshCount) { UnloadModel(rock); }
+    }
+    UnloadTexture(stoneTexture);
     sea.Unload();
-    UnloadFont(uiFont);
+    UnloadUi();
     CloseWindow();
 }

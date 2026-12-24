@@ -41,6 +41,10 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Gui.c" />
+    <ClCompile Include="PerlinTerrain\TerrainRenderer.cpp" />
+    <ClInclude Include="PerlinTerrain\TerrainRenderer.h" />
+    <ClInclude Include="Orbit.h" />
+    <ClInclude Include="Sea\SceneShader.h" />
     <ClInclude Include="Ui.h" />
     <ClCompile Include="PerlinTerrain\main.cpp" />
     <ClCompile Include="PerlinTerrain\Player.cpp" />
@@ -55,4 +59,10 @@
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ItemGroup>
+    <TerrainShaders Include="Sea\Shaders\**\*" />
+  </ItemGroup>
+  <Target Name="CopyTerrainShaders" AfterTargets="Build">
+    <Copy SourceFiles="@(TerrainShaders)" DestinationFiles="@(TerrainShaders->'$(OutDir)%(Identity)')" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

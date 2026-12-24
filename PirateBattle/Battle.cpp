@@ -130,7 +130,8 @@ void Battle::Step(float dt)
     time += dt;
     auto down = [](int key) { return IsKeyDown(key) ? 1.f : 0.f; };
     Sail(player, down(rules.forwardKey)-rules.reverse*down(rules.reverseKey), down(rules.rightKey)-down(rules.leftKey), dt);
-    if (IsMouseButtonDown(rules.fireButton))
+    // 与原版一致，操作统计面板时不发射炮弹。
+    if (!pointerOnUi && IsMouseButtonDown(rules.fireButton))
     {
         Fire(player);
     }

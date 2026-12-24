@@ -11,6 +11,7 @@ struct SeaConfig
     Vector3 sky{.24f,.53f,.88f};
     float azimuth=52, elevation=52, ambient=1.32f, sunlight=5, clouds=.45f;
     Vector2 drift{.012f,.006f};
+    bool background=true,wire=false;
     int grid=352;
     float nearClip=.1f, farClip=110;
     // 岛体、塔楼、双棕榈和旗帜的局部坐标与缩放。
@@ -30,6 +31,8 @@ struct Sea
     Shader water{}, material{}, sky{};
     RenderTexture2D scene{};
     unsigned vao=0;
+    unsigned calls=0,triangles=0,vertices=0,indices=0;
+    void DrawPart(Model m,Vector3 pos,float scale);
     Camera3D camera{};
     bool Load();
     void Unload();

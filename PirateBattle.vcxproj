@@ -41,6 +41,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Gui.c" />
+    <ClInclude Include="Sea\SceneShader.h" />
     <ClInclude Include="Ui.h" />
     <ClCompile Include="PirateBattle\Battle.cpp" />
     <ClInclude Include="PirateBattle\Battle.h" />

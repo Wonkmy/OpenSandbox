@@ -29,7 +29,7 @@ public:
     std::vector<Impact> impacts;
     int goal = rules.victoryIslands, captured = 0, nearby = -1;
     float time = 0;
-    bool started = false;
+    bool started = false, pointerOnUi = false;
     bool Finished() const { return player.hp <= 0 || captured >= goal; }
     void Reset();
     void Sail(Ship& ship, float throttle, float steer, float dt);

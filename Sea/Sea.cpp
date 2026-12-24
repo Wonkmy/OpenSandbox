@@ -1,6 +1,5 @@
 #include "Sea.h"
-#include "raymath.h"
-#include "rlgl.h"
+#include "SceneShader.h"
 #include <cmath>
 #include <string>
 
@@ -17,25 +16,6 @@ float WaveHeight(Vector2 p,float time,const SeaConfig& sea)
          + swell(-.68f,.46f,.15f,4.1f)+swell(1.24f,.29f,.1f*sea.detail,2.2f);
 }
 
-static std::string Read(const std::string& path)
-{
-    char* data=LoadFileText(path.c_str());
-    if (!data) { return {}; }
-    std::string text(data);
-    UnloadFileText(data);
-    return text;
-}
-
-static Shader Program(const std::string& name)
-{
-    std::string path="Sea/Shaders/"+name;
-    auto vs=Read(path+".vert"), fs=Read(path+".frag");
-    const std::string include="#include \"Environment.glsl\"";
-    auto at=fs.find(include);
-    if (at==std::string::npos || vs.empty()) { return {}; }
-    fs.replace(at,include.size(),Read("Sea/Shaders/Environment.glsl"));
-    return LoadShaderFromMemory(vs.c_str(),fs.c_str());
-}
 
 bool Sea::Load()
 {
@@ -87,14 +67,14 @@ void Sea::Unload()
     }
 }
 
-static void Uniform(Shader s,const char* key,float v)
-{
-    SetShaderValue(s,GetShaderLocation(s,key),&v,SHADER_UNIFORM_FLOAT);
-}
-
 void Sea::Begin(Camera3D view,float time)
 {
     camera=view;
+    // 统计场景提交，包含水面、背景与不透明画面的合成四边形。
+    calls=config.background ? 3 : 2;
+    triangles=config.grid*config.grid*2+2+(config.background ? 1 : 0);
+    vertices=config.grid*config.grid*6+4+(config.background ? 3 : 0);
+    indices=6;
     const int w=GetScreenWidth(),h=GetScreenHeight();
     // 用可采样深度纹理代替默认的深度缓冲，供接触泡沫和浅水吸收使用。
     if (scene.texture.width!=w || scene.texture.height!=h)
@@ -122,27 +102,17 @@ void Sea::Begin(Camera3D view,float time)
     }
     rlSetClipPlanes(c.nearClip,c.farClip);
     BeginTextureMode(scene);
-    ClearBackground(SKYBLUE);
+    ClearBackground(c.background ? SKYBLUE : Color{13,61,87,255});
     BeginMode3D(camera);
     rlDisableBackfaceCulling();
-    Matrix rotation=rlGetMatrixModelview();
-    rotation.m12=rotation.m13=rotation.m14=0;
-    Matrix inverse=MatrixInvert(MatrixMultiply(rotation,rlGetMatrixProjection()));
-    SetShaderValueMatrix(sky,GetShaderLocation(sky,"inverseSky"),inverse);
-    rlDisableDepthMask();
-    rlEnableShader(sky.id);
-    rlEnableVertexArray(vao);
-    rlDrawVertexArray(0,3);
-    rlDisableVertexArray();
-    rlDisableShader();
-    rlEnableDepthMask();
+    if (config.background) { DrawSky(sky,vao); }
 }
 
 void Sea::IslandAt(Vector3 center,bool owned,float size)
 {
     auto place=[&](Part part,Vector4 p)
     {
-        DrawModel(models[part],center+Vector3{p.x,p.y,p.z}*size,p.w*size,WHITE);
+        DrawPart(models[part],center+Vector3{p.x,p.y,p.z}*size,p.w*size);
     };
     place(Sand,config.sand);
     place(Tower,config.tower);
@@ -159,7 +129,7 @@ void Sea::ShipAt(Vector3 pos,float yaw,float pitch,float roll,bool enemy)
     {
         Model m=models[part];
         m.transform=pose;
-        DrawModel(m,pos+Vector3Transform({local.x,local.y,local.z},pose),local.w,WHITE);
+        DrawPart(m,pos+Vector3Transform({local.x,local.y,local.z},pose),local.w);
     };
     place(enemy ? Pirate : Vessel,config.hull);
     place(Cannon,config.gun);
@@ -177,7 +147,7 @@ void Sea::End(float time,Vector4 wake,float speed)
     const auto& c=config;
     Vector2 clip{c.nearClip,c.farClip};
     Vector2 origin{roundf(camera.target.x*224/12)*12/224,roundf(camera.target.z*224/12)*12/224};
-    int environment=1;
+    int environment=c.background ? 1 : 0;
     SetShaderValue(water,GetShaderLocation(water,"environment"),&environment,SHADER_UNIFORM_INT);
     SetShaderValue(water,GetShaderLocation(water,"grid"),&c.grid,SHADER_UNIFORM_INT);
     SetShaderValue(water,GetShaderLocation(water,"clipPlanes"),&clip,SHADER_UNIFORM_VEC2);
@@ -210,10 +180,25 @@ void Sea::End(float time,Vector4 wake,float speed)
     rlActiveTextureSlot(0);
     rlEnableTexture(scene.depth.id);
     rlEnableVertexArray(vao);
+    if (c.wire) { rlEnableWireMode(); }
     rlDrawVertexArray(0,c.grid*c.grid*6);
+    if (c.wire) { rlDisableWireMode(); }
     rlDisableVertexArray();
     rlDisableTexture();
     rlDisableShader();
     rlEnableBackfaceCulling();
     EndMode3D();
+}
+
+void Sea::DrawPart(Model m,Vector3 pos,float scale)
+{
+    calls+=m.meshCount;
+    for (int i=0;i<m.meshCount;++i)
+    {
+        auto& mesh=m.meshes[i];
+        vertices+=mesh.vertexCount;
+        triangles+=mesh.triangleCount;
+        if (mesh.indices) { indices+=mesh.triangleCount*3; }
+    }
+    DrawModel(m,pos,scale,WHITE);
 }

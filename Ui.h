@@ -1,6 +1,7 @@
 #pragma once
 #include "raylib.h"
 #include "raygui.h"
+#include "external/glad.h"
 #include <cmath>
 #include <string>
 #include <vector>
@@ -11,7 +12,7 @@ inline void InitUi()
     // 只加载项目使用的中文字形，避免整套中文字库占用大纹理。
     std::vector<int> chars;
     for (int i=32;i<=126;++i) { chars.push_back(i); }
-    for (char32_t c : U"。一与世个中为主争云人伏位体使保倍倒值停光免入关再写减出击利制前功加动区半单占原及友反只台右同向吸和噪回图土地块坦垂域塔填境声处复外大天太失头夺套子字存学安射小尖就尺层居屿岛岩岸左已帆帜幅平库度座建开归录形径志恢意成战才打扬折拆拟择按振据接控提收放散数整文方旋旗日时显暂有木机材板林查标树格检棕森楼榈模横次步每水沉沙没沫泡波泥浅浪海深清源滚滩漠火炮点焦然照率环理生用界留的目直相石种称移空立第粗糙纹细统继绪续编缘缩置群胜自致航舰舵船色花草藏行表衰装要计认询请调败资起跃跨跳转轮载辑边近返进远选速避邻重量金键长间阈阳陡除随隐隔雪需露靠面项领风高默鼠，")
+    for (char32_t c : U"、。一三不与世个中为主义习争云五交人仅以伏会伤位体使例保修俯倍倒值停像光免入关兼内再写冲准减出击利到制前力功加动区半单占原及友双反发口只可台右同后向吸和器噪回图土在地场均块坦垂型域塔塞填境声处复外大天太失头夹夺套子字存学安完定实害家容密察对射小尖就尺局层居屿岛岩岸峰左已帆帜帧幅平库度座延建开引弹归当录形彩径心志态恢意戏成战才打扬扰批折拆拖拟择按振据接控提撞收改放效敌散数整文新方旋旗无日旧时显景暂更最有木未机材板林染查标树样格框检棕森楼榈模横次步每水沉沙没沫沿法泡波泥流浅浪浮海深清渲游源滚滩漠火炮点焦然照版独率玩环球理生用由界留白的盖目直相着瞄石碰礁示离种秒称移程空立第管粗糙素索纹线练细绕绘统继绪续缓编缘缩网置群耗背胜自致航舰舵船色节花草藏行表衰装要覆见观视角触计认询请调败资起跃距跨路跳转轮载辑边近返这进远迟退选逐速逻道避邻都采里重野量金键镜长间阈阳阻限陡除随隐隔雪需露靠面顶项领风馈首验高默鼠，；")
     {
         if (c>127) { chars.push_back(int(c)); }
     }
@@ -51,20 +52,102 @@ inline void Slider(float y,const char* name,float& value,float low,float high,bo
     TextAt(270,y,TextFormat(integral ? "%.0f" : "%.2f",value),{255,211,113,255});
 }
 
-inline void Stats(int key=KEY_F3,const char* timing=nullptr)
+// 保留最近 120 次有效采样。查询未完成时不阻塞渲染线程。
+struct Samples
 {
-    static bool visible=false;
-    if (IsKeyPressed(key)) { visible=!visible; }
-    if (!visible) { return; }
-    float x=GetScreenWidth()-236.f;
-    Panel({x,16,220,timing ? 190.f : 90.f});
-    if (timing) { TextAt(x+14,105,timing); }
-    TextAt(x+14,28,TextFormat("%d FPS    %.2f ms",GetFPS(),GetFrameTime()*1000));
-    TextAt(x+14,52,TextFormat("%d x %d",GetRenderWidth(),GetRenderHeight()));
-    TextAt(x+14,76,IsWindowState(FLAG_VSYNC_HINT) ? "V  垂直同步  开" : "V  垂直同步  关");
-    if (IsKeyPressed(KEY_V))
+    double values[120]{},current=0;
+    int count=0,next=0;
+    void Add(double ms)
+    {
+        values[next]=current=ms;
+        next=(next+1)%120;
+        if (count<120) { ++count; }
+    }
+    void Row(float x,float y,const char* title) const
+    {
+        double sum=0,peak=0;
+        for (int i=0;i<count;++i)
+        {
+            sum+=values[i];
+            if (values[i]>peak) { peak=values[i]; }
+        }
+        TextAt(x,y,title);
+        if (!count) { TextAt(x+116,y,"--"); return; }
+        TextAt(x+116,y,TextFormat("%.2f",current));
+        TextAt(x+192,y,TextFormat("%.2f",sum/count));
+        TextAt(x+268,y,TextFormat("%.2f",peak));
+    }
+};
+
+inline Samples frameTime,sceneTime,gpuTime;
+inline GLuint timer=0;
+inline bool pending=false,measuring=false,statsVisible=false;
+inline double sceneStart=0;
+
+inline bool OverStats()
+{
+    return statsVisible && CheckCollisionPointRec(GetMousePosition(),{GetScreenWidth()-370.f,16,354,294});
+}
+
+inline void BeginSceneStats(int key=KEY_F3)
+{
+    if (IsKeyPressed(key)) { statsVisible=!statsVisible; }
+    if (!statsVisible) { return; }
+    sceneStart=GetTime();
+    frameTime.Add(GetFrameTime()*1000);
+    if (!glGetQueryObjectui64v) { return; }
+    if (!timer) { glGenQueries(1,&timer); }
+    if (pending)
+    {
+        GLint ready=0;
+        glGetQueryObjectiv(timer,GL_QUERY_RESULT_AVAILABLE,&ready);
+        if (!ready) { return; }
+        GLuint64 ns=0;
+        glGetQueryObjectui64v(timer,GL_QUERY_RESULT,&ns);
+        gpuTime.Add(ns/1e6);
+        pending=false;
+    }
+    glBeginQuery(GL_TIME_ELAPSED,timer);
+    measuring=true;
+}
+
+inline void EndSceneStats()
+{
+    if (!statsVisible) { return; }
+    if (measuring)
+    {
+        glEndQuery(GL_TIME_ELAPSED);
+        measuring=false;
+        pending=true;
+    }
+    sceneTime.Add((GetTime()-sceneStart)*1000);
+}
+
+inline void Stats(const char* timing=nullptr)
+{
+    if (!statsVisible) { return; }
+    float x=GetScreenWidth()-370.f;
+    Panel({x,16,354,timing ? 294.f : 190.f});
+    TextAt(x+14,28,TextFormat("F3    %d FPS    %d x %d",GetFPS(),GetRenderWidth(),GetRenderHeight()),GOLD);
+    TextAt(x+14,54,"耗时 ms        当前       平均       峰值");
+    frameTime.Row(x+14,80,"整帧");
+    sceneTime.Row(x+14,105,"场景 CPU");
+    gpuTime.Row(x+14,130,"场景 GPU");
+    bool vsync=IsWindowState(FLAG_VSYNC_HINT);
+    bool clicked=GuiCheckBox({x+14,163,18,18},"垂直同步 V",&vsync)!=0;
+    TextAt(x+206,163,TextFormat("最近 %d 帧",frameTime.count));
+    if (timing) { TextAt(x+14,195,timing); }
+    if (clicked || IsKeyPressed(KEY_V))
     {
         if (IsWindowState(FLAG_VSYNC_HINT)) { ClearWindowState(FLAG_VSYNC_HINT); }
         else { SetWindowState(FLAG_VSYNC_HINT); }
+        frameTime=sceneTime=gpuTime=Samples{};
+        if (timer) { glDeleteQueries(1,&timer); timer=0; pending=false; }
     }
+}
+
+inline void UnloadUi()
+{
+    if (timer) { glDeleteQueries(1,&timer); }
+    UnloadFont(uiFont);
 }
