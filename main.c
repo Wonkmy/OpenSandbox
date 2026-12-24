@@ -1,16 +1,17 @@
-#include "raylib.h"
+﻿#include "raylib.h"
 
 int main(void)
 {
-    InitWindow(960, 540, "raylib " RAYLIB_VERSION);
+    InitWindow(480, 640, "raylib " RAYLIB_VERSION);
     SetTargetFPS(60);
 
     while (!WindowShouldClose())
     {
         BeginDrawing();
-        ClearBackground(RAYWHITE);
-        DrawText("raylib " RAYLIB_VERSION, 40, 40, 32, DARKBLUE);
+        ClearBackground(BLACK);
+        DrawText("raylib " RAYLIB_VERSION, 40, 40, 32, RAYWHITE);
         EndDrawing();
+        
     }
 
     CloseWindow();

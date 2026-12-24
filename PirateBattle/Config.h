@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "Sea.h"
 // 只改这里的默认值，时间单位为秒。弹夹容量为 1 时，每发都需要完整装填。
 struct GameConfig
@@ -13,11 +13,11 @@ struct GameConfig
     int victoryIslands = 3;        // 仅占岛练习使用
     float captureDistance = 8.f;
 
-    int playerMagazine = 1;        // 玩家每夹弹数
+    int playerMagazine = 5;        // 玩家每夹弹数
     float playerInterval = 0.25f;  // 夹内射击间隔
-    float playerReload = 1.15f;    // 打空后整夹装填时间
-    int enemyMagazine = 1;
-    float enemyInterval = 0.55f;
+    float playerReload = 0.5f;    // 打空后整夹装填时间
+	int enemyMagazine = 1;	  // 敌船每夹弹数
+	float enemyInterval = 0.55f;// 夹内射击间隔
     float enemyReload = 3.6f;
     float enemyFirstDelay = 2.5f;  // 每艘敌船入场后的首次开火延迟
     float enemyRange = 21.f;
