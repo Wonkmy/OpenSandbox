@@ -7,6 +7,8 @@ using glm::ivec3;
 using glm::vec3;
 
 static constexpr float radius = 0.30f, height = 1.80f, reach = 6.f;
+static constexpr double doubleTapTime = 0.30, holdTime = 0.12;
+static constexpr float liftSpeed = 6.f;
 static constexpr BlockType materials[] = {
     BlockType::Grass, BlockType::Rock, BlockType::Dirt, BlockType::Sand, BlockType::Wood
 };
@@ -44,6 +46,8 @@ void Player::Spawn(Terrain& world, int x, int z)
         }
     }
     position = vec3(x,y+0.5f,z);
+    flying = false;
+    lastJumpPress = liftAt = -1;
     velocityY = 0;
     grounded = y >= Terrain::MinY;
     hit = false;
@@ -52,6 +56,7 @@ void Player::Spawn(Terrain& world, int x, int z)
 void Player::Capture(bool enabled)
 {
     captured = enabled;
+    lastJumpPress = liftAt = -1;
     if (enabled) { DisableCursor(); }
     else { EnableCursor(); }
     hit = false;
@@ -93,9 +98,27 @@ void Player::Move(Terrain& world, float delta)
     {
         move = glm::normalize(move)*(IsKeyDown(KEY_LEFT_SHIFT) ? 7.f : 4.5f);
     }
-    if (grounded && IsKeyPressed(KEY_SPACE))
+    const double now = GetTime();
+    if (IsKeyPressed(KEY_SPACE))
     {
-        velocityY = 8.f;
+        // 双击只切换一次，退出时清除上升速度，立即交给重力。
+        if (lastJumpPress >= 0 && now-lastJumpPress <= doubleTapTime)
+        {
+            flying = !flying;
+            velocityY = 0;
+            lastJumpPress = -1;
+        }
+        else
+        {
+            lastJumpPress = now;
+            if (!flying && grounded) { velocityY = 8.f; }
+        }
+        liftAt = flying ? now+holdTime : -1;
+    }
+    if (flying)
+    {
+        // 短按不抬高，松键立即悬停。水平移动仍复用原有分轴碰撞。
+        velocityY = IsKeyDown(KEY_SPACE) && liftAt >= 0 && now >= liftAt ? liftSpeed : 0.f;
     }
 
     // 小步分轴移动，撞墙后仍可沿墙滑动，低帧率下也不会穿过一格厚的地面。
@@ -103,7 +126,7 @@ void Player::Move(Terrain& world, float delta)
     {
         float dt = std::min(remaining,1.f/90.f);
         remaining -= dt;
-        velocityY = std::max(-30.f,velocityY-22.f*dt);
+        if (!flying) { velocityY = std::max(-30.f,velocityY-22.f*dt); }
         move.y = velocityY;
         grounded = false;
         for (int axis : {0,2,1})

@@ -180,10 +180,12 @@ int main()
             int x=GetScreenWidth()/2,y=GetScreenHeight()/2;
             DrawLine(x-7,y,x+7,y,WHITE);
             DrawLine(x,y-7,x,y+7,WHITE);
-            Panel({16,16,440,86});
+            Panel({16,16,440,112});
             TextAt(30,29,"F4 俯视   Esc 面板   WASD 移动   Shift 加速   空格跳");
             TextAt(30,53,"左键拆除    右键放置    T 种树    F 整平    G 起伏");
             TextAt(30,77,TextFormat("1-5 选择方块    %s",blocks[player.Selected()]),GOLD);
+            TextAt(30,101,player.Flying() ? "飞行中    长按空格上升    松开悬停    双击退出"
+                                         : "行走    双击空格进入飞行",SKYBLUE);
         }
         else
         {
