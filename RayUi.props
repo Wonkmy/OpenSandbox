@@ -14,4 +14,13 @@
       <LinkLibraryDependencies>false</LinkLibraryDependencies>
     </ProjectReference>
   </ItemGroup>
+  <!-- 构建时保留 UI 资源的相对目录，供独立分发的程序直接读取。 -->
+  <!-- 只使用基础控件的实验项目无需复制布局资源。 -->
+  <Target Name="CopyRayUiAssets" AfterTargets="Build" Condition="'$(UseRayUiLayout)' == 'true'">
+    <MakeDir Directories="$(OutDir)Assets\UI" />
+    <ItemGroup>
+      <RayUiAsset Include="$(ProjectDir)Assets\UI\**\*" Exclude="$(ProjectDir)Assets\UI\**\*.tmp" />
+    </ItemGroup>
+    <Copy SourceFiles="@(RayUiAsset)" DestinationFiles="@(RayUiAsset->'$(OutDir)Assets\UI\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

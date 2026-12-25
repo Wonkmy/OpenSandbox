@@ -29,6 +29,7 @@ struct UiLayout
     std::vector<UiComponent> components;
     std::string lastError;
 
+    static std::string resolvePath(const std::string& path);
     bool load(const std::string& path);
     bool save(const std::string& path);
     void draw(bool interactive=true);

@@ -1,17 +1,33 @@
 # RaylibDemo
 
-使用安装了 C++ 桌面开发组件的 VS2022 打开根目录的 RaylibDemo.sln，选择 Debug x64。右键 RayUiEditor 或 RaylibDemo，选择“设为启动项目”，按 F5。两者默认使用根目录的 [demo.json](demo.json)。示例只有一个文字和一个按钮，点击按钮更新计数。
+使用安装了 C++ 桌面开发组件的 VS2022 打开根目录的 RaylibDemo.sln，选择 Debug x64。右键 RayUiEditor 或 RaylibDemo，选择“设为启动项目”，按 F5。两者默认使用 [Assets/UI/demo.json](Assets/UI/demo.json)。
 
 解决方案包含 [raylib 6.2](https://github.com/raysan5/raylib/tree/6.2) 和 RayUi 两个静态库、四个示例程序及独立的 RayUiEditor。布局读写使用随库编译的 [cJSON 1.7.19](vendor/cJSON/LICENSE)。
 
 ## RayUiEditor
 
-1. 顶部输入 JSON 文件路径，点击打开或保存，也可以拖入 JSON。新建、打开其他文件或关闭前请先保存。
+1. 点击“新建”后首次保存会弹出 Windows 文件对话框。Ctrl+O 打开，Ctrl+S 保存，Ctrl+Shift+S 另存为。标题栏显示当前完整路径，另存成功后继续编辑新文件。也可以拖入 JSON。新建、打开其他文件或关闭前请先保存。
 2. 将设计稿图片拖到窗口，设置左侧设计宽高与原图一致。顶部滑条调节参考图透明度。参考图不写入游戏布局。
 3. 点击左侧组件添加到画布。在画布或图层列表选中组件，拖动移动，拖右下角调整尺寸。滚轮缩放，右键平移，Home 复位。默认吸附 8 像素，按住左 Alt 可按 1 像素调整。坐标原点为设计稿左上角。
 4. 右侧输入唯一组件 ID，按回车或点击框外确认。ID 区分大小写，最长 96 个 UTF-8 字节，不能含空白或分号。点击颜色或背景的色块，在色盘中调整颜色和不透明度，点击应用或按 Esc 撤销。也可手填 `#RRGGBB` 或 `#RRGGBBAA`。列表文字用分号分隔。
 5. 点击图片或字体旁的“浏览”，选择 PNG、BMP、GIF、QOI 图片或 TTF、OTF 字体。Image、Panel 和 Button 也支持按住 Shift 拖入图片。九宫格边距四边相同，0 为普通拉伸。保存时记录相对于 JSON 的资源路径，跨盘使用绝对路径。资源不会嵌入 JSON，发布时须一并携带。
 6. 点击预览可体验控件，Esc 返回设计稿。保存后，正在运行的 Demo 每半秒检查一次文件变化。预览只展示控件交互，游戏点击逻辑在 [main.cpp](main.cpp) 中。
+
+### 布局路径与发布
+
+新界面建议保存在项目的 `Assets/UI` 下。例如将商店保存为 `Assets/UI/shop.json`，在创建窗口之后加载。
+
+```cpp
+UiLayout shopLayout;
+if (!shopLayout.load("Assets/UI/shop.json"))
+{
+    TraceLog(LOG_ERROR, "%s", shopLayout.lastError.c_str());
+}
+```
+
+- 在本工程的 `build` 目录运行时，若上级工程目录存在与 EXE 同名的 `.vcxproj`，相对路径从该工程目录解析，直接读取编辑器保存的源文件。独立运行时从 EXE 所在目录解析。两者都不依赖启动时的工作目录。可用 `UiLayout::resolvePath("Assets/UI/shop.json")` 查看实际路径。
+- 只有需要布局的项目才在导入 `RayUi.props` 前的 `PropertyGroup` 中设置 `<UseRayUiLayout>true</UseRayUiLayout>`。构建时会将 `Assets/UI` 复制到输出目录并保留子目录结构。发布前重新生成，并将 EXE 和对应资源一起分发。仅使用基础控件的项目无需设置。
+- 图片、字体相对各自的 JSON 查找。建议也放在 `Assets/UI` 下。外部文件和跨盘绝对路径不会自动打包。另存为会更新资源引用，游戏代码中的布局文件名需要自行同步。
 
 ### 按 ID 取组件
 
@@ -20,7 +36,7 @@
 ```cpp
 // 初始化时加载一次
 UiLayout demoLayout;
-if (!demoLayout.load("demo.json")) { return 1; }
+if (!demoLayout.load("Assets/UI/demo.json")) { return 1; }
 
 // 每帧在 BeginDrawing() 与 EndDrawing() 之间
 demoLayout.draw();

@@ -1,0 +1,27 @@
+{
+	"width":	480,
+	"height":	640,
+	"components":	[{
+			"id":	"title",
+			"type":	"Text",
+			"x":	40,
+			"y":	24,
+			"width":	400,
+			"height":	64,
+			"text":	"你好，RayUi",
+			"fontSize":	38,
+			"color":	"#F1FAFFFF",
+			"background":	"#137E7AFF"
+		}, {
+			"id":	"ListView1",
+			"type":	"ListView",
+			"x":	104,
+			"y":	128,
+			"width":	272,
+			"height":	256,
+			"text":	"One;Two;Three;Four;Five;Six",
+			"fontSize":	22,
+			"color":	"#F5F5F5FF",
+			"background":	"#137E7AFF"
+		}]
+}

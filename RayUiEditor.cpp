@@ -5,11 +5,13 @@
 #include <iterator>
 
 std::string PickUiAsset(void* owner,bool font);
+std::string PickUiLayout(void* owner,bool save,const std::string& current);
 
 static const Color mint{95,241,220,255}, ink{10,26,40,255};
 static UiLayout editorLayout;
 static int selected=-1, firstLayer=0;
-static std::string fileName="demo.json", status="Ready";
+static std::string fileName,windowTitle,status="Ready";
+static bool saveShortcut=false;
 static bool snap=true, preview=false, refresh=false;
 static Texture2D reference{};
 static float opacity=.4f;
@@ -30,6 +32,8 @@ struct Field
     bool editing=false;
     bool Edit(Rectangle r,const std::string& value)
     {
+        // 快捷键保存时先提交正在输入的属性，避免写入上一次的值。
+        if (editing && saveShortcut) { editing=false; return true; }
         if (!editing) { std::snprintf(buf,sizeof(buf),"%s",value.c_str()); }
         return UiTextBox(r,buf,sizeof(buf),&editing);
     }
@@ -316,22 +320,45 @@ static void Canvas(Rectangle area)
 static void RefreshEditorFont()
 {
     std::string glyphs="新建打开保存预览编辑组件图层选择文字按钮面板图片滑条列表输入框复选框属性位置宽高字号颜色背景九宫格字体设计稿参考透明度对齐吸附居中上移下移删除拖入文件缩放名称左右水平垂直应用退出点击次开始游戏就绪加载失败已空白无效或重复路径请先设置数字撤销贴图画布尺寸边距选中取消覆盖再次确认未找到资源";
-    glyphs+="浏览清除原色当前不透明度";
+    glyphs+="浏览清除原色当前不透明度另存为未命名";
     for (const auto& c:editorLayout.components) { glyphs+=c.id+c.text+c.image+c.font; }
     if (uiFont.texture.id) { UnloadFont(uiFont); }
     InitUiWithText(glyphs.c_str());
 }
 
+static void SetCurrentFile(const std::string& path)
+{
+    fileName=path.empty() ? "" : UiLayout::resolvePath(path);
+    windowTitle="RayUi Editor  -  "+(fileName.empty() ? std::string("未命名") : fileName);
+    SetWindowTitle(windowTitle.c_str());
+}
+
+static void SaveLayout(bool saveAs)
+{
+    std::string path=fileName;
+    if (saveAs || path.empty())
+    {
+        if (path.empty()) { path=UiLayout::resolvePath("Assets/UI/untitled.json"); }
+        path=PickUiLayout(GetWindowHandle(),true,path);
+        if (path.empty()) { return; }
+    }
+    if (!IsFileExtension(path.c_str(),".json")) { status="Use a .json file"; return; }
+    if (!editorLayout.save(path)) { status=editorLayout.lastError; return; }
+    SetCurrentFile(path);
+    status="已保存 "+fileName;
+}
+
 static void OpenLayout(const std::string& path)
 {
+    if (path.empty()) { return; }
     if (!editorLayout.load(path)) { status=editorLayout.lastError; return; }
     RefreshEditorFont();
-    fileName=path;
+    SetCurrentFile(path);
     Select(-1);
     firstLayer=0;
     preview=false;
     if (reference.id) { UnloadTexture(reference); reference={}; }
-    status="Loaded: "+path;
+    status="Loaded: "+fileName;
 }
 
 static void DropFile(const std::string& path)
@@ -365,8 +392,10 @@ int main()
     SetWindowMinSize(1100,740);
     SetTargetFPS(60);
     SetExitKey(KEY_NULL);
-    if (!FileExists("demo.json")) { ChangeDirectory(TextFormat("%s../../../",GetApplicationDirectory())); }
-    OpenLayout("demo.json");
+    // 旧版靠切换工作目录定位布局，现与游戏共用 UiLayout::resolvePath。
+    // if (!FileExists("demo.json")) { ChangeDirectory(TextFormat("%s../../../",GetApplicationDirectory())); }
+    SetCurrentFile("");
+    OpenLayout("Assets/UI/demo.json");
     if (!uiFont.texture.id) { RefreshEditorFont(); editorLayout.refreshFonts(); }
     std::vector<UiComponent> backup;
     while (!WindowShouldClose())
@@ -379,7 +408,10 @@ int main()
             UnloadDroppedFiles(files);
         }
         float w=float(GetScreenWidth()),h=float(GetScreenHeight());
-        bool open=false,create=false,removeReference=false;
+        bool ctrl=IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
+        bool shift=IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+        saveShortcut=!preview && ctrl && IsKeyPressed(KEY_S);
+        bool open=false,create=false,removeReference=false,save=false,saveAs=false;
         BeginDrawing();
         ClearBackground({5,15,25,255});
         if (!preview)
@@ -397,14 +429,12 @@ int main()
         TextAt(20,19,"RayUi",mint,26);
         if (!preview)
         {
-            if (fields[14].Edit({120,16,252,32},fileName)) { fileName=fields[14].buf; }
-            create=Button(384,16,76,"新建");
-            open=Button(470,16,76,"打开");
-            if (Button(556,16,76,"保存"))
-            {
-                if (!IsFileExtension(fileName.c_str(),".json")) { status="Use a .json file"; }
-                else { status=editorLayout.save(fileName) ? "已保存 "+fileName : editorLayout.lastError; }
-            }
+            // 原路径输入框改为系统对话框，只有成功打开或保存后才切换当前文件。
+            // if (fields[14].Edit({120,16,252,32},fileName)) { fileName=fields[14].buf; }
+            create=Button(106,16,68,"新建");
+            open=Button(182,16,122,"打开 Ctrl+O") || (ctrl && IsKeyPressed(KEY_O));
+            save=Button(312,16,122,"保存 Ctrl+S") || (saveShortcut && !shift);
+            saveAs=Button(442,16,198,"另存为 Ctrl+Shift+S") || (saveShortcut && shift);
             TextAt(656,22,"参考图",mint);
             GuiSliderBar({728,24,110,16},nullptr,nullptr,&opacity,0,1);
             removeReference=Button(850,16,104,"移除");
@@ -429,11 +459,16 @@ int main()
         {
             editorLayout.release();
             refresh=true;
-            fileName="untitled.json";
+            SetCurrentFile("");
             Select(-1);
             status="New";
         }
-        if (open) { OpenLayout(fileName); }
+        else if (open)
+        {
+            auto current=fileName.empty() ? UiLayout::resolvePath("Assets/UI/untitled.json") : fileName;
+            OpenLayout(PickUiLayout(GetWindowHandle(),false,current));
+        }
+        else if (save || saveAs) { SaveLayout(saveAs); }
     }
     if (reference.id) { UnloadTexture(reference); }
     editorLayout.release();

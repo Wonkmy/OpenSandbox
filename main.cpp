@@ -1,13 +1,13 @@
-#include "UiLayout.h"
+﻿#include "UiLayout.h"
 
 int main()
 {
     SetConfigFlags(FLAG_WINDOW_RESIZABLE);
     InitWindow(480,640,"RaylibDemo");
     SetTargetFPS(60);
-    if (!FileExists("demo.json")) { ChangeDirectory(TextFormat("%s../../../",GetApplicationDirectory())); }
+    // 定位布局库资源
     UiLayout demoLayout;
-    if (!demoLayout.load("demo.json"))
+    if (!demoLayout.load("Assets/UI/demo.json"))
     {
         TraceLog(LOG_ERROR,"%s",demoLayout.lastError.c_str());
         CloseWindow();

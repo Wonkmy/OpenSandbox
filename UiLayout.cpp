@@ -11,6 +11,16 @@
 #include <cstdio>
 
 namespace fs=std::filesystem;
+fs::path UiResourceRoot();
+
+std::string UiLayout::resolvePath(const std::string& path)
+{
+    static const fs::path root=UiResourceRoot();
+    auto file=fs::u8path(path);
+    auto utf8=(file.is_absolute() ? file : root/file).lexically_normal().generic_u8string();
+    return std::string(utf8.begin(),utf8.end());
+}
+
 UiLayout::~UiLayout()
 {
     if (IsWindowReady()) { release(); }
@@ -82,8 +92,9 @@ static float NumberField(cJSON* obj,const char* key,float fallback=0)
 bool UiLayout::load(const std::string& path)
 {
     // 整份文件解析成功再替换，加载失败时保留当前画布。
-    lastError="Cannot open JSON";
-    std::ifstream file(fs::u8path(path),std::ios::binary);
+    auto resolved=resolvePath(path);
+    lastError="Cannot open JSON: "+resolved;
+    std::ifstream file(fs::u8path(resolved),std::ios::binary);
     if (!file) { return false; }
     std::string data((std::istreambuf_iterator<char>(file)),std::istreambuf_iterator<char>());
     std::unique_ptr<cJSON,decltype(&cJSON_Delete)> root(cJSON_ParseWithOpts(data.c_str(),nullptr,1),cJSON_Delete);
@@ -120,7 +131,7 @@ bool UiLayout::load(const std::string& path)
     release();
     width=nextWidth; height=nextHeight;
     components=std::move(next);
-    loadedFile=fs::absolute(fs::u8path(path));
+    loadedFile=fs::u8path(resolved);
     directory=loadedFile.parent_path();
     std::error_code ec;
     modified=fs::last_write_time(loadedFile,ec);
@@ -141,16 +152,18 @@ static std::string RelativeAsset(const fs::path& asset,const fs::path& base)
 
 std::string UiLayout::assetReference(const std::string& path) const
 {
-    return RelativeAsset(fs::u8path(path),directory);
+    // 新建布局尚未选择目录时暂存绝对路径，第一次保存再转相对路径。
+    return directory.empty() ? resolvePath(path) : RelativeAsset(fs::u8path(path),directory);
 }
 
 bool UiLayout::save(const std::string& path)
 {
-    auto dest=fs::u8path(path);
+    auto dest=fs::u8path(resolvePath(path));
     auto saveAsset=[&](cJSON* obj,const char* key,const std::string& name)
     {
         if (name.empty()) { return; }
-        auto value=RelativeAsset(directory/fs::u8path(name),dest.parent_path());
+        auto asset=(directory.empty() ? dest.parent_path() : directory)/fs::u8path(name);
+        auto value=RelativeAsset(asset,dest.parent_path());
         cJSON_AddStringToObject(obj,key,value.c_str());
     };
     std::unique_ptr<cJSON,decltype(&cJSON_Delete)> root(cJSON_CreateObject(),cJSON_Delete);
@@ -206,7 +219,8 @@ bool UiLayout::save(const std::string& path)
 
 std::string UiLayout::assetPath(const std::string& name) const
 {
-    auto path=fs::absolute(directory/fs::u8path(name)).lexically_normal().generic_u8string();
+    if (directory.empty()) { return resolvePath(name); }
+    auto path=(directory/fs::u8path(name)).lexically_normal().generic_u8string();
     return std::string(path.begin(),path.end());
 }
 

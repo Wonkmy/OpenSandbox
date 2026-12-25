@@ -41,6 +41,7 @@
     <ClInclude Include="vendor\cJSON\cJSON.h" />
     <ClCompile Include="vendor\cJSON\cJSON.c" />
     <ClCompile Include="UiLayout.cpp" />
+    <ClCompile Include="UiPaths.cpp" />
     <ClInclude Include="vendor\raygui\raygui.h" />
     <ClCompile Include="Ui.cpp" />
     <ClCompile Include="Gui.c" />

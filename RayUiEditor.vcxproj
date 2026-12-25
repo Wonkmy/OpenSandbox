@@ -38,11 +38,14 @@
       <AdditionalDependencies>$(OutDir)raylib.lib;comdlg32.lib;opengl32.lib;winmm.lib;gdi32.lib;user32.lib;shell32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
+  <PropertyGroup>
+    <UseRayUiLayout>true</UseRayUiLayout>
+  </PropertyGroup>
   <Import Project="RayUi.props" />
   <ItemGroup>
     <ClCompile Include="RayUiEditor.cpp" />
     <ClCompile Include="RayUiFileDialog.cpp" />
-    <None Include="demo.json" />
+    <None Include="Assets\UI\demo.json" />
     <!-- 项目引用保留构建依赖，链接顺序由上方显式指定。 -->
     <ProjectReference Include="raylib.vcxproj">
       <Project>{B2E34A9D-277B-45CA-81B2-CEBF3BD11DB6}</Project>
