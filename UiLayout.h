@@ -1,5 +1,7 @@
 #pragma once
 #include "Ui.h"
+#include <filesystem>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -15,22 +17,42 @@ struct UiComponent
     int scroll=0, selected=-1;
 };
 
-struct UiDocument
+// 原全局 uiLayout 和 getCom 只能保留一个界面。各实例独立管理组件和资源。
+struct UiLayout
 {
+    UiLayout()=default;
+    UiLayout(const UiLayout&)=delete;
+    UiLayout& operator=(const UiLayout&)=delete;
+    ~UiLayout();
+
     int width=480, height=640;
     std::vector<UiComponent> components;
+    std::string lastError;
+
+    bool load(const std::string& path);
+    bool save(const std::string& path);
+    void draw(bool interactive=true);
+    // 找不到时返回 nullptr。热更新或增删组件后应重新获取。
+    UiComponent* getComponent(const std::string& id);
+    void release();
+
+    void drawCanvas(Rectangle canvas,bool interactive,Rectangle viewport);
+    void refreshFonts();
+    std::string assetReference(const std::string& path) const;
+
+private:
+    std::filesystem::path directory,loadedFile;
+    std::filesystem::file_time_type modified{};
+    double nextCheck=0;
+    std::string pressed;
+    Font defaultFont{};
+    std::map<std::string,Texture2D> textures;
+    std::map<std::string,Font> fonts;
+    std::string assetPath(const std::string& name) const;
+    Font componentFont(const std::string& name);
+    void drawImagePart(const UiComponent& c,Rectangle r,float scale,Color tint);
 };
 
-extern UiDocument uiLayout;
-extern std::string uiError;
 inline constexpr const char* uiTypes[]={"Text","Button","Panel","Image","Slider","ListView","InputBox","CheckBox"};
-// 找不到时返回 nullptr。加载新布局或增删组件后需要重新获取指针。
-UiComponent* getCom(const std::string& id);
-bool UiLoad(const std::string& path);
-bool UiSave(const std::string& path);
-void UiDraw();
-void UiDrawCanvas(Rectangle canvas,bool interactive,Rectangle viewport);
-void UiReleaseLayout();
-void UiRefreshFonts();
 bool UiColor(const std::string& hex,Color& result);
 bool UiValidId(const std::string& id);

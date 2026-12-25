@@ -10,7 +10,7 @@ void InitUi(void)
     InitUiWithText(nullptr);
 }
 
-void InitUiWithText(const char* extraText)
+Font LoadUiFont(const char* extraText)
 {
     // 只加载项目使用的中文字形，避免整套中文字库占用大纹理。
     std::vector<int> chars;
@@ -31,8 +31,14 @@ void InitUiWithText(const char* extraText)
         UnloadCodepoints(codes);
     }
     const char* font=FileExists("C:/Windows/Fonts/Deng.ttf") ? "C:/Windows/Fonts/Deng.ttf" : "C:/Windows/Fonts/simhei.ttf";
-    uiFont=LoadFontEx(font,32,chars.data(),int(chars.size()));
-    SetTextureFilter(uiFont.texture,TEXTURE_FILTER_BILINEAR);
+    Font loaded=LoadFontEx(font,32,chars.data(),int(chars.size()));
+    SetTextureFilter(loaded.texture,TEXTURE_FILTER_BILINEAR);
+    return loaded;
+}
+
+void InitUiWithText(const char* extraText)
+{
+    uiFont=LoadUiFont(extraText);
     GuiSetFont(uiFont);
     GuiSetStyle(DEFAULT,TEXT_SIZE,18);
     GuiSetStyle(DEFAULT,TEXT_SPACING,1);
@@ -191,4 +197,5 @@ void UnloadUi(void)
 {
     if (timer) { glDeleteQueries(1,&timer); }
     UnloadFont(uiFont);
+    uiFont={};
 }

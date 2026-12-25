@@ -35,12 +35,13 @@
     <Link>
       <SubSystem>Console</SubSystem>
       <!-- 先解析 raylib 的 CloseWindow，避免链接到 user32 的同名函数。 -->
-      <AdditionalDependencies>$(OutDir)raylib.lib;opengl32.lib;winmm.lib;gdi32.lib;user32.lib;shell32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>$(OutDir)raylib.lib;comdlg32.lib;opengl32.lib;winmm.lib;gdi32.lib;user32.lib;shell32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <Import Project="RayUi.props" />
   <ItemGroup>
     <ClCompile Include="RayUiEditor.cpp" />
+    <ClCompile Include="RayUiFileDialog.cpp" />
     <None Include="demo.json" />
     <!-- 项目引用保留构建依赖，链接顺序由上方显式指定。 -->
     <ProjectReference Include="raylib.vcxproj">

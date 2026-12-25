@@ -9,25 +9,32 @@
 1. 顶部输入 JSON 文件路径，点击打开或保存，也可以拖入 JSON。新建、打开其他文件或关闭前请先保存。
 2. 将设计稿图片拖到窗口，设置左侧设计宽高与原图一致。顶部滑条调节参考图透明度。参考图不写入游戏布局。
 3. 点击左侧组件添加到画布。在画布或图层列表选中组件，拖动移动，拖右下角调整尺寸。滚轮缩放，右键平移，Home 复位。默认吸附 8 像素，按住左 Alt 可按 1 像素调整。坐标原点为设计稿左上角。
-4. 右侧输入唯一组件 ID，按回车或点击框外确认。ID 区分大小写，最长 96 个 UTF-8 字节，不能含空白或分号。可输入坐标、尺寸、字号、颜色（`#RRGGBB` 或 `#RRGGBBAA`），也可居中、调整图层顺序。列表文字用分号分隔。
-5. 选中 Image、Panel 或 Button，按住 Shift 拖入图片，设置九宫格边距（四边相同，0 为普通拉伸）。拖入 TTF/OTF 可指定组件字体。资源路径相对于 JSON 所在目录，发布时须一并携带。
+4. 右侧输入唯一组件 ID，按回车或点击框外确认。ID 区分大小写，最长 96 个 UTF-8 字节，不能含空白或分号。点击颜色或背景的色块，在色盘中调整颜色和不透明度，点击应用或按 Esc 撤销。也可手填 `#RRGGBB` 或 `#RRGGBBAA`。列表文字用分号分隔。
+5. 点击图片或字体旁的“浏览”，选择 PNG、BMP、GIF、QOI 图片或 TTF、OTF 字体。Image、Panel 和 Button 也支持按住 Shift 拖入图片。九宫格边距四边相同，0 为普通拉伸。保存时记录相对于 JSON 的资源路径，跨盘使用绝对路径。资源不会嵌入 JSON，发布时须一并携带。
 6. 点击预览可体验控件，Esc 返回设计稿。保存后，正在运行的 Demo 每半秒检查一次文件变化。预览只展示控件交互，游戏点击逻辑在 [main.cpp](main.cpp) 中。
 
 ### 按 ID 取组件
 
-在创建窗口后调用 `UiLoad("demo.json")`，它会初始化字体。每帧在 `BeginDrawing()` 与 `EndDrawing()` 之间调用以下代码。
+创建窗口后，为每个界面创建独立的 `UiLayout`。ID 只在同一布局内唯一，例如主界面和设置界面都可以有 `title`。
 
 ```cpp
-UiDraw();
-auto button = getCom("start");
-auto title = getCom("title");
+// 初始化时加载一次
+UiLayout demoLayout;
+if (!demoLayout.load("demo.json")) { return 1; }
+
+// 每帧在 BeginDrawing() 与 EndDrawing() 之间
+demoLayout.draw();
+auto button = demoLayout.getComponent("start");
+auto title = demoLayout.getComponent("title");
 if (button && title && button->clicked)
 {
     title->text = "点击";
 }
 ```
 
-找不到 ID 时返回 `nullptr`。热更新会替换组件，建议在 `UiDraw()` 后重新取指针。修改示例 ID 时同步修改代码中的查询字符串。关闭窗口前依次调用 `UiReleaseLayout()`、`UnloadUi()`。
+叠加界面时，先调用 `menuLayout.draw(false)` 绘制不接受输入的底层，再调用 `settingsLayout.draw()` 绘制上层。分别用 `menuLayout.getComponent("title")` 和 `settingsLayout.getComponent("title")` 获取各自的文字。
+
+找不到 ID 时返回 `nullptr`。热更新会替换当前布局的组件，请在每帧 `draw()` 之后重新获取指针。关闭窗口前对每个布局调用 `release()`，最后统一调用一次 `UnloadUi()`。
 
 ## RayUi 共享界面
 
@@ -35,7 +42,7 @@ if (button && title && button->clicked)
 2. 包含 [Ui.h](Ui.h)，在 `InitWindow` 后调用 `InitUi()`。需要额外中文字形时改用 `InitUiWithText("项目用到的文字")`。源文件使用 UTF-8。
 3. 在绘制循环中调用 `Panel`、`TextAt`、`UiSlider`、`UiListView`、`UiTextBox`、`GuiButton`、`GuiCheckBox` 等。C++ 原有的 `Slider` 布局和 F3 统计面板仍可用。关闭窗口前调用 `UnloadUi()`。
 
-上述直接绘制接口可供 C 和 C++ 使用。C++ 项目也可包含 [UiLayout.h](UiLayout.h)，使用 JSON 布局和 `getCom`。中文显示范围由加载的字形决定。
+上述直接绘制接口可供 C 和 C++ 使用。C++ 项目也可包含 [UiLayout.h](UiLayout.h)，通过 `UiLayout` 加载和绘制 JSON 界面。中文显示范围由加载的字形决定。
 
 [raygui](https://github.com/raysan5/raygui/tree/592ca12771d9c473cf8ea6a6533481e2184d3c4c) 的实现只在 RayUi 项目中编译一次。应用项目不要再编译 `Gui.c` 或定义 `RAYGUI_IMPLEMENTATION`。
 

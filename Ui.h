@@ -10,6 +10,7 @@ extern "C" {
 // 创建窗口后加载字体与主题，关闭窗口前释放。
 void InitUi(void);
 void InitUiWithText(const char* extraText);
+Font LoadUiFont(const char* extraText);
 void UnloadUi(void);
 extern Font uiFont;
 void Panel(Rectangle bounds);

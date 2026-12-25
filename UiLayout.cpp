@@ -1,6 +1,7 @@
 #include "UiLayout.h"
 #include "vendor/cJSON/cJSON.h"
 #include <algorithm>
+#include <climits>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -10,17 +11,13 @@
 #include <cstdio>
 
 namespace fs=std::filesystem;
-UiDocument uiLayout;
-std::string uiError;
-static fs::path directory;
-static std::string loadedFile;
-static fs::file_time_type modified;
-static std::map<std::string,Texture2D> textures;
-static std::map<std::string,Font> fonts;
-
-UiComponent* getCom(const std::string& id)
+UiLayout::~UiLayout()
 {
-    for (auto& c:uiLayout.components)
+    if (IsWindowReady()) { release(); }
+}
+UiComponent* UiLayout::getComponent(const std::string& id)
+{
+    for (auto& c:components)
     {
         if (c.id==id) { return &c; }
     }
@@ -41,23 +38,30 @@ bool UiColor(const std::string& hex,Color& result)
     return true;
 }
 
-void UiRefreshFonts()
+void UiLayout::refreshFonts()
 {
     for (auto& pair:fonts) { UnloadFont(pair.second); }
     fonts.clear();
-    std::string glyphs="新建打开保存预览编辑组件图层选择文字按钮面板图片滑条列表输入框复选框属性位置宽高字号颜色背景九宫格字体设计稿参考透明度对齐吸附居中上移下移删除拖入文件缩放名称左右水平垂直应用退出点击次开始游戏就绪加载失败已空白无效或重复路径请先设置数字撤销贴图画布尺寸边距选中取消覆盖再次确认未找到资源";
-    for (const auto& c:uiLayout.components) { glyphs+=c.id+c.text; }
-    if (uiFont.texture.id) { UnloadFont(uiFont); }
-    InitUiWithText(glyphs.c_str());
+    // 共享控件主题，但每份布局按自己的文字加载字形。
+    if (!uiFont.texture.id) { InitUi(); }
+    std::string glyphs;
+    for (const auto& c:components) { glyphs+=c.text; }
+    if (defaultFont.texture.id) { UnloadFont(defaultFont); }
+    defaultFont=LoadUiFont(glyphs.c_str());
 }
 
-void UiReleaseLayout()
+void UiLayout::release()
 {
     for (auto& pair:textures) { UnloadTexture(pair.second); }
     textures.clear();
     for (auto& pair:fonts) { UnloadFont(pair.second); }
     fonts.clear();
-    uiLayout={};
+    components.clear();
+    width=480; height=640;
+    pressed.clear();
+    nextCheck=0;
+    lastError.clear();
+    if (defaultFont.texture.id) { UnloadFont(defaultFont); defaultFont={}; }
     directory.clear();
     loadedFile.clear();
 }
@@ -75,31 +79,31 @@ static float NumberField(cJSON* obj,const char* key,float fallback=0)
     return float(std::clamp(field->valuedouble,-100000.0,100000.0));
 }
 
-bool UiLoad(const std::string& path)
+bool UiLayout::load(const std::string& path)
 {
     // 整份文件解析成功再替换，加载失败时保留当前画布。
-    uiError="Cannot open JSON";
+    lastError="Cannot open JSON";
     std::ifstream file(fs::u8path(path),std::ios::binary);
     if (!file) { return false; }
     std::string data((std::istreambuf_iterator<char>(file)),std::istreambuf_iterator<char>());
     std::unique_ptr<cJSON,decltype(&cJSON_Delete)> root(cJSON_ParseWithOpts(data.c_str(),nullptr,1),cJSON_Delete);
-    uiError="Invalid layout";
+    lastError="Invalid layout";
     if (!root) { return false; }
-    UiDocument next;
-    next.width=int(NumberField(root.get(),"width"));
-    next.height=int(NumberField(root.get(),"height"));
+    std::vector<UiComponent> next;
+    int nextWidth=int(NumberField(root.get(),"width"));
+    int nextHeight=int(NumberField(root.get(),"height"));
     auto* items=cJSON_GetObjectItemCaseSensitive(root.get(),"components");
-    if (next.width<1 || next.height<1 || !cJSON_IsArray(items)) { return false; }
+    if (nextWidth<1 || nextHeight<1 || !cJSON_IsArray(items)) { return false; }
     cJSON* obj=nullptr;
     cJSON_ArrayForEach(obj,items)
     {
         UiComponent c;
         c.id=StringField(obj,"id");
         c.type=StringField(obj,"type");
-        uiError="Invalid or duplicate ID: "+c.id;
+        lastError="Invalid or duplicate ID: "+c.id;
         if (!UiValidId(c.id)) { return false; }
-        for (auto& prev:next.components) { if (prev.id==c.id) { return false; } }
-        uiError="Invalid component: "+c.id;
+        for (auto& prev:next) { if (prev.id==c.id) { return false; } }
+        lastError="Invalid component: "+c.id;
         if (std::find(std::begin(uiTypes),std::end(uiTypes),c.type)==std::end(uiTypes)) { return false; }
         c.rect={NumberField(obj,"x"),NumberField(obj,"y"),NumberField(obj,"width"),NumberField(obj,"height")};
         if (c.rect.width<=0 || c.rect.height<=0) { return false; }
@@ -111,28 +115,51 @@ bool UiLoad(const std::string& path)
         c.value=NumberField(obj,"value");
         if (c.fontSize<1 || c.slice<0 || !UiColor(StringField(obj,"color","#F5F5F5"),c.color) ||
             !UiColor(StringField(obj,"background","#137E7A"),c.background)) { return false; }
-        next.components.push_back(std::move(c));
+        next.push_back(std::move(c));
     }
-    UiReleaseLayout();
-    uiLayout=std::move(next);
-    directory=fs::u8path(path).parent_path();
-    loadedFile=path;
+    release();
+    width=nextWidth; height=nextHeight;
+    components=std::move(next);
+    loadedFile=fs::absolute(fs::u8path(path));
+    directory=loadedFile.parent_path();
     std::error_code ec;
-    modified=fs::last_write_time(fs::u8path(path),ec);
-    UiRefreshFonts();
-    uiError.clear();
+    modified=fs::last_write_time(loadedFile,ec);
+    refreshFonts();
+    lastError.clear();
     return true;
 }
 
-bool UiSave(const std::string& path)
+// 以布局文件所在目录为基准，跨盘时保留绝对路径。
+static std::string RelativeAsset(const fs::path& asset,const fs::path& base)
 {
-    std::unique_ptr<cJSON,decltype(&cJSON_Delete)> root(cJSON_CreateObject(),cJSON_Delete);
-    cJSON_AddNumberToObject(root.get(),"width",uiLayout.width);
-    cJSON_AddNumberToObject(root.get(),"height",uiLayout.height);
-    auto* items=cJSON_AddArrayToObject(root.get(),"components");
-    for (auto& c:uiLayout.components)
+    auto full=fs::absolute(asset).lexically_normal();
+    auto folder=fs::absolute(base.empty() ? fs::path(".") : base).lexically_normal();
+    auto relative=full.lexically_relative(folder);
+    auto utf8=(relative.empty() ? full : relative).generic_u8string();
+    return std::string(utf8.begin(),utf8.end());
+}
+
+std::string UiLayout::assetReference(const std::string& path) const
+{
+    return RelativeAsset(fs::u8path(path),directory);
+}
+
+bool UiLayout::save(const std::string& path)
+{
+    auto dest=fs::u8path(path);
+    auto saveAsset=[&](cJSON* obj,const char* key,const std::string& name)
     {
-        if (!UiValidId(c.id) || getCom(c.id)!=&c) { uiError="Invalid or duplicate ID"; return false; }
+        if (name.empty()) { return; }
+        auto value=RelativeAsset(directory/fs::u8path(name),dest.parent_path());
+        cJSON_AddStringToObject(obj,key,value.c_str());
+    };
+    std::unique_ptr<cJSON,decltype(&cJSON_Delete)> root(cJSON_CreateObject(),cJSON_Delete);
+    cJSON_AddNumberToObject(root.get(),"width",width);
+    cJSON_AddNumberToObject(root.get(),"height",height);
+    auto* items=cJSON_AddArrayToObject(root.get(),"components");
+    for (auto& c:components)
+    {
+        if (!UiValidId(c.id) || getComponent(c.id)!=&c) { lastError="Invalid or duplicate ID"; return false; }
         auto* obj=cJSON_CreateObject();
         cJSON_AddItemToArray(items,obj);
         cJSON_AddStringToObject(obj,"id",c.id.c_str());
@@ -145,15 +172,14 @@ bool UiSave(const std::string& path)
         cJSON_AddNumberToObject(obj,"fontSize",c.fontSize);
         cJSON_AddStringToObject(obj,"color",TextFormat("#%08X",(unsigned)ColorToInt(c.color)));
         cJSON_AddStringToObject(obj,"background",TextFormat("#%08X",(unsigned)ColorToInt(c.background)));
-        if (!c.image.empty()) { cJSON_AddStringToObject(obj,"image",c.image.c_str()); }
-        if (!c.font.empty()) { cJSON_AddStringToObject(obj,"font",c.font.c_str()); }
+        saveAsset(obj,"image",c.image);
+        saveAsset(obj,"font",c.font);
         if (c.slice) { cJSON_AddNumberToObject(obj,"slice",c.slice); }
         if (c.value!=0) { cJSON_AddNumberToObject(obj,"value",c.value); }
     }
-    auto dest=fs::u8path(path);
     auto temp=dest;
     temp+=".tmp";
-    uiError="Cannot save JSON";
+    lastError="Cannot save JSON";
     std::unique_ptr<char,decltype(&cJSON_free)> json(cJSON_Print(root.get()),cJSON_free);
     if (!json) { return false; }
     std::ofstream out(temp,std::ios::binary);
@@ -163,37 +189,73 @@ bool UiSave(const std::string& path)
     std::error_code error;
     fs::rename(temp,dest,error);
     if (error) { return false; }
-    directory=dest.parent_path();
-    uiError.clear();
+    // 另存成功后再同步属性栏，写入失败时保留原有引用。
+    auto* saved=items->child;
+    for (auto& c:components)
+    {
+        c.image=StringField(saved,"image");
+        c.font=StringField(saved,"font");
+        saved=saved->next;
+    }
+    loadedFile=fs::absolute(dest);
+    directory=loadedFile.parent_path();
+    modified=fs::last_write_time(loadedFile,error);
+    lastError.clear();
     return true;
 }
 
-static std::string AssetPath(const std::string& name)
+std::string UiLayout::assetPath(const std::string& name) const
 {
-    auto path=(directory/fs::u8path(name)).generic_u8string();
+    auto path=fs::absolute(directory/fs::u8path(name)).lexically_normal().generic_u8string();
     return std::string(path.begin(),path.end());
 }
 
-static Font ComponentFont(const std::string& name)
+// Windows 下用宽字符路径读取文件，避免中文目录被窄字符 fopen 误解。
+static std::vector<unsigned char> ReadAsset(const std::string& path)
 {
-    if (name.empty()) { return uiFont; }
-    auto path=AssetPath(name);
+    std::ifstream in(fs::u8path(path),std::ios::binary|std::ios::ate);
+    std::streamoff size=in.tellg();
+    if (size<=0 || size>INT_MAX) { return {}; }
+    std::vector<unsigned char> data(static_cast<size_t>(size));
+    in.seekg(0);
+    if (!in.read(reinterpret_cast<char*>(data.data()),std::streamsize(size))) { return {}; }
+    return data;
+}
+
+Font UiLayout::componentFont(const std::string& name)
+{
+    if (name.empty()) { return defaultFont; }
+    auto path=assetPath(name);
     if (!fonts.count(path))
     {
         std::vector<int> codes;
-        for (int i=0;i<uiFont.glyphCount;++i) { codes.push_back(uiFont.glyphs[i].value); }
-        Font f=LoadFontEx(path.c_str(),40,codes.data(),int(codes.size()));
+        for (int i=0;i<defaultFont.glyphCount;++i) { codes.push_back(defaultFont.glyphs[i].value); }
+        auto bytes=ReadAsset(path);
+        Font f{};
+        if (!bytes.empty() && GetFileExtension(path.c_str()))
+        {
+            f=LoadFontFromMemory(GetFileExtension(path.c_str()),bytes.data(),int(bytes.size()),40,codes.data(),int(codes.size()));
+        }
         if (f.texture.id==GetFontDefault().texture.id) { f={}; }
         if (f.texture.id) { SetTextureFilter(f.texture,TEXTURE_FILTER_BILINEAR); }
         fonts[path]=f;
     }
-    return fonts[path].texture.id ? fonts[path] : uiFont;
+    return fonts[path].texture.id ? fonts[path] : defaultFont;
 }
 
-static void DrawImagePart(const UiComponent& c,Rectangle r,float scale,Color tint)
+void UiLayout::drawImagePart(const UiComponent& c,Rectangle r,float scale,Color tint)
 {
-    auto path=AssetPath(c.image);
-    if (!textures.count(path)) { textures[path]=LoadTexture(path.c_str()); }
+    auto path=assetPath(c.image);
+    if (!textures.count(path))
+    {
+        auto bytes=ReadAsset(path);
+        Texture2D& texture=textures[path];
+        if (!bytes.empty() && GetFileExtension(path.c_str()))
+        {
+            Image image=LoadImageFromMemory(GetFileExtension(path.c_str()),bytes.data(),int(bytes.size()));
+            if (image.data) { texture=LoadTextureFromImage(image); UnloadImage(image); }
+        }
+    }
     Texture2D t=textures[path];
     if (!t.id) { DrawRectangleLinesEx(r,2,RED); return; }
     Rectangle source{0,0,float(t.width),float(t.height)};
@@ -209,22 +271,24 @@ static void DrawImagePart(const UiComponent& c,Rectangle r,float scale,Color tin
     else { DrawTexturePro(t,source,r,{},0,tint); }
 }
 
-void UiDrawCanvas(Rectangle canvas,bool interactive,Rectangle viewport)
+void UiLayout::drawCanvas(Rectangle canvas,bool interactive,Rectangle viewport)
 {
-    float scale=canvas.width/uiLayout.width;
+    float scale=canvas.width/width;
     Vector2 mouse=GetMousePosition();
-    static std::string pressed;
-    if (!interactive || IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) { pressed.clear(); }
-    if (!interactive) { GuiLock(); }
+    // 每个界面各自跟踪按下的按钮。
+    if (!interactive || IsMouseButtonPressed(MOUSE_BUTTON_LEFT) ||
+        (!IsMouseButtonDown(MOUSE_BUTTON_LEFT) && !IsMouseButtonReleased(MOUSE_BUTTON_LEFT))) { pressed.clear(); }
+    bool lockHere=!interactive && !GuiIsLocked();
+    if (lockHere) { GuiLock(); }
     Rectangle clip=GetCollisionRec(canvas,viewport);
     BeginScissorMode(int(clip.x),int(clip.y),int(clip.width),int(clip.height));
-    for (auto& c:uiLayout.components)
+    for (auto& c:components)
     {
         c.clicked=false;
         auto b=c.rect;
         Rectangle r{canvas.x+b.x*scale,canvas.y+b.y*scale,b.width*scale,b.height*scale};
         float size=std::max(1.f,c.fontSize*scale);
-        Font font=ComponentFont(c.font);
+        Font font=componentFont(c.font);
         bool hover=interactive && CheckCollisionPointRec(mouse,r) && CheckCollisionPointRec(mouse,clip);
         if (c.type=="Button" || c.type=="Panel" || c.type=="Image")
         {
@@ -235,7 +299,7 @@ void UiDrawCanvas(Rectangle canvas,bool interactive,Rectangle viewport)
                 c.clicked=hover && pressed==c.id && IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
                 if (hover) { light=IsMouseButtonDown(MOUSE_BUTTON_LEFT) ? -.2f : .13f; }
             }
-            if (!c.image.empty()) { DrawImagePart(c,r,scale,c.type=="Image" ? c.color : ColorBrightness(WHITE,light)); }
+            if (!c.image.empty()) { drawImagePart(c,r,scale,c.type=="Image" ? c.color : ColorBrightness(WHITE,light)); }
             else { DrawRectangleRounded(r,.24f,8,ColorBrightness(c.background,light)); }
         }
         if (c.type=="Text" || c.type=="Button")
@@ -279,26 +343,26 @@ void UiDrawCanvas(Rectangle canvas,bool interactive,Rectangle viewport)
         }
     }
     EndScissorMode();
-    if (!interactive) { GuiUnlock(); }
+    if (lockHere) { GuiUnlock(); }
 }
 
-void UiDraw()
+void UiLayout::draw(bool interactive)
 {
-    // 仅运行时轮询，避免编辑器未保存的修改被覆盖。
-    static double nextCheck=0;
+    // 每个布局独立检查自己的文件，避免热更新影响其他界面。
     if (!loadedFile.empty() && GetTime()>=nextCheck)
     {
         nextCheck=GetTime()+.5;
         std::error_code ec;
-        auto stamp=fs::last_write_time(fs::u8path(loadedFile),ec);
+        auto stamp=fs::last_write_time(loadedFile,ec);
         if (!ec && stamp!=modified)
         {
-            std::string path=loadedFile;
-            if (!UiLoad(path)) { TraceLog(LOG_WARNING,"%s",uiError.c_str()); }
+            auto utf8=loadedFile.generic_u8string();
+            std::string path(utf8.begin(),utf8.end());
+            if (!load(path)) { TraceLog(LOG_WARNING,"%s",lastError.c_str()); }
         }
     }
     float w=float(GetScreenWidth()),h=float(GetScreenHeight());
-    float scale=std::min(w/uiLayout.width,h/uiLayout.height);
-    float width=uiLayout.width*scale,height=uiLayout.height*scale;
-    UiDrawCanvas({(w-width)/2,(h-height)/2,width,height},true,{0,0,w,h});
+    float scale=std::min(w/width,h/height);
+    float drawWidth=width*scale,drawHeight=height*scale;
+    drawCanvas({(w-drawWidth)/2,(h-drawHeight)/2,drawWidth,drawHeight},interactive,{0,0,w,h});
 }
