@@ -1,0 +1,36 @@
+﻿# 在独立目录构建静态链接的试玩版，不覆盖 VS 项目的输出和个人记录。
+$ErrorActionPreference='Stop'
+$root=Split-Path $PSScriptRoot -Parent
+$work=Join-Path $root ('out\SnowDemo\'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+$bin=Join-Path $work 'SnowMountain'
+$lib=Join-Path $root 'vendor\raylib\src'
+New-Item -ItemType Directory -Path "$bin\SnowMountain" -Force | Out-Null
+$env:TEMP=$work
+$env:TMP=$work
+$env:VSCMD_SKIP_SENDTELEMETRY='1'
+$vs=& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+$vc=(Get-ChildItem "$vs\VC\Tools\MSVC" -Directory | Sort-Object Name -Descending | Select-Object -First 1).FullName
+$kits=(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots').KitsRoot10
+$sdk=(Get-ChildItem "$kits\Include" -Directory | Sort-Object Name -Descending | Select-Object -First 1).Name
+$env:INCLUDE="$vc\include;$kits\Include\$sdk\ucrt;$kits\Include\$sdk\um;$kits\Include\$sdk\shared"
+$env:LIB="$vc\lib\x64;$kits\Lib\$sdk\ucrt\x64;$kits\Lib\$sdk\um\x64"
+$env:PATH="$vc\bin\Hostx64\x64;$kits\bin\$sdk\x64;$env:PATH"
+Push-Location $work
+try {
+    $flags=@('/nologo','/O2','/MT','/utf-8','/bigobj','/DNDEBUG','/D_CRT_SECURE_NO_WARNINGS',"/I$lib")
+    $sources=@('rcore','rglfw','rshapes','rtextures','rtext','rmodels','raudio') | ForEach-Object { "$lib\$_.c" }
+    & cl.exe @flags /c /MP4 /std:c11 /DPLATFORM_DESKTOP /DGRAPHICS_API_OPENGL_33 "/I$lib\external\glfw\include" @sources
+    if ($LASTEXITCODE) { throw 'raylib 编译失败' }
+    $objects=Get-ChildItem -Filter *.obj | Select-Object -ExpandProperty FullName
+    & rc.exe /nologo "/I$PSScriptRoot" /fo Summit.res "$PSScriptRoot\Summit.rc"
+    if ($LASTEXITCODE) { throw '图标编译失败' }
+    & cl.exe @flags Summit.res /std:c++20 /EHsc "/I$root" "$PSScriptRoot\main.cpp" @objects "/Fe:$bin\SnowMountain.exe" /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup /OPT:REF /OPT:ICF opengl32.lib winmm.lib gdi32.lib user32.lib shell32.lib
+    if ($LASTEXITCODE) { throw 'SnowMountain 编译失败' }
+    Copy-Item -LiteralPath "$PSScriptRoot\Data" -Destination "$bin\SnowMountain" -Recurse
+    Copy-Item -LiteralPath "$PSScriptRoot\试玩说明.txt","$PSScriptRoot\CREDITS.md" -Destination $bin
+    Copy-Item -LiteralPath "$lib\..\LICENSE" -Destination "$bin\raylib-LICENSE.txt"
+    $archive=Join-Path $root 'out\雪境之巅_单机试玩版_地标更新_Win64.zip'
+    Compress-Archive -LiteralPath $bin -DestinationPath $archive -Force
+    Get-Item $archive | Select-Object FullName,Length
+} finally { Pop-Location }
+

@@ -1,0 +1,359 @@
+#pragma once
+#include <cstdio>
+#include <filesystem>
+#include "Landscape.h"
+#include "Settings.h"
+
+struct Mountain { const char* name; int peak; const char* note; };
+static const Mountain routes[]={
+    {"雾杉峰",3500,"雾林缓坡"},{"银脊山",4650,"高山草甸"},{"星落峰",5820,"双壁岩峡"},
+    {"沉月岭",7210,"秋林断崖"},{"天穹峰",8848,"极寒刃脊"}
+};
+static const float kg[]={.45f,.7f,1.6f,2.4f,.8f,.35f};
+static const int limit[]={6,5,4,1,1,1};
+// 取消独立仓库，购买、售出和使用均直接更新背包。
+// static int owned[]={2,1,1,0,0,0};
+static int pack[]={2,1,1,0,0,0};
+static constexpr int guidePrice=20,lampPrice=10,lampSeconds=180,summitReward=30;
+// 取消按局租赁，商店一次购买，装备可重复使用。
+// static int GearCost() { return pack[4]*guidePrice+pack[5]*lampPrice; }
+static constexpr int price[]={4,6,8,24,guidePrice,lampPrice};
+static int coins=100;
+static int departureWeather=-1;
+static constexpr float loadCost=.044f,loadSlow=.015f;
+static float Weight(const int* items)
+{
+    float total=0;
+    for (int i=0;i<6;i++) { total+=kg[i]*items[i]; }
+    return total;
+}
+
+enum ScreenState { Menu,Climbing,Backpack,Paused,Result,Markers,Entering };
+static ScreenState screen=Menu;
+struct Climb
+{
+    int items[6]={};
+    bool lampOn=false;
+    float battery=0; // 剩余照明秒数
+    bool guiding=false,teleported=false,falling=false;
+    float drop=0;
+    Vector2 slide{};
+    // 放回背包只取消快捷使用，不减少库存或负重。
+    bool equipped[4]={},coatOn=false;
+    float energy=100,temp=36.8f,seconds=0,best=0,alt=0,air=16;
+    float pace=1,cost=0,recovery=0,cooling=0;
+    bool resting=false,warm=false;
+    float fuel=0;
+    Vector3 fire{};
+    const char* outcome=nullptr;
+    float distance=0,noticeTime=0;
+    int stage=0;
+    const char* notice=nullptr;
+    bool newBest=false;
+};
+static Climb run;
+// 每局从上午九点出发，八分钟走完一天。暂停、背包和标记界面冻结游戏时间。
+static float GameHour()
+{
+    return fmodf(9.f+run.seconds*(24.f/480.f),24.f);
+}
+static int bestTimes[5]={};
+static bool reached[5]={};
+static bool recordSaved=true;
+
+// 每座山独立保存落脚点。海拔以实际地面高度换算，不再投影到主脊。
+struct Marker { float x,z,yaw; };
+static std::vector<Marker> marks[5];
+static int markPage=0;
+static float AltitudeAt(float x,float z)
+{
+    float end=WorldZ(-106),base=Height(Trail(startZ),startZ);
+    return Clamp((Height(x,z)-base)/(Height(Trail(end),end)-base),0,1);
+}
+static float TravelCost(float x,float z,Marker p)
+{
+    // 远距离费用逐渐趋缓，满体力时仍能返回高海拔标记。
+    float distance=hypotf(x-p.x,z-p.z);
+    float alt=AltitudeAt(p.x,p.z)*routes[mountain].peak;
+    float effort=(distance*.085f+alt*.004f+fabsf(alt-run.alt)*.003f)*(1+loadCost*Weight(run.items));
+    return ceilf(5+90*effort/(80+effort));
+}
+static bool SaveProgress()
+{
+    // 先完成临时文件，再替换存档，避免交易写入失败丢掉原库存。
+    // std::ofstream file("../../expedition.txt");
+    std::ofstream file("../../expedition.tmp");
+    file.precision(9);
+    // 标记使用新版宽山体坐标，旧存档读取时只迁移一次。
+    // file<<"Wide2 "<<coins<<'\n';
+    // file<<"Wide3 "<<coins<<'\n';
+    // for (int i=0;i<6;i++) { file<<owned[i]<<' '<<pack[i]<<'\n'; }
+    file<<"Wide4 "<<coins<<'\n';
+    for (int count:pack) { file<<count<<' '; }
+    file<<'\n';
+    for (bool done:reached) { file<<int(done)<<' '; }
+    file<<'\n';
+    for (int i=0;i<5;i++)
+    {
+        for (Marker p:marks[i]) { file<<i<<' '<<p.x<<' '<<p.z<<' '<<p.yaw<<'\n'; }
+    }
+    file.close();
+    if (file.fail()) { return false; }
+    std::error_code error;
+    std::filesystem::rename("../../expedition.tmp","../../expedition.txt",error);
+    return !error;
+}
+static void LoadProgress()
+{
+    for (int i=0;i<5;i++) { reached[i]=bestTimes[i]>0; }
+    std::ifstream file("../../expedition.txt");
+    int balance,id;
+    bool wide=file.peek()=='W',hasStock=false,oldWarehouse=false;
+    if (wide)
+    {
+        std::string header;
+        // 旧存档沿用金币、标记和登顶记录。
+        // if (!(file>>header) || header!="Wide2") { return; }
+        // if (!(file>>header) || (header!="Wide2" && header!="Wide3")) { return; }
+        // hasStock=header=="Wide3";
+        if (!(file>>header) || (header!="Wide2" && header!="Wide3" && header!="Wide4")) { return; }
+        oldWarehouse=header=="Wide3";
+        hasStock=oldWarehouse || header=="Wide4";
+    }
+    if (!(file>>balance) || balance<0 || balance>100000000) { return; }
+    coins=balance;
+    if (hasStock)
+    {
+        for (int i=0;i<6;i++)
+        {
+            int count,carried;
+            /* 原仓库总数已含携带量，合并时只取总数，超限物资仍可售出。
+            if (!(file>>count>>carried)) { return; }
+            owned[i]=std::clamp(count,0,i<3?99:1);
+            pack[i]=std::clamp(carried,0,std::min(owned[i],limit[i]));
+            if (Weight(pack)>10.001f) { pack[i]=0; }
+            */
+            if (!(file>>count) || (oldWarehouse && !(file>>carried))) { return; }
+            pack[i]=std::clamp(count,0,i<3?99:1);
+        }
+    }
+    for (bool& done:reached)
+    {
+        int value;
+        if (!(file>>value)) { return; }
+        done=done || value==1;
+    }
+    Marker p;
+    while (file>>id>>p.x>>p.z>>p.yaw)
+    {
+        if (id>=0 && id<5 && fabsf(p.x)<6000 && fabsf(p.z)<13000 && std::isfinite(p.yaw))
+        {
+            if (!wide) { p.x+=MassifOffset(id,p.z); }
+            marks[id].push_back(p);
+        }
+    }
+}
+
+// 仅保存五座山的最快登顶秒数，随试玩目录一起移动。
+static void LoadTimes()
+{
+    if (!FileExists("../../summits.txt")) { return; }
+    char* data=LoadFileText("../../summits.txt");
+    if (!data) { return; }
+    std::sscanf(data,"%d %d %d %d %d",&bestTimes[0],&bestTimes[1],&bestTimes[2],&bestTimes[3],&bestTimes[4]);
+    UnloadFileText(data);
+    for (int& t:bestTimes) { if (t<0 || t>86400) { t=0; } }
+}
+
+static void NotifyClimb(const char* text)
+{
+    run.notice=text;
+    run.noticeTime=2.4f;
+}
+
+// 先结算物资，使用热饮、食物或生火后，本帧就按新的状态与重量计算。
+static void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
+                         float wind,float snow,Vector3 climate,float night)
+{
+    run.noticeTime=fmaxf(0,run.noticeTime-dt);
+    // 只在实际开灯时耗电，暂停、背包和传送列表不会调用本段。
+    if (IsKeyPressed(KEY_L))
+    {
+        if (!run.items[5]) { NotifyClimb("未携带头灯"); }
+        else if (run.battery<=0) { NotifyClimb("头灯电量已耗尽"); }
+        else { run.lampOn=!run.lampOn; }
+    }
+    if (run.lampOn)
+    {
+        float before=run.battery;
+        run.battery=fmaxf(0,run.battery-dt);
+        if (run.battery<=0)
+        {
+            run.lampOn=false;
+            NotifyClimb("头灯电量已耗尽");
+        }
+        else if (before>30 && run.battery<=30) { NotifyClimb("头灯仅剩 30 秒电量"); }
+    }
+    bool use[4]={};
+    for (int i=0;i<4;i++)
+    {
+        if (!IsKeyPressed(settings.keys[i+6])) { continue; }
+        if (!run.items[i]) { NotifyClimb("没有剩余物资"); }
+        else if (!run.equipped[i]) { NotifyClimb("按 E 打开背包，选择携带"); }
+        else { use[i]=true; }
+    }
+    if (use[0]) { NotifyClimb(run.energy>=100?"体力已满":"已补充能量"); }
+    if (use[1]) { NotifyClimb(run.temp>=37?"体温已达上限":"喝下热饮，体温回升"); }
+    if (use[3])
+    {
+        run.coatOn=!run.coatOn;
+        NotifyClimb(run.coatOn?"已穿上保暖衣":"已脱下保暖衣");
+    }
+    if (use[0] && run.energy<100)
+    {
+        run.items[0]--; run.energy=fminf(100,run.energy+32);
+    }
+    if (use[1] && run.temp<37)
+    {
+        run.items[1]--; run.temp=fminf(37,run.temp+1.4f);
+    }
+    run.fuel=fmaxf(0,run.fuel-dt);
+    bool nearby=hypotf(x-run.fire.x,z-run.fire.z)<3.5f;
+    if (use[2]) { NotifyClimb(nearby && run.fuel>0?"火堆仍在燃烧":"已生火，靠近火堆取暖"); }
+    if (use[2] && (!nearby || run.fuel<=0))
+    {
+        run.items[2]--;
+        run.fire=Vector3{x,0,z}+forward*1.35f;
+        run.fire.y=Height(run.fire.x,run.fire.z);
+        run.fuel=24;
+        nearby=true;
+    }
+    // 仅同步实际消耗，满体力或火堆尚未熄灭时不扣库存。
+    bool consumed=false;
+    for (int i=0;i<3;i++)
+    {
+        if (run.items[i]<pack[i])
+        {
+            // owned[i]-=pack[i]-run.items[i]; // 现只扣一次背包数量。
+            pack[i]=run.items[i];
+            consumed=true;
+        }
+    }
+    if (consumed && !SaveProgress()) { NotifyClimb("消耗记录未保存，请检查存档目录"); }
+    run.warm=nearby && run.fuel>0;
+    float weight=Weight(run.items);
+    float tired=1-Smooth(0,40,run.energy);
+    float chilled=1-Smooth(32,36,run.temp);
+    float storm=Clamp(.55f*wind+.30f*snow+.15f*climate.y,0,1);
+    run.air=Lerp(16.f-mountain,profiles[mountain].topTemp,altitude)
+        -2*climate.x-3*snow-7.f*night;
+
+    // 低体力、失温与风雪共同影响行进。限制叠加惩罚，仍能慢走到火堆。
+    run.pace=fmaxf(.45f,(1-loadSlow*weight)*(1-.19f*tired-.21f*chilled)
+        *(1-.22f*storm-.07f*climate.y));
+    run.cost=(.53f+.06f*mountain+.15f*altitude)*(1+loadCost*weight)
+        *(1+.20f*storm+.19f*chilled+.08f*tired);
+    if (IsKeyDown(settings.keys[4])) { run.cost*=1.42f; }
+
+    // 行进可以产热，疲劳时产热减少。保暖衣减缓散热，火堆抵消露天休息的惩罚。
+    // 夜间即使在较暖的山脚也会多散热，保暖衣与火堆仍有效。
+    float cold=.001f+.00065f*fmaxf(0,10-run.air)+.009f*storm+.0035f*night;
+    // 原本背包里有衣服就生效，改为实际穿着时生效。
+    // run.cooling=cold*(run.items[3]?.62f:1.f)*(1+.20f*tired);
+    run.cooling=cold*(run.coatOn?.62f:1.f)*(1+.20f*tired);
+    // 站立与主动休息共用体温、风雪和火堆修正，只区分基础恢复速度。
+    float baseRecovery=run.resting?5.5f:1.5f;
+    run.recovery=baseRecovery*(1-.28f*chilled)*(run.warm?1.18f:1-.18f*storm);
+}
+
+static void UpdateClimb(float x,float z,float moved,float dt)
+{
+    run.seconds+=dt;
+    run.distance+=moved;
+    float end=WorldZ(-106);
+    // 短场景按主山脊的实际起伏换算游戏海拔，横向走动不重复累计高度。
+    /* 旧海拔只取山路中心高度，离开山道后无法反映真实起伏。
+    float base=Height(Trail(startZ),startZ);
+    float rise=Height(Trail(end),end)-base;
+    float ratio=Clamp((Height(Trail(z),z)-base)/rise,0,1);
+    */
+    float ratio=AltitudeAt(x,z);
+    int peak=routes[mountain].peak;
+    run.alt=std::min(float(peak-1),ratio*peak);
+    run.best=fmaxf(run.best,run.alt);
+    int stage=ratio>.9f?3:ratio>profiles[mountain].snow?2:ratio>profiles[mountain].woods?1:0;
+    if (stage>run.stage)
+    {
+        run.stage=stage;
+        if (run.noticeTime<=0) { NotifyClimb(stage==1?"越过林线，注意风力":stage==2?"进入雪线，留意体温":"最后一段，靠近橙色峰旗"); }
+    }
+    /* 旧版独立计算温度、固定恢复与每米消耗，改为共用本帧的攀登状态。
+    float progress=Clamp((startZ-z)/(startZ-end),0,1);
+    // 原先按路程直接扣体温。长路线改为按环境气温和风力计算，低处减缓失温。
+    // float cold=(.009f+.021f*wind+.0035f*mountain+.013f*progress)*(run.items[3]?.62f:1.f);
+    run.air=Lerp(16.f-mountain,profiles[mountain].topTemp,ratio);
+    float cold=(.001f+.00077f*fmaxf(0,10-run.air)+.009f*wind)*(run.items[3]?.62f:1.f);
+    if (run.resting)
+    {
+        run.energy=fminf(100,run.energy+dt*5.5f);
+        cold*=3.6f;
+    }
+    else
+    {
+        // 负重和海拔提高每米的消耗，快跑额外耗费体力。
+        float cost=(.53f+.06f*mountain+.15f*progress)*(1+.044f*Weight(run.items));
+        run.energy=fmaxf(0,run.energy-moved*cost*(IsKeyDown(KEY_LEFT_SHIFT)?1.42f:1.f));
+    }
+    run.temp=Clamp(run.temp+dt*(run.warm?.26f:-cold),32,37);
+    */
+    // 原先仅主动休息恢复。现在以实际位移判断，原地转动视角也能恢复。
+    // if (run.resting) { run.energy=fminf(100,run.energy+dt*run.recovery); }
+    if (!run.falling && (run.resting || moved==0)) { run.energy=fminf(100,run.energy+dt*run.recovery); }
+    else
+    {
+        run.recovery=0;
+        run.energy=fmaxf(0,run.energy-moved*run.cost);
+    }
+    // 以实际位移判断运动量，撞墙或只按住快跑键不会减少散热。
+    float activity=Clamp(moved/fmaxf(.001f,dt*3),0,1);
+    float loss=run.cooling*(run.resting?2.65f:1.12f-.32f*activity);
+    run.temp=Clamp(run.temp+dt*(run.warm?.26f:-loss),32,37);
+    if (run.drop>=6 || Height(x,z)<-55) { run.falling=true; run.outcome="坠入山谷"; }
+    else if (run.energy<=0) { run.outcome="体力耗尽"; }
+    else if (run.temp<=32) { run.outcome="严重失温"; }
+    // 从任何方向靠近峰顶均可登顶，越过山背不能隔空触发。
+    // else if (z<=end+1.4f && fabsf(x-Trail(end))<2.8f)
+    else if (!run.falling && hypotf(x-Trail(end),z-end)<2.5f)
+    {
+        run.best=run.alt=float(peak);
+        run.outcome="成功登顶";
+        coins+=summitReward;
+        reached[mountain]=true;
+        recordSaved=SaveProgress();
+        int seconds=int(ceilf(run.seconds));
+        // 使用传送的挑战不参与徒步计时。
+        if (!run.teleported && (!bestTimes[mountain] || seconds<bestTimes[mountain]))
+        {
+            bestTimes[mountain]=seconds;
+            run.newBest=true;
+            char times[96];
+            std::snprintf(times,sizeof(times),"%d %d %d %d %d",bestTimes[0],bestTimes[1],bestTimes[2],bestTimes[3],bestTimes[4]);
+            recordSaved=SaveFileText("../../summits.txt",times) && recordSaved;
+        }
+    }
+    if (run.outcome) { screen=Result; EnableCursor(); }
+}
+
+static void DrawFire(float time)
+{
+    if (run.fuel<=0) { return; }
+    Vector3 p=run.fire;
+    DrawCylinder(p,.34f,.39f,.14f,9,{63,39,24,255});
+    for (int i=0;i<9;i++)
+    {
+        float h=.38f+.16f*sinf(time*8+i*5);
+        Vector3 b=p+Vector3{.21f*cosf(i*2.4f),.1f,.21f*sinf(i*2.4f)};
+        DrawCylinderEx(b,b+Vector3{.09f,h,0},.145f,.008f,7,
+            i%2?Color{255,127,32,255}:Color{255,211,99,255});
+    }
+}
