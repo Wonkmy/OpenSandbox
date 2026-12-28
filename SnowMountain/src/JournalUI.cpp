@@ -1,5 +1,6 @@
 #include "JournalUI.h"
 #include "Climb.h"
+#include "ResourcePack.h"
 #include "Expedition.h"
 #include "Landscape.h"
 #include "MountainUI.h"
@@ -87,9 +88,9 @@ static void ReadAlbum(int selected)
     // PhotoReady(true); // 等待写入时先显示提示，主循环仍可响应返回。
     albumLoaded=true;
     for (auto& list:pages) { list.clear(); }
-    if (DirectoryExists("../../FieldJournal"))
+    if (DirectoryExists(SNOW_SAVE("FieldJournal")))
     {
-        auto files=LoadDirectoryFilesEx("../../FieldJournal",".png",false);
+        auto files=LoadDirectoryFilesEx(SNOW_SAVE("FieldJournal"),".png",false);
         for (unsigned i=0;i<files.count;i++)
         {
             int topic=-1,id=-1;

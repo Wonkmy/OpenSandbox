@@ -35,10 +35,17 @@ static std::uint64_t SourceKey(const std::string& path)
 }
 #endif
 
-// 每块单独校验，先确认长度字段完好再分配内存。半截文件和损坏数据都走正常重建。
-bool TerrainIO::Block(void* data,size_t bytes)
+// 发布资源由加密包逐块认证，开发缓存保留原来的 CRC 和磁盘格式。
+bool TerrainIO::Block(void* data,size_t bytes,size_t stride)
 {
     if (bytes>INT_MAX) { return false; }
+#ifdef SNOW_TERRAIN_BAKER
+    return file.Write(data,bytes,stride);
+#elif defined(SNOW_PACKED_TERRAIN)
+    if (bytes>remaining || !file.Read(data,bytes)) { return false; }
+    remaining-=bytes;
+    return true;
+#else
     unsigned crc=0;
     if (reading)
     {
@@ -48,9 +55,6 @@ bool TerrainIO::Block(void* data,size_t bytes)
         file.read(static_cast<char*>(data),bytes);
         return file && crc==ComputeCRC32(static_cast<unsigned char*>(data),int(bytes));
     }
-#ifdef SNOW_PACKED_TERRAIN
-    return false; // 玩家端没有写出场景的路径。
-#else
     crc=ComputeCRC32(static_cast<unsigned char*>(data),int(bytes));
     file.write(reinterpret_cast<const char*>(&crc),sizeof(crc));
     file.write(static_cast<const char*>(data),bytes);
@@ -174,7 +178,7 @@ static std::string SceneFile()
 }
 
 #ifdef SNOW_TERRAIN_BAKER
-static fs::path bakeDirectory;
+// 原 bakeDirectory 存放独立的 .smt，现在各山的分块直接进入同一个资源包。
 static std::uint64_t bakeKey=0;
 
 bool SavePublishedTerrain(MountainScene& scene,LandscapeBuffers& buffers)
@@ -184,6 +188,10 @@ bool SavePublishedTerrain(MountainScene& scene,LandscapeBuffers& buffers)
         TraceLog(LOG_WARNING,"OBJ changed during baking: %s",MountainSurfacePath().c_str());
         return false;
     }
+    PackedFile file{SceneFile()};
+    TerrainIO io{file,false};
+    return TransferScene(io,bakeKey,scene.meshes,scene.kinds,buffers,&scene);
+#if 0 // 原来每座山单独写出明文 .smt，保留作格式对照。
     auto path=bakeDirectory/SceneFile();
     auto temp=path;
     temp+=".tmp";
@@ -199,15 +207,13 @@ bool SavePublishedTerrain(MountainScene& scene,LandscapeBuffers& buffers)
     }
     fs::remove(temp,error);
     return false;
+#endif
 }
 
-int BakeAllTerrain(const wchar_t* output)
+int BakeAllTerrain(const wchar_t* output,const wchar_t* keyFile)
 {
     // 发布脚本把工作目录固定在项目 SnowMountain/Data。烘焙工具不读取开发缓存或个人存档。
-    bakeDirectory=output;
-    std::error_code error;
-    fs::create_directories(bakeDirectory,error);
-    if (error) { return 1; }
+    if (!BeginResourcePack(output)) { return 1; }
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
     InitWindow(64,64,"SnowMountain terrain baker");
     if (!IsWindowReady()) { return 1; }
@@ -239,18 +245,18 @@ int BakeAllTerrain(const wchar_t* output)
         }
     }
     CloseWindow();
-    return ok?0:1;
+    return ok && FinishResourcePack(keyFile)?0:1;
 }
 #else
 bool LoadPublishedTerrain(MountainScene& scene,LandscapeBuffers& buffers)
 {
     // 正式包不携带 OBJ，直接按山峰及解锁状态读成品，头部版本与各数据块仍须校验。
-    const std::string path="Terrain/"+SceneFile();
-    std::error_code error;
-    auto bytes=fs::file_size(path,error);
-    std::fstream file(path,std::ios::binary|std::ios::in);
-    TerrainIO io{file,true,bytes};
-    if (error || !file || !TransferScene(io,0,scene.meshes,scene.kinds,buffers,&scene))
+    // 原 std::fstream file("Terrain/"+SceneFile(),...) 改成包内读取，磁盘不落地明文。
+    const std::string path=SceneFile();
+    PackedFile file;
+    if (!file.Open(path)) { return false; }
+    TerrainIO io{file,true,file.length};
+    if (!TransferScene(io,0,scene.meshes,scene.kinds,buffers,&scene))
     {
         TraceLog(LOG_WARNING,"Missing or invalid published terrain: %s",path.c_str());
         return false;

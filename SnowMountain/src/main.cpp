@@ -17,7 +17,7 @@
 // 独立发布工具只生成场景，不进入游戏、不加载或修改玩家存档。
 int wmain(int argc,wchar_t** argv)
 {
-    return argc==2?BakeAllTerrain(argv[1]):1;
+    return argc==3?BakeAllTerrain(argv[1],argv[2]):1;
 }
 #else
 int main()
@@ -25,17 +25,30 @@ int main()
     // 原窗口 MSAA 需重建窗口才能切换，改用即时切换的场景 FXAA。
     // SetConfigFlags(FLAG_WINDOW_RESIZABLE|FLAG_VSYNC_HINT|FLAG_MSAA_4X_HINT);
     SetConfigFlags(FLAG_WINDOW_RESIZABLE|FLAG_VSYNC_HINT);
+#ifdef SNOW_PACKED_TERRAIN
+    InitWindow(1280,720,"雪境之巅  |  SnowMountain");
+#else
     InitWindow(1280,720,"雪境之巅  |  SnowMountain   ·   单机试玩版");
+#endif
     SetExitKey(KEY_NULL);
     SetWindowMinSize(960,540);
     // 切到资源目录后再加载随包字体。
     SetTargetFPS(120);
     SetRandomSeed(7182);
+#ifdef SNOW_PACKED_TERRAIN
+    // 正式版 exe 与资源包成对分发，存档仍在 exe 同级目录。
+    if (ChangeDirectory(GetApplicationDirectory())!=0 || !OpenResourcePack())
+    {
+        CloseWindow();
+        return 1;
+    }
+#else
     if (ChangeDirectory(GetApplicationDirectory())!=0 || ChangeDirectory("SnowMountain/Data")!=0)
     {
         TraceLog(LOG_ERROR,"SnowMountain/Data missing");
         return 1;
     }
+#endif
     LoadMountainFont();
     LoadTimes();
     LoadProgress();

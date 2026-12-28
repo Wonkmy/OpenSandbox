@@ -1,5 +1,6 @@
 #include "Expedition.h"
 #include "Climb.h"
+#include "ResourcePack.h"
 #include "Landscape.h"
 #include "MountainMesh.h"
 #include "MountainUI.h"
@@ -486,11 +487,11 @@ void Photograph(float x,float z)
     // 只让工作线程处理已读回的 CPU 图像，压缩和写盘不占用渲染线程。
     auto stamp=std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
-    std::string path="../../FieldJournal/"+std::to_string(stamp)+"_"+std::to_string(topic)+"_"+std::to_string(mountain)+".png";
+    std::string path=SNOW_SAVE("FieldJournal/")+std::to_string(stamp)+"_"+std::to_string(topic)+"_"+std::to_string(mountain)+".png";
     photoWrite=std::async(std::launch::async,[shot,path]()
     {
         std::error_code error;
-        std::filesystem::create_directories("../../FieldJournal",error);
+        std::filesystem::create_directories(SNOW_SAVE("FieldJournal"),error);
         int size=0;
         auto bytes=ExportImageToMemory(shot,".png",&size);
         UnloadImage(shot);

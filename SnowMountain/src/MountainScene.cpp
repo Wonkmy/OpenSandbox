@@ -22,6 +22,36 @@
 const Vector3 sun=Vector3Normalize({-.62f,.67f,-.43f});
 static constexpr int localShadowSize=3072,ridgeShadowSize=2048;
 
+// 只接管内置素材。相册读取的玩家照片继续使用原来的文件接口。
+static Texture2D SceneryTexture(const char* path)
+{
+#ifdef SNOW_PACKED_TERRAIN
+    auto bytes=ReadResource(path);
+    if (bytes.empty()) { return {}; }
+    Image image=LoadImageFromMemory(".png",bytes.data(),int(bytes.size()));
+    if (!IsImageValid(image)) { return {}; }
+    Texture2D texture=LoadTextureFromImage(image);
+    UnloadImage(image);
+    return texture;
+#else
+    return LoadTexture(path);
+#endif
+}
+
+static Shader SceneryShader(const char* vertex,const char* fragment)
+{
+#ifdef SNOW_PACKED_TERRAIN
+    auto vs=vertex?ReadResource(vertex):std::vector<unsigned char>{};
+    auto fs=ReadResource(fragment);
+    if ((vertex && vs.empty()) || fs.empty()) { return {}; }
+    vs.push_back(0); fs.push_back(0);
+    return LoadShaderFromMemory(vertex?reinterpret_cast<const char*>(vs.data()):nullptr,
+                                reinterpret_cast<const char*>(fs.data()));
+#else
+    return LoadShader(vertex,fragment);
+#endif
+}
+
 void MountainScene::DrawEntrance(float alpha) const
 {
     DrawTexturePro(entrance.texture,{0,0,float(entrance.texture.width),-float(entrance.texture.height)},
@@ -117,7 +147,7 @@ bool MountainScene::LoadScenicMaps()
     for (int i=0;i<10;i++)
     {
         Texture2D& tex=i<9?scenicMaps[i]:cloudPanorama;
-        tex=LoadTexture(paths[i]);
+        tex=SceneryTexture(paths[i]);
         if (!IsTextureValid(tex)) { TraceLog(LOG_ERROR,"Missing scenery texture: %s",paths[i]); return false; }
         GenTextureMipmaps(&tex);
         SetTextureFilter(tex,TEXTURE_FILTER_TRILINEAR);
@@ -136,9 +166,9 @@ bool MountainScene::LoadScenicMaps()
 bool MountainScene::LoadSceneResources()
 {
     ShowLoading(routes[mountain].name,0);
-    land=LoadShader("land.vert","land.frag");
-    sky=LoadShader("sky.vert","sky.frag");
-    display=LoadShader(nullptr,"display.frag");
+    land=SceneryShader("land.vert","land.frag");
+    sky=SceneryShader("sky.vert","sky.frag");
+    display=SceneryShader(nullptr,"display.frag");
 #ifdef SNOW_PACKED_TERRAIN
     // 静态阴影已烘好，玩家端无需编译投影着色器或分配两张额外的深度缓冲。
     for (Shader s:{land,sky,display})
@@ -172,7 +202,7 @@ bool MountainScene::LoadSceneResources()
 #ifdef SNOW_PACKED_TERRAIN
         if (i==4) { break; } // 4、5 号纹理从场景成品加载。
 #endif
-        Texture2D tex=i==4?shadow.texture:LoadTexture(files[i]);
+        Texture2D tex=i==4?shadow.texture:SceneryTexture(files[i]);
         if (!IsTextureValid(tex)) { TraceLog(LOG_ERROR,"Missing mountain texture"); return false; }
         if (i<4)
         {
@@ -190,7 +220,7 @@ bool MountainScene::LoadSceneResources()
     // Texture2D meadow=LoadTexture("meadow.png");
     // 雾杉峰复用原草甸纹理单元，避免超出 OpenGL 3.3 的 16 个片元采样器。
     const char* groundFile=mountain==0?"grove_stone.png":"meadow.png";
-    Texture2D meadow=LoadTexture(groundFile);
+    Texture2D meadow=SceneryTexture(groundFile);
     if (!IsTextureValid(meadow)) { TraceLog(LOG_ERROR,"Missing ground texture: %s",groundFile); return false; }
     GenTextureMipmaps(&meadow);
     SetTextureFilter(meadow,TEXTURE_FILTER_TRILINEAR);
@@ -201,7 +231,7 @@ bool MountainScene::LoadSceneResources()
     for (Shader s:{land,sky}) { SetShaderValue(s,GetShaderLocation(s,"sun"),&sun,SHADER_UNIFORM_VEC3); }
     flake=FlakeTexture();
     // 机身只在进山时加载。低分辨率背景复用场景颜色，不用第二台 3D 相机。
-    fieldCamera=LoadTexture("field_camera.png");
+    fieldCamera=SceneryTexture("field_camera.png");
     if (IsTextureValid(fieldCamera))
     {
         GenTextureMipmaps(&fieldCamera);
@@ -421,7 +451,7 @@ bool TransferBakedShadows(TerrainIO& io,MountainScene& scene)
             image={MemAlloc(unsigned(bytes)),side,side,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
         }
         return image.data && image.width==side && image.height==side &&
-               image.format==PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 && io.Block(image.data,bytes);
+               image.format==PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 && io.Block(image.data,bytes,sizeof(Color));
     };
     if (!pixels(localShadowSize,scene.sunDepth)) { return false; }
     Image ridge{};

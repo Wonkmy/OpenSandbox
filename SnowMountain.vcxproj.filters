@@ -48,6 +48,9 @@
     <ClCompile Include="SnowMountain\src\TerrainCache.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
+    <ClCompile Include="SnowMountain\src\ResourcePack.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
     <ClCompile Include="SnowMountain\src\TerrainSites.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
@@ -123,6 +126,9 @@
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="SnowMountain\include\TerrainCache.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="SnowMountain\include\ResourcePack.h">
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="SnowMountain\include\MountainMap.h">

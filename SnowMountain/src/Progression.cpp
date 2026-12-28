@@ -1,5 +1,6 @@
 #include "Progression.h"
 #include "Climb.h"
+#include "ResourcePack.h"
 #include "Expedition.h"
 #include "Landscape.h"
 #include <algorithm>
@@ -120,8 +121,8 @@ void ReadProgression(std::istream& file)
     }
     // 旧版只有最佳结局能证明四项全完成。按旧照片文件名迁移图鉴，不重复补发金币。
     for (int i=0;i<5;i++) { if (hasBestEnd[i]) { research[i].jobs=15; } }
-    if (!DirectoryExists("../../FieldJournal")) { return; }
-    auto files=LoadDirectoryFilesEx("../../FieldJournal",".png",false);
+    if (!DirectoryExists(SNOW_SAVE("FieldJournal"))) { return; }
+    auto files=LoadDirectoryFilesEx(SNOW_SAVE("FieldJournal"),".png",false);
     for (unsigned i=0;i<files.count;i++)
     {
         int topic=-1,id=-1;

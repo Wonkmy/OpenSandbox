@@ -1,5 +1,6 @@
 #include "Settings.h"
 #include <algorithm>
+#include "ResourcePack.h"
 #include <fstream>
 #include <string>
 
@@ -38,7 +39,7 @@ const char* KeyLabel(int key)
 bool SaveSettings()
 {
     const auto& s=settings;
-    std::ofstream file("../../settings.ini");
+    std::ofstream file(SNOW_SAVE("settings.ini"));
     file<<"SnowMountain2\n"<<s.fullscreen<<' '<<s.resolution<<' '<<s.vsync<<' '<<s.fps<<' '<<s.brightness<<'\n'
         <<s.render<<' '<<s.aa<<' '<<s.shadows<<' '<<s.particles<<' '<<s.grass<<'\n'
         <<s.master<<' '<<s.wind<<' '<<s.steps<<' '<<s.breath<<' '<<s.click<<'\n'
@@ -54,7 +55,7 @@ bool SaveSettings()
 
 void LoadSettings()
 {
-    std::ifstream file("../../settings.ini");
+    std::ifstream file(SNOW_SAVE("settings.ini"));
     GameSettings s;
     std::string version;
     if (!(file>>version) || (version!="SnowMountain1" && version!="SnowMountain2")) { return; }

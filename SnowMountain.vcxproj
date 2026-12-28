@@ -50,6 +50,7 @@
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
     <ClCompile>
+      <AdditionalIncludeDirectories>$(IntDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions Condition="'$(SnowTerrainBaker)'=='true'">SNOW_TERRAIN_BAKER;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <PreprocessorDefinitions Condition="'$(SnowTerrainBaker)'!='true'">SNOW_PACKED_TERRAIN;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
@@ -66,6 +67,7 @@
     <ClCompile Include="SnowMountain\src\Landscape.cpp" />
     <ClCompile Include="SnowMountain\src\MountainMesh.cpp" />
     <ClCompile Include="SnowMountain\src\TerrainCache.cpp" />
+    <ClCompile Include="SnowMountain\src\ResourcePack.cpp" />
     <ClCompile Include="SnowMountain\src\TerrainSites.cpp" />
     <ClCompile Include="SnowMountain\src\main.cpp" />
     <ClCompile Include="SnowMountain\src\MountainMap.cpp" />
@@ -93,6 +95,7 @@
     <ClInclude Include="SnowMountain\include\Landscape.h" />
     <ClInclude Include="SnowMountain\include\MountainMesh.h" />
     <ClInclude Include="SnowMountain\include\TerrainCache.h" />
+    <ClInclude Include="SnowMountain\include\ResourcePack.h" />
     <ClInclude Include="SnowMountain\include\MountainMap.h" />
     <ClInclude Include="SnowMountain\include\MountainScene.h" />
     <ClInclude Include="SnowMountain\include\MountainUI.h" />
@@ -119,22 +122,26 @@
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ItemGroup>
-    <!-- Debug 继续支持覆盖 OBJ。发布目录只复制运行资源，另由独立工具写入场景成品。 -->
+    <!-- 只有 Debug 复制散文件。发布目录仅放资源包和公开的授权说明。 -->
     <SnowData Include="SnowMountain\Data\**\*" Exclude="SnowMountain\Data\Mountains\**\*;SnowMountain\Data\Terrain\**\*" />
     <SnowData Include="SnowMountain\Data\Mountains\**\*" Condition="'$(Configuration)'=='Debug'" />
     <TerrainModels Include="SnowMountain\Data\Mountains\*.obj" />
   </ItemGroup>
-  <Target Name="CopySnowData" AfterTargets="Build" Condition="'$(SnowTerrainBaker)'!='true'">
+  <Target Name="CopySnowData" AfterTargets="Build" Condition="'$(Configuration)'=='Debug'">
     <Copy SourceFiles="@(SnowData)" DestinationFiles="@(SnowData->'$(OutDir)%(Identity)')" SkipUnchangedFiles="true" />
   </Target>
   <!-- 独立输出目录隔开工具与玩家程序。工具复用本次 Release 已链接的 raylib。 -->
-  <Target Name="BakePublishedTerrain" AfterTargets="CopySnowData"
+  <!-- 原 AfterTargets="CopySnowData" 会直接分发明文。先生成包和本次构建密钥，再编译播放器。 -->
+  <Target Name="BakePublishedTerrain" BeforeTargets="ClCompile" DependsOnTargets="ResolveProjectReferences"
           Condition="'$(Configuration)'=='Release' and '$(SnowTerrainBaker)'!='true' and '$(DesignTimeBuild)'!='true'">
+    <MakeDir Directories="$(OutDir);$(IntDir)" />
     <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Build"
              Properties="Configuration=Release;Platform=x64;SnowTerrainBaker=true;BuildProjectReferences=false"
              RemoveProperties="OutDir;IntDir;TargetName" />
     <Exec WorkingDirectory="$(ProjectDir)SnowMountain\Data"
-          Command="&quot;$(TerrainToolDir)SnowTerrainBaker.exe&quot; &quot;$(OutDir)SnowMountain\Data\Terrain&quot;" />
+          Command="&quot;$(TerrainToolDir)SnowTerrainBaker.exe&quot; &quot;$(OutDir)SnowMountain.pak&quot; &quot;$(IntDir)SnowPackKey.inc&quot;" />
+    <Copy SourceFiles="SnowMountain\Data\OFL.txt;SnowMountain\CREDITS.md;vendor\raylib\LICENSE"
+          DestinationFiles="$(OutDir)OFL.txt;$(OutDir)CREDITS.md;$(OutDir)raylib-LICENSE.txt" />
   </Target>
 </Project>
 

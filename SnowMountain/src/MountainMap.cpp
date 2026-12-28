@@ -1,5 +1,6 @@
 #include "MountainMap.h"
 #include "Climb.h"
+#include "ResourcePack.h"
 #include "ClimbSession.h"
 #include "Landscape.h"
 #include "MountainMesh.h"
@@ -60,7 +61,7 @@ void BeginMapExploration()
     fog.revealed.assign(fog.cols*fog.rows,0);
     // 试玩没有存档路径，既不继承也不写入正式探索记录。
     if (run.trial) { return; }
-    fog.path=TextFormat("../../exploration_%02d.bin",mountain+1);
+    fog.path=TextFormat(SNOW_SAVE("exploration_%02d.bin"),mountain+1);
     fog.header=TextFormat("Map1 %d %d %d %d %d",int(fog.region.x),int(fog.region.y),fog.cols,fog.rows,fogCell);
     fog.nextSave=GetTime()+15;
     std::ifstream file(fog.path,std::ios::binary);

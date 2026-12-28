@@ -5,6 +5,7 @@
 #include "Climb.h"
 #include "Landscape.h"
 #include "RenderStats.h"
+#include "ResourcePack.h"
 #include "Settings.h"
 #include "Trial.h"
 #include "Wind.h"
@@ -30,9 +31,15 @@ void LoadMountainFont()
     for (int c=32;c<=126;c++) { chars.push_back(c); }
     // raylib 逐字线性查找，先放罗盘和调试面板频繁使用的数字及英文。
     std::rotate(chars.begin(),chars.begin()+n,chars.end());
+#ifdef SNOW_PACKED_TERRAIN
+    auto bytes=ReadResource("Summit.ttf");
+    if (bytes.empty()) { TraceLog(LOG_ERROR,"Missing font in SnowMountain.pak"); return; }
+    uiFont=LoadFontFromMemory(".ttf",bytes.data(),int(bytes.size()),54,chars.data(),int(chars.size()));
+#else
     const char* font=FileExists("C:/Windows/Fonts/Deng.ttf")?"C:/Windows/Fonts/Deng.ttf":"C:/Windows/Fonts/simhei.ttf";
     if (FileExists("Summit.ttf")) { font="Summit.ttf"; }
     uiFont=LoadFontEx(font,54,chars.data(),int(chars.size()));
+#endif
     SetTextureFilter(uiFont.texture,TEXTURE_FILTER_BILINEAR);
     // raylib 在 TTF 图集右下角预留 3×3 白块。只取中心像素，双线性过滤不会采到字形。
     // 文字、图标和面板共用纹理；回退到默认字体时沿用 raylib 自己的白块。
@@ -577,7 +584,11 @@ bool DrawMenu(int& choice)
     // for (int t:bestTimes) { if (t>0) { completed++; } }
     for (bool done:reached) { if (done) { completed++; } }
     Label(70,39,"雪境之巅",52);
+#ifdef SNOW_PACKED_TERRAIN
+    Label(74,107,"S N O W   M O U N T A I N    /    单人游戏",16,paper);
+#else
     Label(74,107,"S N O W   M O U N T A I N    /    单人试玩版",16,paper);
+#endif
     float badgeX=settings.showFPS && statsDocked?722.f:966.f;
     Tile(badgeX,53,240,60);
     SymbolUI(PeakIcon,badgeX+17,65,32,gold);

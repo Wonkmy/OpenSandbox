@@ -1,5 +1,6 @@
 ﻿#include "Climb.h"
 #include "Landscape.h"
+#include "ResourcePack.h"
 #include "MountainMesh.h"
 #include "SceneBatch.h"
 #include "Progression.h"
@@ -96,7 +97,7 @@ bool SaveProgress()
     if (run.trial) { return false; }
     // 先完成临时文件，再替换存档，避免交易写入失败丢掉原库存。
     // std::ofstream file("../../expedition.txt");
-    std::ofstream file("../../expedition.tmp");
+    std::ofstream file(SNOW_SAVE("expedition.tmp"));
     file.precision(9);
     // 标记使用新版宽山体坐标，旧存档读取时只迁移一次。
     // file<<"Wide2 "<<coins<<'\n';
@@ -123,7 +124,7 @@ bool SaveProgress()
     file.close();
     if (file.fail()) { return false; }
     std::error_code error;
-    std::filesystem::rename("../../expedition.tmp","../../expedition.txt",error);
+    std::filesystem::rename(SNOW_SAVE("expedition.tmp"),SNOW_SAVE("expedition.txt"),error);
     return !error;
 }
 void LoadProgress()
@@ -131,7 +132,7 @@ void LoadProgress()
     // 旧存档无法区分普通登顶和最佳结局，不能用最快用时推断。
     for (bool& done:hasBestEnd) { done=false; }
     for (int i=0;i<5;i++) { reached[i]=bestTimes[i]>0; }
-    std::ifstream file("../../expedition.txt");
+    std::ifstream file(SNOW_SAVE("expedition.txt"));
     if (!file) { ReadProgression(file); return; }
     int balance,id;
     bool wide=file.peek()=='W',hasStock=false,oldWarehouse=false;
@@ -207,8 +208,8 @@ void LoadProgress()
 // 仅保存五座山的最快登顶秒数，随试玩目录一起移动。
 void LoadTimes()
 {
-    if (!FileExists("../../summits.txt")) { return; }
-    char* data=LoadFileText("../../summits.txt");
+    if (!FileExists(SNOW_SAVE("summits.txt"))) { return; }
+    char* data=LoadFileText(SNOW_SAVE("summits.txt"));
     if (!data) { return; }
     std::sscanf(data,"%d %d %d %d %d",&bestTimes[0],&bestTimes[1],&bestTimes[2],&bestTimes[3],&bestTimes[4]);
     UnloadFileText(data);
@@ -432,7 +433,7 @@ void UpdateClimb(float x,float z,float moved,float dt)
             run.newBest=true;
             char times[96];
             std::snprintf(times,sizeof(times),"%d %d %d %d %d",bestTimes[0],bestTimes[1],bestTimes[2],bestTimes[3],bestTimes[4]);
-            recordSaved=SaveFileText("../../summits.txt",times) && recordSaved;
+            recordSaved=SaveFileText(SNOW_SAVE("summits.txt"),times) && recordSaved;
         }
     }
     if (run.outcome) { screen=Result; EnableCursor(); }
