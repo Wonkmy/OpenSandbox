@@ -50,6 +50,13 @@ void UpdateHazard(ClimbSession& play,float dt)
     if (mountain<2) { return; }
     auto& h=play.hazard;
     float x=play.x,z=play.z;
+    // 身处悬岩和洞顶下方时，地表落石和湖风不穿透岩层。
+    if (Height(x,z)>run.footY+1.85f)
+    {
+        h.exposed=false;
+        if (h.elapsed>0) { h={}; h.wait=55; }
+        return;
+    }
     WaterSection water=WaterAt(z);
     bool shore=water.width>0 && startZ-z>19 && startZ-z<springDistance[mountain] &&
         fabsf(x-water.x)<water.width+7 && fabsf(play.y-eyeHeight-water.level)<4.5f;
@@ -219,6 +226,7 @@ void DrawWilderness(const ClimbSession& play,const Camera3D& camera,int& triangl
                 if (s<20 || s>springDistance[mountain]-1) { continue; }
                 float z=startZ-s;
                 WaterSection w=WaterAt(z);
+                if (!w.width) { continue; }
                 float x=w.x+side*(w.width-.23f+.44f*Hash(side,row));
                 if (fabsf(x-eye.x)>13) { continue; }
                 float lift=.85f+.44f*Hash(row,side+12);
@@ -261,7 +269,8 @@ void DrawWilderness(const ClimbSession& play,const Camera3D& camera,int& triangl
     // 每片山脚有不同的飘浮物：瀑布水珠、草籽、沙尘、秋叶、冰晶。
     float low=1-Smooth(profiles[mountain].woods-.06f,profiles[mountain].woods+.03f,play.altitude);
     if (mountain==4) { low=1-Smooth(.42f,.83f,play.altitude); }
-    if (density>0 && low>0 && !(mountain==0 && fabsf(along-46)>20))
+    // 瀑布水珠改看实测落差，不再锁定原来的 46 米处。
+    if (density>0 && low>0 && !(mountain==0 && (along<6 || along>springDistance[0]+12)))
     {
         constexpr Color colors[]={{209,244,234,255},{246,239,189,255},{235,183,123,255},
                                    {213,106,29,255},{216,241,253,255}};
@@ -278,8 +287,10 @@ void DrawWilderness(const ClimbSession& play,const Camera3D& camera,int& triangl
             p.y=ground+.41f+age*1.32f+.23f*sinf(time*2+seed*5);
             if (mountain==0)
             {
-                if (fabsf(p.z+21)>6 || fabsf(p.x-7)>6) { continue; }
-                p.y=fmaxf(ground,WaterAt(p.z).level)+.2f+2.5f*age;
+                auto pool=WaterAt(p.z),upstream=WaterAt(p.z-6);
+                if (!pool.width || !upstream.width || upstream.level-pool.level<3 ||
+                    fabsf(p.x-pool.x)>pool.width+3) { continue; }
+                p.y=fmaxf(ground,pool.level)+.2f+2.5f*age;
             }
             if (mountain==3) { p.y=ground+.1f+5.2f*(1-age); }
             float distance=Vector3Distance(p,eye);

@@ -20,7 +20,7 @@ struct MountainScene
     int exposureLoc=-1;
     std::vector<Mesh> meshes;
     std::vector<int> kinds;
-    Matrix lightVP{};
+    Matrix lightVP{},ridgeVP{};
     Image sunDepth{};
 
     void DrawEntrance(float alpha) const;
@@ -36,5 +36,5 @@ private:
     void AdjustMarkers();
     void BakeLocalShadow(Vector3 focus);
     void BakeRidgeShadow(Vector3 focus);
-    void BuildMountain(const char* title,int begin,int end);
+    bool BuildMountain(const char* title,int begin,int end);
 };

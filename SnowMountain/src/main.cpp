@@ -9,9 +9,17 @@
 #include "SceneRenderer.h"
 #include "Settings.h"
 #include "SettingsUI.h"
+#include "TerrainCache.h"
 #include "Wind.h"
 #include <algorithm>
 
+#ifdef SNOW_TERRAIN_BAKER
+// 独立发布工具只生成场景，不进入游戏、不加载或修改玩家存档。
+int wmain(int argc,wchar_t** argv)
+{
+    return argc==2?BakeAllTerrain(argv[1]):1;
+}
+#else
 int main()
 {
     // 原窗口 MSAA 需重建窗口才能切换，改用即时切换的场景 FXAA。
@@ -96,3 +104,4 @@ int main()
     CloseWindow();
     return 0;
 }
+#endif

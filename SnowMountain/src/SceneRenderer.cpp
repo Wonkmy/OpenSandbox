@@ -43,7 +43,7 @@ bool DrawMenuFrame(int& choice)
     return start;
 }
 
-static void ApplySceneUniforms(const ClimbSession& play,Vector3 beam,Vector4 groundArrow)
+static void ApplySceneUniforms(const ClimbSession& play,Vector3 beam,Vector4 groundArrow,float guideHeight)
 {
     const auto& world=play.world;
     SetShaderValue(world.sky,GetShaderLocation(world.sky,"sun"),&play.skySun,SHADER_UNIFORM_VEC3);
@@ -64,6 +64,7 @@ static void ApplySceneUniforms(const ClimbSession& play,Vector3 beam,Vector4 gro
     SetShaderValue(world.land,GetShaderLocation(world.land,"floraTrail"),&play.floraTrail,SHADER_UNIFORM_VEC2);
     SetShaderValue(world.land,GetShaderLocation(world.land,"lampDirection"),&beam,SHADER_UNIFORM_VEC3);
     SetShaderValue(world.land,GetShaderLocation(world.land,"groundArrow"),&groundArrow,SHADER_UNIFORM_VEC4);
+    SetShaderValue(world.land,GetShaderLocation(world.land,"guideHeight"),&guideHeight,SHADER_UNIFORM_FLOAT);
 }
 
 // 这里负责绑定材质和提交场景，分块剔除与合批仍在 SceneBatch.cpp。
@@ -178,7 +179,7 @@ static void DrawHeldCamera(const ClimbSession& play,int rw,int rh,bool shoot)
     EndMode2D();
 }
 
-static ClimbAction DrawClimbOverlay(ClimbSession& play,float dt,bool showGroundGuide,Vector4 groundArrow)
+static ClimbAction DrawClimbOverlay(ClimbSession& play,float dt,bool showGroundGuide,Vector4 groundArrow,float guideHeight)
 {
     int sw=std::max(1,GetScreenWidth()),sh=std::max(1,GetScreenHeight());
     LayoutUI();
@@ -197,7 +198,8 @@ static ClimbAction DrawClimbOverlay(ClimbSession& play,float dt,bool showGroundG
     {
         // 从箭头中心沿镜头水平朝向取地面锚点，路线转向时文字不会绕着箭头转。
         float tx=groundArrow.x+play.flat.x*1.75f,tz=groundArrow.y+play.flat.z*1.75f;
-        Vector3 anchor{tx,Height(tx,tz)+.07f,tz};
+        Vector3 anchor{tx,LayerHeight(tx,tz,guideHeight)+.07f,tz};
+        if (fabsf(anchor.y-guideHeight)>3.f) { anchor.y=guideHeight+.07f; }
         if (Vector3DotProduct(anchor-play.camera.position,play.camera.target-play.camera.position)>.1f)
         {
             Vector2 p=GetWorldToScreenEx(anchor,play.camera,sw,sh);
@@ -296,6 +298,7 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
     }
     // 位置跟随镜头的水平朝向，箭头方向与罗盘共用山路目标。
     Vector4 groundArrow{};
+    float guideHeight=run.footY;
     // 箭头和文字共用开关，休息时临时隐藏，保留玩家设置。
     // 只有携带并主动开启引导仪时才投射箭头。
     // bool showGroundGuide=screen==Climbing && !run.resting && settings.groundGuide && settings.transparency<100;
@@ -305,6 +308,14 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
     {
         Vector2 route=RouteDirection(play.x,play.z);
         groundArrow={play.x+play.flat.x*4.3f,play.z+play.flat.z*4.3f,route.x,route.y};
+        // 逐段找前方的同层地表，避免引导投影同时画到洞内和洞顶。
+        for (int step=1;step<=8;step++)
+        {
+            float d=4.3f*step/8;
+            float y=LayerHeight(play.x+play.flat.x*d,play.z+play.flat.z*d,guideHeight);
+            if (y==noGround) { showGroundGuide=false; groundArrow={}; break; }
+            guideHeight=y;
+        }
     }
     // 场景与菜单分开绘制，降低渲染比例不影响界面清晰度。
     int sw=std::max(1,GetScreenWidth()),sh=std::max(1,GetScreenHeight());
@@ -334,13 +345,13 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
         DrawTexturePro(world.frameTarget.texture,{0,0,float(frozenWidth),-float(frozenHeight)},
             {0,0,float(sw),float(sh)},{0,0},0,WHITE);
         EndShaderMode();
-        ClimbAction action=DrawClimbOverlay(play,dt,false,{});
+        ClimbAction action=DrawClimbOverlay(play,dt,false,{},run.footY);
         DrawRenderPanel(frozenWidth,frozenHeight,0,0,0,0);
         EndDrawing();
         EndFrameStats();
         return action;
     }
-    ApplySceneUniforms(play,beam,groundArrow);
+    ApplySceneUniforms(play,beam,groundArrow,guideHeight);
     BeginRenderTimer(screen==Climbing && IsWindowFocused());
     if (useScene)
     {
@@ -399,7 +410,7 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
     // 从后处理完成的画面拍照，随后叠加操作界面和最上层调试面板。
     if (shoot) { Photograph(play.x,play.z); }
     if (play.cameraLift>0) { DrawHeldCamera(play,rw,rh,shoot); }
-    ClimbAction action=DrawClimbOverlay(play,dt,showGroundGuide,groundArrow);
+    ClimbAction action=DrawClimbOverlay(play,dt,showGroundGuide,groundArrow,guideHeight);
     // 原左上角帧率移至最后一层绘制，保证所有游戏弹窗下都可查看。
     // if (settings.showFPS && (screen!=Climbing || hud)) { DrawFPS(10,2); }
     if (screen==Entering)

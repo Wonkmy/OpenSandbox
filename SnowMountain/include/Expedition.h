@@ -6,6 +6,8 @@
 enum JobKind { VisitSite, WildlifeShot, HighMarker, FireRest, CampNight, FindSupplies, VistaShot };
 struct FieldJob { JobKind kind; int target,reward; const char* title; const char* hint; };
 extern const FieldJob jobs[5][4];
+void LocateVisitSite();
+FieldJob SceneJob(int id,int index);
 
 struct FieldTrip
 {

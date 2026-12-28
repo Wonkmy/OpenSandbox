@@ -28,14 +28,18 @@ int DrawMarkers(float x,float z)
         int i=count-1-markPage*5-j;
         if (i<0) { break; }
         Marker p=list[i];
-        float y=205.f+66*j,dist=hypotf(x-p.x,z-p.z);
+        float y=205.f+66*j,ground;
+        bool valid=MarkerGround(p,ground);
+        // 同一水平位置的洞内、洞顶可分别传送。
+        float dist=hypotf(hypotf(x-p.x,z-p.z),p.y==unknownMarkerY?0.f:run.footY-p.y);
         float cost=TravelCost(x,z,p);
         Box(264,y,752,58,panel);
-        Label(280,y+6,TextFormat("标记 %02d    海拔 %.0f m    相距 %.0f m",i+1,AltitudeAt(p.x,p.z)*routes[mountain].peak,dist),19,paper);
+        Label(280,y+6,TextFormat("标记 %02d    海拔 %.0f m    相距 %.0f m",i+1,AltitudeAt(p.x,p.z,p.y)*routes[mountain].peak,dist),19,paper);
         Label(280,y+31,TextFormat("位置   X %.1f    Z %.1f",p.x,p.z),16,muted);
         Label(644,y+17,TextFormat("体力 -%.0f",cost),19,gold);
         bool enough=run.energy>cost;
-        if (Button(765,y+8,126,42,dist<.1f?"已到达":enough?"传送":"体力不足",true,enough && dist>=.1f)) { return i; }
+        const char* action=!valid?"无法抵达":dist<.1f?"已到达":enough?"传送":"体力不足";
+        if (Button(765,y+8,126,42,action,true,valid && enough && dist>=.1f)) { return i; }
         if (Button(906,y+8,96,42,"删除"))
         {
             list.erase(list.begin()+i);
@@ -249,19 +253,23 @@ static void DrawTrailMap(float right,float top,float x,float z,Vector3 forward)
     auto outside=[&](Vector2 p){return fabsf(p.x-cx)>101 || fabsf(p.y-cy)>84;};
     // for (Vector3 house:{Vector3{-7,0,startZ-4},mapHouse})
     // Vector3 houses[]={{-7,0,startZ-4},mapHouse,lakeHut};
-    Vector3 houses[]={{-7,0,CampZ()-4},mapHouse,lakeHut};
+    Vector3 houses[]={mapStation,mapHouse,lakeHut};
     for (int i=0;i<(mountain==1?3:2);i++)
     {
         Vector3 house=houses[i];
+        if (house.y==noGround) { continue; }
         Vector2 p=project(house);
         if (outside(p)) { continue; }
         Box(p.x-9,p.y-7,18,14,ink);
         Box(p.x-8,p.y-6,16,12,{159,73,45,255});
         Box(p.x-8,p.y-6,16,5,{232,147,99,255});
     }
-    Vector2 tent=project(mapCamp);
-    DrawTriangle(UIPos(tent.x-9,tent.y+6),UIPos(tent.x+9,tent.y+6),UIPos(tent.x,tent.y-9),ink);
-    DrawTriangle(UIPos(tent.x-6,tent.y+4),UIPos(tent.x+6,tent.y+4),UIPos(tent.x,tent.y-6),gold);
+    if (mapCamp.y!=noGround)
+    {
+        Vector2 tent=project(mapCamp);
+        DrawTriangle(UIPos(tent.x-9,tent.y+6),UIPos(tent.x+9,tent.y+6),UIPos(tent.x,tent.y-9),ink);
+        DrawTriangle(UIPos(tent.x-6,tent.y+4),UIPos(tent.x+6,tent.y+4),UIPos(tent.x,tent.y-6),gold);
+    }
     for (Vector3 post:posts)
     {
         Vector2 p=project(post);
@@ -282,8 +290,8 @@ static void DrawTrailMap(float right,float top,float x,float z,Vector3 forward)
     {
         return UIPos(cx+along*forward.x-side*forward.z,cy+along*forward.z+side*forward.x);
     };
-    float end=WorldZ(-106);
-    float fx=cx+3*(Trail(end)-x),fy=cy+3*(end-z);
+    Vector2 flag=project(summitPoint);
+    float fx=flag.x,fy=flag.y;
     if (run.trial)
     {
         // 地图与实际围栏使用相同的边界。营地附近能看见路牌方位，不标登顶路线。
@@ -340,8 +348,8 @@ Vector2 RouteDirection(float x,float z)
     // 暴雪中指向前方山路，接近终点时直接指向峰旗。
     // 引导仪只给峰顶方位，不沿山道逐段导航。
     // float ahead=fmaxf(WorldZ(-106),z-6);
-    float ahead=WorldZ(-106);
-    return Vector2Normalize({Trail(ahead)-x,ahead-z});
+    // float ahead=WorldZ(-106); // 原来的固定峰位只服务于程序地形。
+    return Vector2Normalize({summitPoint.x-x,summitPoint.z-z});
 }
 
 void DrawClimbHUD(float z,float x,Vector3 forward,int weatherIcon,const char* skyName,bool automatic,bool locked,bool hud)

@@ -2,11 +2,14 @@
 #include "Biomes.h"
 #include "Climb.h"
 #include "ClimbHUD.h"
+#include "Expedition.h"
 #include "Landscape.h"
 #include "MountainMap.h"
+#include "MountainMesh.h"
 #include "MountainUI.h"
 #include "RenderStats.h"
 #include "SceneBatch.h"
+#include "TerrainCache.h"
 #include "SettingsUI.h"
 #include "Wildlife.h"
 #include "Wind.h"
@@ -17,6 +20,7 @@
 #include <cmath>
 
 const Vector3 sun=Vector3Normalize({-.62f,.67f,-.43f});
+static constexpr int localShadowSize=3072,ridgeShadowSize=2048;
 
 void MountainScene::DrawEntrance(float alpha) const
 {
@@ -26,6 +30,10 @@ void MountainScene::DrawEntrance(float alpha) const
 
 void MountainScene::ShowLoading(const char* name,int percent,bool startup)
 {
+#ifdef SNOW_TERRAIN_BAKER
+    // 离线工具只使用隐藏的 OpenGL 上下文，不绘制菜单或加载画面。
+    return;
+#endif
     // 按已完成的加载步骤刷新，避免每个小步骤都等待一次垂直同步。
     static double lastDraw=0;
     // 每个阶段开始时至少显示一帧，避免下一步耗时较长时仍停留在上一步。
@@ -63,7 +71,11 @@ void MountainScene::ShowLoading(const char* name,int percent,bool startup)
         Postcard(mountain,0,0,true);
         Label(112,484,name,52,paper);
         Label(114,545,TextFormat("%d m",int(routes[mountain].peak)),22,gold);
+#ifdef SNOW_PACKED_TERRAIN
+        const char* stage=percent<20?"正在加载材质":percent<89?"正在加载山体":"正在加载光照";
+#else
         const char* stage=percent<20?"正在加载材质":percent<76?"正在生成山体":percent<89?"正在布置地物":"正在计算光照";
+#endif
         Label(112,604,stage,20,paper);
         CenterText(1134,600,TextFormat("%d%%",percent),25,teal);
         Meter(112,644,1056,progress,teal);
@@ -126,9 +138,14 @@ bool MountainScene::LoadSceneResources()
     ShowLoading(routes[mountain].name,0);
     land=LoadShader("land.vert","land.frag");
     sky=LoadShader("sky.vert","sky.frag");
-    depth=LoadShader("land.vert","depth.frag");
     display=LoadShader(nullptr,"display.frag");
+#ifdef SNOW_PACKED_TERRAIN
+    // 静态阴影已烘好，玩家端无需编译投影着色器或分配两张额外的深度缓冲。
+    for (Shader s:{land,sky,display})
+#else
+    depth=LoadShader("land.vert","depth.frag");
     for (Shader s:{land,sky,depth,display})
+#endif
     {
         if (!IsShaderValid(s) || s.id==rlGetShaderIdDefault())
         {
@@ -136,18 +153,25 @@ bool MountainScene::LoadSceneResources()
             return false;
         }
     }
-    shadow=LoadRenderTexture(3072,3072);
+#ifndef SNOW_PACKED_TERRAIN
+    shadow=LoadRenderTexture(localShadowSize,localShadowSize);
     if (!IsRenderTextureValid(shadow)) { TraceLog(LOG_ERROR,"Cannot allocate shadow map"); return false; }
-    peaks=LoadRenderTexture(2048,2048);
+    peaks=LoadRenderTexture(ridgeShadowSize,ridgeShadowSize);
     if (!IsRenderTextureValid(peaks)) { TraceLog(LOG_ERROR,"Cannot allocate ridge shadows"); return false; }
-    surface=LoadMaterialDefault(); caster=LoadMaterialDefault();
+    caster=LoadMaterialDefault();
+    caster.shader=depth;
+#endif
+    surface=LoadMaterialDefault();
     ShowLoading(routes[mountain].name,5);
     surface.shader=land;
-    caster.shader=depth;
     const char* files[]={"snow_02_diff.png","snow_02_nor_gl.png","rock_face_03_diff.png","rock_face_03_nor_gl.png"};
     const char* maps[]={"snowTex","snowN","stoneTex","stoneN","depthTex"};
     for (int i=0;i<5;i++)
     {
+        land.locs[SHADER_LOC_MAP_DIFFUSE+i]=GetShaderLocation(land,maps[i]);
+#ifdef SNOW_PACKED_TERRAIN
+        if (i==4) { break; } // 4、5 号纹理从场景成品加载。
+#endif
         Texture2D tex=i==4?shadow.texture:LoadTexture(files[i]);
         if (!IsTextureValid(tex)) { TraceLog(LOG_ERROR,"Missing mountain texture"); return false; }
         if (i<4)
@@ -156,12 +180,13 @@ bool MountainScene::LoadSceneResources()
             SetTextureFilter(tex,TEXTURE_FILTER_TRILINEAR);
             SetTextureWrap(tex,TEXTURE_WRAP_REPEAT);
         }
-        land.locs[SHADER_LOC_MAP_DIFFUSE+i]=GetShaderLocation(land,maps[i]);
         SetMaterialTexture(&surface,i,tex);
         if (i<4) { ShowLoading(routes[mountain].name,8+i*3); }
     }
     land.locs[SHADER_LOC_MAP_DIFFUSE+5]=GetShaderLocation(land,"ridgeTex");
+#ifndef SNOW_PACKED_TERRAIN
     SetMaterialTexture(&surface,5,peaks.texture);
+#endif
     // Texture2D meadow=LoadTexture("meadow.png");
     // 雾杉峰复用原草甸纹理单元，避免超出 OpenGL 3.3 的 16 个片元采样器。
     const char* groundFile=mountain==0?"grove_stone.png":"meadow.png";
@@ -208,9 +233,11 @@ void MountainScene::Release()
     if (sunDepth.data) { UnloadImage(sunDepth); sunDepth={}; }
     if (surface.maps)
     {
-        // 阴影纹理由 RenderTexture 持有，不能随材质重复释放。
+#ifndef SNOW_PACKED_TERRAIN
+        // 开发时由 RenderTexture 持有，正式版读出的普通纹理则随材质释放。
         surface.maps[4].texture={};
         surface.maps[5].texture={};
+#endif
         UnloadMaterial(surface); surface={};
     }
     if (caster.maps) { UnloadMaterial(caster); caster={}; }
@@ -235,7 +262,7 @@ float MountainScene::SunlightAt(float x,float z) const
         for (int j=-1;j<=1;j++)
         {
             float px=x+i*.22f,pz=z+j*.22f;
-            Vector3 q=Vector3Transform({px,Height(px,pz)+.16f,pz},lightVP)*.5f+Vector3{.5f,.5f,.5f};
+            Vector3 q=Vector3Transform({px,LayerHeight(px,pz,run.footY)+.16f,pz},lightVP)*.5f+Vector3{.5f,.5f,.5f};
             if (q.x<0 || q.x>=1 || q.y<0 || q.y>=1) { lit++; continue; }
             Color d=GetImageColor(sunDepth,int(q.x*sunDepth.width),int(q.y*sunDepth.height));
             // 与 depth.frag 的双通道深度编码一致。
@@ -250,29 +277,42 @@ void MountainScene::AdjustMarkers()
     // 山体及树石重新分布后，旧标记若被覆盖，优先找附近同一坡面的空地。
     for (Marker& p:marks[mountain])
     {
-        if (CanWalk(p.x,p.z)) { continue; }
-        float h=Height(p.x,p.z);
+        float h;
+        if (MarkerGround(p,h)) { p.y=h; continue; }
+        // 已有高度的标记即使暂不可用也保留原坐标，避免改模后自动穿越岩壁。
+        if (p.y!=unknownMarkerY) { continue; }
         bool found=false;
         for (float r=.5f;r<=8 && !found;r+=.5f)
         {
             for (int i=0;i<16;i++)
             {
                 float px=p.x+r*cosf(i*PI/8),pz=p.z+r*sinf(i*PI/8);
-                if (CanWalk(px,pz) && fabsf(Height(px,pz)-h)<3)
+                float ground;
+                if (MarkerGround({px,pz,p.yaw},ground) && fabsf(ground-h)<3)
                 {
-                    p.x=px; p.z=pz; found=true; break;
+                    p.x=px; p.z=pz; p.y=ground; found=true; break;
                 }
             }
         }
     }
 }
 
+// 烘焙和直接读取两条路径共用同一组林冠光照参数。
+static constexpr int forestBlock=6;
+static constexpr float forestLowest=-8.75f,forestSpacing=2.5f;
+static void BindForestLight(Texture2D shadowMap,Shader land)
+{
+    SetTextureFilter(shadowMap,TEXTURE_FILTER_BILINEAR);
+    Vector3 grid{float(forestBlock),forestLowest,1.f/forestSpacing};
+    SetShaderValue(land,GetShaderLocation(land,"forestGrid"),&grid,SHADER_UNIFORM_VEC3);
+}
+
 // 雾杉峰的光束只需知道一小片林冠有多少空隙。RG 保留原阴影深度，
 // 空闲的 BA 存相邻高度的透光率，渲染时一次双线性采样即可在三维空间插值。
 static void BakeForestLight(Image depthMap,Texture2D shadowMap,Matrix lightVP,Shader land)
 {
-    constexpr int block=6,layers=block*block;
-    constexpr float lowest=-8.75f,spacing=2.5f; // 覆盖林谷至 81.25 米，含仰视的光路。
+    constexpr int block=forestBlock,layers=block*block;
+    constexpr float lowest=forestLowest,spacing=forestSpacing; // 覆盖林谷至 81.25 米，含仰视的光路。
     if (!depthMap.data || depthMap.format!=PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 ||
         depthMap.width%block || depthMap.height%block) { return; }
 
@@ -313,9 +353,7 @@ static void BakeForestLight(Image depthMap,Texture2D shadowMap,Matrix lightVP,Sh
     }
     UpdateTexture(shadowMap,depthMap.data);
     // 地表阴影仍通过 texelFetch 读取原始 RG，不受线性过滤影响。
-    SetTextureFilter(shadowMap,TEXTURE_FILTER_BILINEAR);
-    Vector3 grid{float(block),lowest,1.f/spacing};
-    SetShaderValue(land,GetShaderLocation(land,"forestGrid"),&grid,SHADER_UNIFORM_VEC3);
+    BindForestLight(shadowMap,land);
 }
 
 void MountainScene::BakeLocalShadow(Vector3 focus)
@@ -323,8 +361,9 @@ void MountainScene::BakeLocalShadow(Vector3 focus)
     // 原光照范围 183*Stretch() 只覆盖纵向山道。让两侧山林和背坡也参与烘焙。
     // Camera3D light{focus+sun*425,focus,{0,1,0},183*Stretch(),CAMERA_ORTHOGRAPHIC};
     // rlSetClipPlanes(.1,850);
-    Rectangle region=MountainBounds(mountain);
-    float span=fmaxf(region.width,region.height)*1.12f;
+    Rectangle region=SurfaceBounds();
+    BoundingBox model=MountainMeshBounds();
+    float span=fmaxf(model.max.y-model.min.y,fmaxf(region.width,region.height))*1.12f;
     float reach=fmaxf(425,span*.71f);
     Camera3D light{focus+sun*reach,focus,{0,1,0},span,CAMERA_ORTHOGRAPHIC};
     rlSetClipPlanes(.1,2*reach);
@@ -354,7 +393,7 @@ void MountainScene::BakeRidgeShadow(Vector3 focus)
     BeginTextureMode(peaks);
     ClearBackground(WHITE);
     BeginMode3D(ridgeLight);
-    Matrix ridgeVP=MatrixMultiply(rlGetMatrixModelview(),rlGetMatrixProjection());
+    ridgeVP=MatrixMultiply(rlGetMatrixModelview(),rlGetMatrixProjection());
     /* 旧版逐网格提交，地形现在连续存放在索引表开头。
     for (size_t i=0;i<meshes.size();i++)
     {
@@ -368,7 +407,46 @@ void MountainScene::BakeRidgeShadow(Vector3 focus)
     rlSetClipPlanes(.065,4500);
 }
 
-void MountainScene::BuildMountain(const char* title,int begin,int end)
+#if defined(SNOW_TERRAIN_BAKER) || defined(SNOW_PACKED_TERRAIN)
+bool TransferBakedShadows(TerrainIO& io,MountainScene& scene)
+{
+    if (!io.Field(scene.lightVP) || !io.Field(scene.ridgeVP)) { return false; }
+    // 近景像素还供体温和日照查询，远景像素上传后即可释放。
+    auto pixels=[&](int side,Image& image)
+    {
+        size_t bytes=size_t(side)*side*sizeof(Color);
+        if (io.reading)
+        {
+            if (bytes>io.remaining) { return false; }
+            image={MemAlloc(unsigned(bytes)),side,side,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+        }
+        return image.data && image.width==side && image.height==side &&
+               image.format==PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 && io.Block(image.data,bytes);
+    };
+    if (!pixels(localShadowSize,scene.sunDepth)) { return false; }
+    Image ridge{};
+    if (!io.reading) { ridge=LoadImageFromTexture(scene.peaks.texture); }
+    bool ok=pixels(ridgeShadowSize,ridge);
+    if (ok && io.reading)
+    {
+        for (int slot:{4,5})
+        {
+            auto& old=scene.surface.maps[slot].texture;
+            if (old.id && old.id!=rlGetTextureIdDefault()) { UnloadTexture(old); }
+            old=LoadTextureFromImage(slot==4?scene.sunDepth:ridge);
+            if (!IsTextureValid(old)) { UnloadImage(ridge); return false; }
+        }
+        SetShaderValueMatrix(scene.land,GetShaderLocation(scene.land,"lightVP"),scene.lightVP);
+        SetShaderValueMatrix(scene.land,GetShaderLocation(scene.land,"ridgeVP"),scene.ridgeVP);
+        if (mountain==0) { BindForestLight(scene.surface.maps[4].texture,scene.land); }
+        rlSetClipPlanes(.065,4500);
+    }
+    UnloadImage(ridge);
+    return ok;
+}
+#endif
+
+bool MountainScene::BuildMountain(const char* title,int begin,int end)
 {
     // 前 20% 加载场景资源，其余按地形、地物和阴影实际完成步骤更新。
     auto progress=[&](int value){ ShowLoading(title,begin+(end-begin)*value/100); };
@@ -376,50 +454,107 @@ void MountainScene::BuildMountain(const char* title,int begin,int end)
     ReleaseLandscape();
     for (Mesh m:meshes) { UnloadMesh(m); }
     meshes.clear(); meshParts.clear(); kinds.clear(); rocks.clear();
-    if (sunDepth.data) { UnloadImage(sunDepth); }
+    if (sunDepth.data) { UnloadImage(sunDepth); sunDepth={}; }
     SetRandomSeed(7182+mountain*103);
-    // 只在正式进山时读取所选的主山体，远山仍由原来的地貌函数生成。
-    LoadMountainSurface();
-    for (int z=-440;z<440;z+=220)
-    {
-        for (int x=-330;x<330;x+=220)
-        {
-            meshes.push_back(Ground(x,z));
-            kinds.push_back(0);
-            progress(int(meshes.size())*5); // 12 块山体网格占场景进度的 60%
-        }
-    }
-    meshes.push_back(Scree());
-    kinds.push_back(1);
-    progress(70);
-    Landmarks(meshes,kinds);
-    Trailhead(meshes,kinds);
-    // 试玩围栏只参与本次几何和阴影，正式开放后不生成。
-    if (!MountainUnlocked(mountain)) { BuildTrialArea(meshes,kinds); }
-    progress(74);
-    Woodland(meshes,kinds);
-    // 只排序脚步触碰音效用的根部采样，不改变植被网格和绘制顺序。
-    std::sort(plantRoots.begin(),plantRoots.end(),[](Vector3 a,Vector3 b){ return a.z<b.z; });
-    // 水面最后合批，可从烘焙阴影中单独排除。
-    meshes.push_back(Creek()); kinds.push_back(8);
-    IndexObstacles();
-    if (MountainUnlocked(mountain)) { AdjustMarkers(); }
+    LandscapeBuffers buffers;
+#ifdef SNOW_PACKED_TERRAIN
+    // 正式版只读发布产物。失败时退回补给站，不访问 OBJ 或在玩家电脑上重建。
+    if (!LoadPublishedTerrain(*this,buffers)) { return false; }
+    IndexObstacles(true);
+    if (!MountainUnlocked(mountain)) { PrepareTrialBoard(); }
     progress(78);
-    UploadLandscape(meshes,kinds);
+#else
+    const std::string obj=MountainSurfacePath();
+#ifdef SNOW_DEV_TERRAIN_CACHE
+    TerrainCache cache;
+    if (cache.Load(obj,meshes,kinds,buffers))
+    {
+        // 从已贴地的碰撞体恢复查找表。路牌纹理随本次显卡上下文创建。
+        IndexObstacles(true);
+        if (!MountainUnlocked(mountain)) { PrepareTrialBoard(); }
+        progress(78);
+    }
+    else
+#endif
+    {
+        // 只在正式进山时读取所选的主山体，远山仍由原来的地貌函数生成。
+        LoadMountainSurface(obj.c_str());
+#ifdef SNOW_TERRAIN_BAKER
+        // 模型不合格时终止发布，不能把程序回退地形打进正式包。
+        if (!HasMountainMesh()) { return false; }
+#endif
+        if (HasMountainMesh())
+        {
+            meshes.push_back(BuildMountainMesh());
+            kinds.push_back(0);
+            progress(5);
+        }
+        for (int z=-440;z<440;z+=220)
+        {
+            for (int x=-330;x<330;x+=220)
+            {
+                meshes.push_back(Ground(x,z));
+                kinds.push_back(0);
+                progress(int(meshes.size())*5); // 12 块山体网格占场景进度的 60%
+            }
+        }
+        // 在装饰、碰撞和任务之前定位地标，改模后只在加载阶段重新计算。
+        FitLandscapeSites();
+        progress(67);
+        meshes.push_back(Scree());
+        kinds.push_back(1);
+        progress(70);
+        Landmarks(meshes,kinds);
+        Trailhead(meshes,kinds);
+        // 试玩围栏只参与本次几何和阴影，正式开放后不生成。
+        if (!MountainUnlocked(mountain)) { BuildTrialArea(meshes,kinds); }
+        progress(74);
+        Woodland(meshes,kinds);
+        // 只排序脚步触碰音效用的根部采样，不改变植被网格和绘制顺序。
+        std::sort(plantRoots.begin(),plantRoots.end(),[](Vector3 a,Vector3 b){ return a.z<b.z; });
+        // 水面最后合批，可从烘焙阴影中单独排除。
+        meshes.push_back(Creek()); kinds.push_back(8);
+        IndexObstacles();
+        LocateVisitSite();
+        progress(78);
+        // 原 UploadLandscape(meshes,kinds) 在上传后立刻释放数据，现先保存合批结果。
+        PrepareLandscape(meshes,kinds,buffers);
+        RefreshMountainMap();
+#ifdef SNOW_DEV_TERRAIN_CACHE
+        cache.Save(obj,meshes,kinds,buffers);
+#endif
+    }
+#endif
+    // 玩家标记可能在两次进山之间变化，不从场景缓存恢复。
+    if (MountainUnlocked(mountain)) { AdjustMarkers(); }
+    UploadLandscape(buffers);
     progress(83);
-    RefreshMountainMap();
+#ifndef SNOW_TERRAIN_BAKER
+    buffers={};
     BuildTrailMap();
+#endif
     progress(87);
     Vector3 biome{profiles[mountain].rise,profiles[mountain].snow,float(mountain)};
     SetShaderValue(land,GetShaderLocation(land,"biome"),&biome,SHADER_UNIFORM_VEC3);
+#ifndef SNOW_PACKED_TERRAIN
     // 太阳位置固定，山体和岩石的投影只需生成一次。
     // Vector3 focus{summitX[mountain]*.5f,profiles[mountain].rise*.5f,WorldZ(-40)};
-    Rectangle region=MountainBounds(mountain);
+    Rectangle region=SurfaceBounds();
     Vector3 focus{region.x+region.width*.5f,profiles[mountain].rise*.5f,region.y+region.height*.5f};
+    if (HasMountainMesh())
+    {
+        BoundingBox model=MountainMeshBounds();
+        focus.y=(model.min.y+model.max.y)*.5f;
+    }
     BakeLocalShadow(focus);
     progress(95);
     BakeRidgeShadow(focus);
+#ifdef SNOW_TERRAIN_BAKER
+    if (!SavePublishedTerrain(*this,buffers)) { return false; }
+#endif
+#endif
     progress(100);
+    return true;
 }
 
 // 仅换山时重建地形和光照。重试沿用相同的岩石布局。
@@ -434,7 +569,7 @@ bool MountainScene::Load(int choice)
         if (!LoadScenicMaps()) { return false; }
         // buildMountain(routes[mountain].name,first?20:0,100);
         // 所有山脉都已加载场景贴图，避免换山时进度回退。
-        BuildMountain(routes[mountain].name,20,100);
+        if (!BuildMountain(routes[mountain].name,20,100)) { return false; }
     }
     return true;
 }

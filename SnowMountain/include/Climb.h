@@ -24,6 +24,7 @@ struct Climb
     float battery=0; // 剩余照明秒数
     bool guiding=false,teleported=false,falling=false;
     float drop=0;
+    float footY=0; // 物理落脚高度独立于相机的平滑和走路起伏。
     Vector2 slide{};
     // 放回背包只取消快捷使用，不减少库存或负重。
     bool equipped[4]={},coatOn=false;
@@ -54,14 +55,16 @@ extern bool hasBestEnd[5];
 bool MountainUnlocked(int id);
 
 // 每座山独立保存落脚点。海拔以实际地面高度换算，不再投影到主脊。
-struct Marker { float x,z,yaw; };
+inline constexpr float unknownMarkerY=1e30f;
+struct Marker { float x,z,yaw,y=unknownMarkerY; };
+bool MarkerGround(const Marker& p,float& y);
 extern std::vector<Marker> marks[5];
 std::vector<Marker>& CurrentMarks();
 extern int markPage;
 
 float Weight(const int* items);
 float GameHour();
-float AltitudeAt(float x,float z);
+float AltitudeAt(float x,float z,float footY);
 float TravelCost(float x,float z,Marker p);
 bool SaveProgress();
 void LoadProgress();

@@ -23,6 +23,9 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <PropertyGroup>
     <OutDir>$(ProjectDir)build\raylib-dev\$(Configuration)\$(ProjectName)\</OutDir>
+    <TerrainToolDir>$(ProjectDir)build\raylib-dev\Tools\SnowTerrainBaker\</TerrainToolDir>
+    <OutDir Condition="'$(SnowTerrainBaker)'=='true'">$(TerrainToolDir)</OutDir>
+    <TargetName Condition="'$(SnowTerrainBaker)'=='true'">SnowTerrainBaker</TargetName>
     <IntDir>$(OutDir)obj\$(ProjectName)\</IntDir>
   </PropertyGroup>
   <ItemDefinitionGroup>
@@ -39,6 +42,18 @@
       <AdditionalDependencies>$(ProjectDir)build\raylib-dev\$(Configuration)\raylib.lib;opengl32.lib;winmm.lib;gdi32.lib;user32.lib;shell32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
+  <!-- 仅本地调试构建可以落盘原始场景数据。Release 和独立打包脚本均不定义此宏。 -->
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
+    <ClCompile>
+      <PreprocessorDefinitions>SNOW_DEV_TERRAIN_CACHE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <PreprocessorDefinitions Condition="'$(SnowTerrainBaker)'=='true'">SNOW_TERRAIN_BAKER;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions Condition="'$(SnowTerrainBaker)'!='true'">SNOW_PACKED_TERRAIN;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="SnowMountain\src\BaseShop.cpp" />
     <ClCompile Include="SnowMountain\src\Biomes.cpp" />
@@ -49,6 +64,9 @@
     <ClCompile Include="SnowMountain\src\Progression.cpp" />
     <ClCompile Include="SnowMountain\src\JournalUI.cpp" />
     <ClCompile Include="SnowMountain\src\Landscape.cpp" />
+    <ClCompile Include="SnowMountain\src\MountainMesh.cpp" />
+    <ClCompile Include="SnowMountain\src\TerrainCache.cpp" />
+    <ClCompile Include="SnowMountain\src\TerrainSites.cpp" />
     <ClCompile Include="SnowMountain\src\main.cpp" />
     <ClCompile Include="SnowMountain\src\MountainMap.cpp" />
     <ClCompile Include="SnowMountain\src\MountainScene.cpp" />
@@ -73,6 +91,8 @@
     <ClInclude Include="SnowMountain\include\Progression.h" />
     <ClInclude Include="SnowMountain\include\JournalUI.h" />
     <ClInclude Include="SnowMountain\include\Landscape.h" />
+    <ClInclude Include="SnowMountain\include\MountainMesh.h" />
+    <ClInclude Include="SnowMountain\include\TerrainCache.h" />
     <ClInclude Include="SnowMountain\include\MountainMap.h" />
     <ClInclude Include="SnowMountain\include\MountainScene.h" />
     <ClInclude Include="SnowMountain\include\MountainUI.h" />
@@ -92,17 +112,29 @@
     </ResourceCompile>
     <Image Include="SnowMountain\Summit.ico" />
     <!-- 项目引用保留构建依赖，链接顺序由上方显式指定。 -->
-    <ProjectReference Include="raylib.vcxproj">
+    <ProjectReference Include="raylib.vcxproj" Condition="'$(SnowTerrainBaker)'!='true'">
       <Project>{B2E34A9D-277B-45CA-81B2-CEBF3BD11DB6}</Project>
       <LinkLibraryDependencies>false</LinkLibraryDependencies>
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ItemGroup>
-    <SnowData Include="SnowMountain\Data\**\*" />
+    <!-- Debug 继续支持覆盖 OBJ。发布目录只复制运行资源，另由独立工具写入场景成品。 -->
+    <SnowData Include="SnowMountain\Data\**\*" Exclude="SnowMountain\Data\Mountains\**\*;SnowMountain\Data\Terrain\**\*" />
+    <SnowData Include="SnowMountain\Data\Mountains\**\*" Condition="'$(Configuration)'=='Debug'" />
+    <TerrainModels Include="SnowMountain\Data\Mountains\*.obj" />
   </ItemGroup>
-  <Target Name="CopySnowData" AfterTargets="Build">
+  <Target Name="CopySnowData" AfterTargets="Build" Condition="'$(SnowTerrainBaker)'!='true'">
     <Copy SourceFiles="@(SnowData)" DestinationFiles="@(SnowData->'$(OutDir)%(Identity)')" SkipUnchangedFiles="true" />
+  </Target>
+  <!-- 独立输出目录隔开工具与玩家程序。工具复用本次 Release 已链接的 raylib。 -->
+  <Target Name="BakePublishedTerrain" AfterTargets="CopySnowData"
+          Condition="'$(Configuration)'=='Release' and '$(SnowTerrainBaker)'!='true' and '$(DesignTimeBuild)'!='true'">
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Build"
+             Properties="Configuration=Release;Platform=x64;SnowTerrainBaker=true;BuildProjectReferences=false"
+             RemoveProperties="OutDir;IntDir;TargetName" />
+    <Exec WorkingDirectory="$(ProjectDir)SnowMountain\Data"
+          Command="&quot;$(TerrainToolDir)SnowTerrainBaker.exe&quot; &quot;$(OutDir)SnowMountain\Data\Terrain&quot;" />
   </Target>
 </Project>
 

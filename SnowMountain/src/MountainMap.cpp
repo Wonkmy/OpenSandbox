@@ -2,6 +2,8 @@
 #include "Climb.h"
 #include "ClimbSession.h"
 #include "Landscape.h"
+#include "MountainMesh.h"
+#include "TerrainCache.h"
 #include "MountainUI.h"
 #include "Wind.h"
 #include "raymath.h"
@@ -9,6 +11,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -18,6 +21,8 @@ struct MountainMap
     Rectangle bounds{};
     Vector2 origin{}; // 裁剪后左上角的世界 x、z，以米为单位。
     int area=0;
+    Vector2 summit{};
+    int id=-1;
 };
 static MountainMap maps[5];
 // 单独缓存当前山的攀登图，选山预览仍保留完整分区和峰标。
@@ -38,9 +43,18 @@ struct MapExploration
 };
 static MapExploration fog;
 
+// 保留原地图网格原点的对齐方式，自由雕刻扩大的外轮廓按整格扩展。
+static Rectangle FieldBounds()
+{
+    Rectangle r=MountainBounds(mountain),b=SurfaceBounds();
+    float x=r.x-fogCell*ceilf(fmaxf(0,r.x-b.x)/fogCell);
+    float z=r.y-fogCell*ceilf(fmaxf(0,r.y-b.y)/fogCell);
+    return {x,z,ceilf(fmaxf(r.x+r.width,b.x+b.width)-x),ceilf(fmaxf(r.y+r.height,b.y+b.height)-z)};
+}
+
 void BeginMapExploration()
 {
-    fog.region=MountainBounds(mountain);
+    fog.region=FieldBounds();
     fog.cols=int(ceilf(fog.region.width/fogCell));
     fog.rows=int(ceilf(fog.region.height/fogCell));
     fog.revealed.assign(fog.cols*fog.rows,0);
@@ -51,10 +65,32 @@ void BeginMapExploration()
     fog.nextSave=GetTime()+15;
     std::ifstream file(fog.path,std::ios::binary);
     std::string header;
-    if (std::getline(file,header) && header==fog.header)
+    if (!std::getline(file,header)) { return; }
+    if (header==fog.header)
     {
         file.read(reinterpret_cast<char*>(fog.revealed.data()),fog.revealed.size());
         if (!file) { std::fill(fog.revealed.begin(),fog.revealed.end(),0); }
+    }
+    else
+    {
+        // 改模导致地图尺寸变化时，按世界坐标迁移旧探索记录。
+        std::istringstream fields(header);
+        std::string tag;
+        int x,z,cols,rows,cell;
+        if (!(fields>>tag>>x>>z>>cols>>rows>>cell) || tag!="Map1" || cell!=fogCell ||
+            cols<=0 || rows<=0 || cols>16384 || rows>16384) { return; }
+        std::vector<unsigned char> row(cols);
+        for (int j=0;j<rows;j++)
+        {
+            if (!file.read(reinterpret_cast<char*>(row.data()),cols)) { break; }
+            int tz=j+(z-int(fog.region.y))/cell;
+            if (tz<0 || tz>=fog.rows) { continue; }
+            for (int i=0;i<cols;i++)
+            {
+                int tx=i+(x-int(fog.region.x))/cell;
+                if (tx>=0 && tx<fog.cols) { fog.revealed[tz*fog.cols+tx]=row[i]; }
+            }
+        }
     }
 }
 
@@ -83,6 +119,14 @@ void EndMapExploration()
     SaveMapExploration();
     if (fog.mask.id) { UnloadTexture(fog.mask); }
     fog={};
+    // 回到选山时沿用已测绘的二维投影，菜单不提前加载三维场景。
+    if (fieldMap.image.id && fieldMap.id>=0)
+    {
+        auto& preview=maps[fieldMap.id];
+        if (preview.image.id) { UnloadTexture(preview.image); }
+        preview=fieldMap;
+        fieldMap={};
+    }
 }
 
 void ExploreMap(float x,float z)
@@ -138,6 +182,47 @@ static Color BandColor(int id,int band)
     return ColorLerp(mid[id],{224,241,250,255},(band-3)/4.f);
 }
 
+static void UploadMap(MountainMap& map,Image image)
+{
+    if (map.image.id) { UnloadTexture(map.image); }
+    map.image=LoadTextureFromImage(image);
+    UnloadImage(image);
+    if (map.image.id)
+    {
+        GenTextureMipmaps(&map.image);
+        SetTextureFilter(map.image,TEXTURE_FILTER_TRILINEAR);
+        SetTextureWrap(map.image,TEXTURE_WRAP_CLAMP);
+    }
+}
+
+#ifdef SNOW_TERRAIN_IO
+bool TransferFieldMap(TerrainIO& io)
+{
+    // 只存地表投影，个人迷雾、标记和朝向在游戏中照常叠加。
+    auto& map=fieldMap;
+    if (!io.Field(map.area) || !io.Field(map.bounds) || !io.Field(map.origin) || map.area<=0) { return false; }
+    Rectangle region=FieldBounds();
+    int width=int(region.width),height=int(region.height);
+    size_t bytes=size_t(width)*height*sizeof(Color);
+    if (width<=0 || height<=0 || bytes>INT_MAX || (io.reading && bytes>io.remaining)) { return false; }
+    if (io.reading)
+    {
+        Image image=GenImageColor(width,height,BLANK);
+        if (!image.data) { return false; }
+        if (!io.Block(image.data,bytes)) { UnloadImage(image); return false; }
+        map.id=mountain;
+        map.summit={summitPoint.x,summitPoint.z};
+        UploadMap(map,image);
+        return map.image.id!=0;
+    }
+    if (!map.image.id || map.image.width!=width || map.image.height!=height) { return false; }
+    Image image=LoadImageFromTexture(map.image);
+    bool saved=image.data && image.format==PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 && io.Block(image.data,bytes);
+    UnloadImage(image);
+    return saved;
+}
+#endif
+
 static void BuildMap(int id,bool loaded=false)
 {
     auto& map=loaded?fieldMap:maps[id];
@@ -155,7 +240,7 @@ static void BuildMap(int id,bool loaded=false)
     int width=int(ceilf(east)-west);
     Image image=GenImageColor(width,length,BLANK);
 #endif
-    Rectangle region=MountainBounds(id);
+    Rectangle region=loaded?FieldBounds():MountainBounds(id);
     float west=region.x,north=region.y;
     int width=int(region.width),height=int(region.height);
     Image image=GenImageColor(width,height,BLANK);
@@ -170,9 +255,15 @@ static void BuildMap(int id,bool loaded=false)
     int cols=width/cell+2,rows=height/cell+2;
     std::vector<float> heights(cols*rows);
     // 初次选山仍然只生成二维概览。进山后，海拔分区从已加载的实际地表重新采样。
-    auto sample=[&](float x,float z) { return loaded?Height(x,z):Height(x,z,id); };
-    float base=sample(0,startZ);
-    float rise=fmaxf(1,sample(summitX[id],startZ-length)-base);
+    auto sample=[&](float x,float z)
+    {
+        float y=loaded?Height(x,z):Height(x,z,id);
+        return y==noGround?0.f:y;
+    };
+    map.id=id;
+    map.summit=loaded?Vector2{summitPoint.x,summitPoint.z}:Vector2{summitX[id],startZ-length};
+    float base=loaded?baseElevation:sample(0,startZ);
+    float rise=fmaxf(1,(loaded?summitPoint.y:sample(map.summit.x,map.summit.y))-base);
     for (int j=0;j<rows;j++)
     {
         for (int i=0;i<cols;i++)
@@ -205,7 +296,12 @@ static void BuildMap(int id,bool loaded=false)
             float x=west+col+.5f;
             // 原 inset=MountainRim(id,x,s,t)-fabsf(x-center) 只能画单条山脊。
             // 远离轮廓时复用相邻采样，靠近边缘逐米取值，五张图仅首次生成。
-            if (col%4==0 || fabsf(inset)<14) { inset=MountainInset(id,x,s); }
+            if (loaded && HasMountainMesh())
+            {
+                // 攀登图只显示露天投影，不画洞内通路和上下层连接关系。
+                inset=OnMountain(x,startZ-s,0)?2.f:-1.f;
+            }
+            else if (col%4==0 || fabsf(inset)<14) { inset=MountainInset(id,x,s); }
             if (inset<0) { continue; }
             map.area++;
             first=std::min(first,col);
@@ -221,18 +317,11 @@ static void BuildMap(int id,bool loaded=false)
             pixels[row*width+col]=tint;
         }
     }
+    if (!map.area) { UnloadImage(image); return; }
     // map.peakX=summitX[id]-west-first; // 原版峰旗始终在图的上边沿。
     map.bounds={float(first),float(top),float(last-first+1),float(bottom-top+1)};
     map.origin={west+first,north+top};
-    if (map.image.id) { UnloadTexture(map.image); }
-    map.image=LoadTextureFromImage(image);
-    UnloadImage(image);
-    if (map.image.id)
-    {
-        GenTextureMipmaps(&map.image);
-        SetTextureFilter(map.image,TEXTURE_FILTER_TRILINEAR);
-        SetTextureWrap(map.image,TEXTURE_WRAP_CLAMP);
-    }
+    UploadMap(map,image);
 }
 
 void RefreshMountainMap()
@@ -337,7 +426,7 @@ bool DrawMountainMap(int id,const ClimbSession* play)
         // 精确峰标只在选山时展示，不能和玩家朝向同时出现在全山图上。
         if (!play)
         {
-            Vector2 peak=project(summitX[id],startZ-profiles[id].length);
+            Vector2 peak=project(map.summit.x,map.summit.y);
             DrawCircleV(UIPos(peak.x,peak.y),12*scaleUI,ink);
             DrawTriangle(UIPos(peak.x,peak.y-8),UIPos(peak.x-7,peak.y+5),UIPos(peak.x+7,peak.y+5),gold);
             Box(peak.x-24,peak.y-39,48,23,ink);
@@ -411,8 +500,9 @@ bool DrawMountainMap(int id,const ClimbSession* play)
     else
     {
         Label(738,357,"峰顶方位    /    相对出发点",18,muted);
-        float angle=atan2f(summitX[id],profiles[id].length)*RAD2DEG;
-        Label(738,385,TextFormat("北偏%s %.1f°",angle<0?"西":"东",fabsf(angle)),28,gold);
+        float angle=atan2f(map.summit.x,startZ-map.summit.y)*RAD2DEG;
+        if (fabsf(angle)<=90) { Label(738,385,TextFormat("北偏%s %.1f°",angle<0?"西":"东",fabsf(angle)),28,gold); }
+        else { Label(738,385,TextFormat("方位 %.1f°",angle<0?angle+360:angle),28,gold); }
     }
     Label(738,454,"海拔分区",18,muted);
     if (play)

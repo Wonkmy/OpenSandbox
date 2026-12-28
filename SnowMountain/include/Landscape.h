@@ -1,6 +1,7 @@
 #pragma once
 #include "raylib.h"
 #include <cstddef>
+#include <string>
 #include <vector>
 
 // 路线纵深、场景高差、雪线比例、林木数量、林线比例、峰顶气温。
@@ -26,6 +27,8 @@ float MassifOffset(int id,float z);
 // 横向为东，s 为相对营地向北的米数。正值在山体内，负值在外坡。
 float MountainInset(int id,float x,float s,float* elevation=nullptr);
 Rectangle MountainBounds(int id);
+Rectangle SurfaceBounds();
+bool OnMountain(float x,float z,float margin);
 Vector2 MountainSite(float u,float v,bool foothills);
 float Trail(float z,int id=mountain);
 float IceTongue(float x,float z,int id=mountain);
@@ -34,19 +37,28 @@ float Height(float x,float z,int id);
 float Height(float x,float z);
 float AltitudeFraction(float z);
 float SurfaceAt(float x,float z,Vector3& slope);
+inline constexpr float noGround=-10000.f;
+bool FloorAt(float x,float z,float maxY,float& height,Vector3& slope);
+float LayerHeight(float x,float z,float feet);
 
 // 从上游湿地沿溪谷流入林下池塘。地形、水面、动物和小地图使用相同的横断面。
 struct WaterSection
 {
     float x=0,level=0,width=0,marsh=0;
 };
-WaterSection WaterAt(float z,int id=mountain);
+// 原始断面只用于程序地形和选山预览。进山后用实测的河床。
+WaterSection OriginalWaterAt(float z,int id);
+WaterSection WaterAt(float z);
+inline constexpr float waterStep=.5f;
 bool InWater(float x,float z,float margin=0);
 
-struct Obstacle { float x,z,r; };
+struct Obstacle { float x,z,r,height=5.2f,base=noGround; };
 extern std::vector<Obstacle> rocks;
 extern std::vector<Vector3> trees,posts;
-extern Vector3 mapCamp,mapHouse,lakeHut;
+extern Vector3 mapCamp,mapHouse,lakeHut,mapStation,summitPoint;
+extern float baseElevation;
+void FitLandscapeSites();
+bool NearBuilding(float x,float z,float margin=0);
 extern std::size_t mapRockCount;
 extern std::vector<Rectangle> baseFootprints;
 bool NearChalet(float x,float z);
@@ -65,7 +77,9 @@ extern std::vector<std::vector<DrawPart>> meshParts;
 void IncludePoint(BoundingBox& box,Vector3 p);
 void UpdateFrustum(Matrix m);
 bool InFrustum(const BoundingBox& box);
-void LoadMountainSurface();
+// 缓存校验和实际导入使用同一份 OBJ。
+std::string MountainSurfacePath();
+void LoadMountainSurface(const char* path);
 Mesh Ground(int ix,int iz);
 Mesh Creek();
 Mesh Scree();

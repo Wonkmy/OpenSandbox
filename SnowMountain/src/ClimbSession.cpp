@@ -5,6 +5,7 @@
 #include "Expedition.h"
 #include "JournalUI.h"
 #include "MountainMap.h"
+#include "MountainMesh.h"
 #include "MountainScene.h"
 #include "MountainUI.h"
 #include "Progression.h"
@@ -26,7 +27,18 @@ void ClimbSession::Start(int choice)
     if (choice<0 || choice>=5) { return; }
     bool trial=!MountainUnlocked(choice);
     if (trial && (!confirmed || screen!=Menu || coins<trialAreas[choice].price)) { return; }
-    if (!world.Load(choice)) { quitDemo=true; return; }
+    if (!world.Load(choice))
+    {
+#ifdef SNOW_PACKED_TERRAIN
+        // 发布数据异常时在扣票前退回补给站，避免使用其他山的碰撞或任务区域。
+        world.Release();
+        terrainLoadFailed=true;
+        packing=true;
+#else
+        quitDemo=true;
+#endif
+        return;
+    }
     run=Climb{};
     if (trial)
     {
@@ -87,7 +99,27 @@ void ClimbSession::Start(int choice)
         run.equipped[i]=pack[i]>0;
     }
     run.coatOn=run.equipped[3];
-    z=startZ; x=Trail(z); y=Height(x,z)+eyeHeight;
+    z=startZ; x=Trail(z);
+    // 营地被雕出洞口时，优先在附近可站立的地面出生，避免直接掉进竖井。
+    float spawnY;
+    if (!InWater(x,z) && MarkerGround({x,z,0},spawnY)) { run.footY=spawnY; }
+    else
+    {
+        bool found=false;
+        for (float r=.5f;r<=12 && !found;r+=.5f)
+        {
+            for (int i=0;i<24;i++)
+            {
+                float px=x+r*cosf(i*PI/12),pz=z+r*sinf(i*PI/12);
+                if (InTrialArea(px,pz) || InWater(px,pz) || !MarkerGround({px,pz,0},spawnY)) { continue; }
+                x=px; z=pz; run.footY=spawnY; found=true;
+                break;
+            }
+        }
+        if (!found) { run.footY=Height(x,z); TraceLog(LOG_WARNING,"No clear ground near base camp"); }
+    }
+    baseElevation=run.footY;
+    y=run.footY+eyeHeight;
     // 首次入山在试玩状态确定后读取；原山重试沿用刚探索的区域。
     if (screen==Menu) { BeginMapExploration(); }
     ExploreMap(x,z);
@@ -130,7 +162,8 @@ void ClimbSession::TravelTo(int index)
     if (InTrialArea(p.x,p.z)) { NotifyClimb("这里尚未开放"); return; }
     float cost=TravelCost(x,z,p);
     // 地形变化后，旧标记可能已落入深谷。保留记录，不让一次传送直接判负。
-    if (run.energy>cost && CanWalk(p.x,p.z) && Height(p.x,p.z)>=-55)
+    float ground;
+    if (run.energy>cost && MarkerGround(p,ground))
     {
         // 仅转移位置和朝向，不补给、不重置天气或本局计时。
         run.energy-=cost;
@@ -146,7 +179,8 @@ void ClimbSession::TravelTo(int index)
         x=p.x; z=p.z; yaw=p.yaw; pitch=.06f;
         mapStillTime=0;
         ExploreMap(x,z);
-        y=Height(x,z)+eyeHeight;
+        run.footY=ground;
+        y=ground+eyeHeight;
         daylight=adapted=world.SunlightAt(x,z);
         NotifyClimb("已抵达标记位置");
     }
@@ -247,16 +281,16 @@ void ClimbSession::HandleControls()
         bool duplicate=false;
         for (Marker p:list)
         {
-            if (hypotf(x-p.x,z-p.z)<.1f) { duplicate=true; break; }
+            if (hypotf(x-p.x,z-p.z)<.1f && fabsf(run.footY-p.y)<.5f) { duplicate=true; break; }
         }
         if (duplicate) { NotifyClimb("此处已有标记"); }
         else
         {
-            list.push_back({x,z,yaw});
+            list.push_back({x,z,yaw,run.footY});
             if (run.trial) { NotifyClimb("已标记，仅本次试玩有效"); }
             else
             {
-                trip.marked=fmaxf(trip.marked,AltitudeAt(x,z)*routes[mountain].peak);
+                trip.marked=fmaxf(trip.marked,AltitudeAt(x,z,run.footY)*routes[mountain].peak);
                 NotifyClimb(SaveProgress()?"已标记，按 G 查看":"标记仅本次有效");
             }
         }
@@ -302,7 +336,7 @@ void ClimbSession::UpdateWeather(float dt)
     const int order[]={0,1,2,3,1};
     mode=manual>=0?manual:order[int(cycle/26)%5];
     // float altitude=screen==Menu?.77f:AltitudeFraction(z);
-    altitude=screen==Menu?.77f:AltitudeAt(x,z);
+    altitude=screen==Menu?.77f:AltitudeAt(x,z,run.footY);
     float snowline=profiles[mountain].snow;
     snowAmount=Smooth(snowline-.15f,snowline+.12f,altitude);
     Vector3 targetClimate=climates[mode];
@@ -326,6 +360,41 @@ void ClimbSession::UpdateWeather(float dt)
     float phase=((screen==Menu?12.f:GameHour())-6.f)*PI/12.f;
     daylightFactor=Smooth(-.24f,.28f,sinf(phase));
     skySun=sun*sinf(phase)+Vector3{-.43f,0,.62f}*(cosf(phase)/hypotf(.43f,.62f));
+}
+
+// 每次只走一小步。脚下取可达的最高面，身体另查岩壁和洞顶，不能从洞底吸到上层。
+static void StepOnTerrain(float& x,float& z,float dx,float dz)
+{
+    float distance=fabsf(dx)+fabsf(dz);
+    if (distance==0 || run.drop>=6) { return; }
+    float tx=x+dx,tz=z+dz;
+    if (InTrialArea(tx,tz)) { return; }
+    float ground;
+    Vector3 slope;
+    // 先查到头顶，再判断坡度。若直接按最大爬升截断，陡坡可能误选下方的洞底。
+    if (!FloorAt(tx,tz,run.footY+1.85f,ground,slope))
+    {
+        // 真正没有下层支撑的竖井沿用坠谷结算。
+        if (!MeshClear(tx,tz,run.footY) || !CanWalk(tx,tz,run.footY)) { return; }
+        run.falling=true;
+        run.drop=6;
+        return;
+    }
+    if (ground-run.footY>1.65f*distance+.0001f || !CanWalk(tx,tz,ground)) { return; }
+    if (ground<run.footY-.36f)
+    {
+        if (!MeshClear(tx,tz,run.footY)) { return; }
+        // 脚掌尚搭在悬崖边缘时暂时维持原高度，避免下落时被身后的崖面卡住。
+        if (!MeshClear(tx,tz,ground))
+        {
+            float support=LayerHeight(tx-dx*.2f/distance,tz-dz*.2f/distance,run.footY);
+            if (fabsf(support-run.footY)>.36f) { return; }
+            ground=run.footY;
+        }
+    }
+    else if (!MeshClear(tx,tz,ground)) { return; }
+    x=tx; z=tz;
+    run.footY=ground;
 }
 
 float ClimbSession::MovePlayer(float dt)
@@ -359,7 +428,7 @@ float ClimbSession::MovePlayer(float dt)
         delta=Vector3Normalize(delta)*(Lerp(walkSpeed,sprintSpeed,run.sprint)*dt*run.pace);
         if (run.resting) { delta={}; }
         // 连续陡降时沿下坡方向滑落，缓坡或实体可截停短距离滑动。
-        float h=Height(x,z);
+        float h=run.footY;
         if (run.falling)
         {
             float speed=fminf(8.f,3.f+run.drop);
@@ -369,6 +438,8 @@ float ClimbSession::MovePlayer(float dt)
         // 只限制实际陡壁的上攀，沿岩壁横移仍可绕行；下坡交给滑坠逻辑。
         // if (CanWalk(x+delta.x,z)) { x+=delta.x; }
         // if (CanWalk(x,z+delta.z)) { z+=delta.z; }
+#if 0
+        // 旧版用露天最高点判断横移，不能区分洞内外。
         constexpr float maxRise=1.65f;
         if (delta.x!=0 && !InTrialArea(x+delta.x,z) && CanWalk(x+delta.x,z) && Height(x+delta.x,z)-h<=fabsf(delta.x)*maxRise)
         {
@@ -378,14 +449,25 @@ float ClimbSession::MovePlayer(float dt)
         {
             z+=delta.z;
         }
-        moved=hypotf(x-px,z-pz);
         float descent=h-Height(x,z);
-        if (dt>0 && moved>.00001f && descent>moved*(run.falling?.85f:1.65f))
+#endif
+        int steps=std::max(1,int(ceilf(Vector3Length(delta)/.10f)));
+        for (int i=0;i<steps;i++)
+        {
+            StepOnTerrain(x,z,delta.x/steps,0);
+            StepOnTerrain(x,z,0,delta.z/steps);
+        }
+        moved=hypotf(x-px,z-pz);
+        float descent=h-run.footY;
+        if (run.drop>=6) { run.falling=true; }
+        else if (dt>0 && moved>.00001f && descent>moved*(run.falling?.85f:1.65f))
         {
             run.falling=true;
             run.drop+=descent;
-            run.slide=Vector2Normalize({Height(x-.25f,z)-Height(x+.25f,z),
-                Height(x,z-.25f)-Height(x,z+.25f)});
+            Vector3 slope{};
+            float level;
+            FloorAt(x,z,run.footY+.01f,level,slope);
+            run.slide=Vector2Normalize({-slope.x,-slope.z});
         }
         else if (dt>0) { run.falling=false; run.drop=0; }
     }
@@ -401,7 +483,7 @@ void ClimbSession::UpdateFootstepsAndCamera(float dt,float moved)
     if (int(old/PI)!=int(stride/PI))
     {
         footstep++;
-        bool wading=InWater(x,z) && Height(x,z)<WaterAt(z).level;
+        bool wading=InWater(x,z) && run.footY<WaterAt(z).level && fabsf(run.footY-Height(x,z))<.1f;
         if (wading) { splash.store(true); }
         // 只在落脚时判断是否擦过植被，避免在空地和积雪上发出草叶声。
         if (!wading && settings.grass && altitude<profiles[mountain].snow)
@@ -432,13 +514,15 @@ void ClimbSession::UpdateFootstepsAndCamera(float dt,float moved)
     if (brook.width>0 && startZ-z>=18 && startZ-z<=springDistance[mountain] && screen==Climbing)
     {
         float distance=hypotf(fmaxf(0,bankDistance),y-eyeHeight-brook.level);
-        float flow=fabsf(WaterAt(z-2).level-WaterAt(z+2).level);
+        auto up=WaterAt(z-2),down=WaterAt(z+2);
+        float flow=up.width && down.width?fabsf(up.level-down.level):0.f;
         float quiet=Smooth(3,11,brook.width)*(1-Smooth(.1f,.8f,flow));
         waterVolume=(1-Smooth(0,10,distance))*(1-.65f*brook.marsh)*(1-.69f*quiet);
         waterVolume*=.84f+.52f*Smooth(.3f,3,flow);
     }
     brookGain.store(waterVolume);
-    y=Lerp(y,Height(x,z)+eyeHeight,1-expf(-dt*14));
+    // 限制平滑滞后，尤其是下坡穿过低矮洞口时不能把镜头带到顶板内。
+    y=Clamp(Lerp(y,run.footY+eyeHeight,1-expf(-dt*14)),run.footY+1.3f,run.footY+1.74f);
     camera.fovy=float(settings.fov);
     if (trip.camera) { camera.fovy=2*RAD2DEG*atanf(tanf(camera.fovy*.5f*DEG2RAD)/trip.zoom); }
     camera.position={x,y+.025f*sinf(stride*2)*move*settings.bob*.01f,z};

@@ -117,6 +117,8 @@ static bool DrawWorkshop(bool trial)
     return false;
 }
 
+bool terrainLoadFailed=false;
+
 bool DrawBaseShop(int choice)
 {
     static int selected=0,quantity=1;
@@ -132,6 +134,11 @@ bool DrawBaseShop(int choice)
         return Button(x,y,w,h,title,accent,enabled,!bagOpen && !confirming && !workshop);
     };
     static char receipt[160]={};
+    if (terrainLoadFailed)
+    {
+        terrainLoadFailed=false;
+        std::snprintf(receipt,sizeof(receipt),"山体加载失败，请检查游戏文件");
+    }
     if (trialPaymentFailed)
     {
         trialPaymentFailed=false;

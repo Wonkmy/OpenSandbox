@@ -62,7 +62,7 @@ static float WildFloor(float x,float z,Vector3& slope)
 static bool WildlifeFooting(WildKind kind,Vector3& p,Vector3& slope,bool flying=false)
 {
     // 旧边界 fabsf(p.x)>224 || p.z<WorldZ(-106) || p.z>startZ+6 会把动物挡在山脊内。
-    if (MountainInset(mountain,p.x,startZ-p.z)<1 || !CanWalk(p.x,p.z)) { return false; }
+    if (!OnMountain(p.x,p.z,1) || !CanWalk(p.x,p.z)) { return false; }
     p.y=WildFloor(p.x,p.z,slope);
     if (flying) { return true; }
     float limit=(kind==WildDeer || kind==WildHeron)?.69f:1.1f;
@@ -113,6 +113,7 @@ void ResetWildlife(float time)
             {
                 float z=startZ-s+(i-4)*.92f;
                 auto w=WaterAt(z);
+                if (!w.width) { continue; }
                 float x=w.x+side*(w.width+.39f+.41f*(i%3));
                 add(i==0?WildSnake:i==8?WildHeron:i%2?WildButterfly:WildFrog,x,z,side*(.3f*i+.7f));
             }
@@ -127,6 +128,7 @@ void ResetWildlife(float time)
         {
             float z=startZ-a.entry-5-(i%9)*1.25f;
             auto water=WaterAt(z);
+            if (!water.width) { continue; }
             float side=mountain==3?1.f:-1.f;
             float x=water.x+side*(water.width+.65f+i/9);
             if (x<a.left+.4f || x>a.right-.4f) { continue; }
@@ -140,7 +142,7 @@ void ResetWildlife(float time)
         float z=startZ-29-group*27;
         auto water=WaterAt(z);
         float side=group%2?-1.f:1.f;
-        float x=group==0?water.x+(mountain%2?1:-1)*(water.width+2):Trail(z)+side*18;
+        float x=group==0 && water.width?water.x+(mountain%2?1:-1)*(water.width+2):Trail(z)+side*18;
         for (int j=0;j<4;j++)
         {
             add(WildDeer,x+2.1f*Hash(j,group),z-j*1.7f,.4f+j*1.2f);

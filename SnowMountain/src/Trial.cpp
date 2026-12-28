@@ -65,7 +65,7 @@ bool TrialLookout(float x,float z,float radius)
 bool NearTrialSign(float x,float z)
 {
     return run.trial && hypotf(x-trialSign.x,z-trialSign.z)<3.7f &&
-           fabsf(Height(x,z)+1.4f-trialSign.y)<2.8f;
+           fabsf(LayerHeight(x,z,run.footY)+1.4f-trialSign.y)<2.8f;
 }
 
 static Vector3 FenceFoot(float x,float s)
@@ -112,7 +112,15 @@ void BuildTrialArea(std::vector<Mesh>& meshes,std::vector<int>& kinds)
         Block(posts[i]+Vector3{0,.85f,0},.06f,.085f,.06f);
     }
     meshes.push_back(FinishMesh()); kinds.push_back(3);
+#ifndef SNOW_TERRAIN_BAKER
+    // 预计算只生成路牌位置和围栏，文字纹理由玩家端使用本地字体绘制。
+    PrepareTrialBoard();
+#endif
+}
 
+void PrepareTrialBoard()
+{
+    const auto& a=trialAreas[mountain];
     // 路牌文字在加载时绘制一次，进山后作为贴在木板上的实体标识参与深度测试。
     board=LoadRenderTexture(576,240);
     if (!IsRenderTextureValid(board)) { return; }

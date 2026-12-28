@@ -1,10 +1,13 @@
 #include "Landscape.h"
+#include "MountainMesh.h"
+#include "TerrainCache.h"
 #include "Trial.h"
 #include "raymath.h"
 #include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <string>
@@ -177,7 +180,7 @@ static float AlpineRelief(float x,float s,float side,float t,int id)
     return fade*relief;
 }
 
-WaterSection WaterAt(float z,int id)
+WaterSection OriginalWaterAt(float z,int id)
 {
     float s=startZ-z,end=springDistance[id];
     if (s<12 || s>end+8) { return {}; }
@@ -242,7 +245,7 @@ static float ValleyDepth(float x,float s,int id)
     float source=springDistance[id];
     float up=s-source;
     if (up<=0 || s>=profiles[id].length) { return 0; }
-    float fromStream=x-WaterAt(startZ-source,id).x;
+    float fromStream=x-OriginalWaterAt(startZ-source,id).x;
     if (id==0)
     {
         // 雨林两条冲沟汇入湿地。山嘴之间的沟槽窄而深，分水岭上有相对平缓的坡肩。
@@ -324,6 +327,21 @@ Rectangle MountainBounds(int id)
     return {west,startZ-north,east-west,north-south};
 }
 
+Rectangle SurfaceBounds()
+{
+    if (!HasMountainMesh()) { return MountainBounds(mountain); }
+    BoundingBox b=MountainMeshBounds();
+    return {b.min.x,b.min.z,b.max.x-b.min.x,b.max.z-b.min.z};
+}
+
+bool OnMountain(float x,float z,float margin)
+{
+    if (!HasMountainMesh()) { return MountainInset(mountain,x,startZ-z)>=margin; }
+    float y;
+    Vector3 slope;
+    return MeshFloor(x,z,INFINITY,y,slope);
+}
+
 // 营地周边单独补足密度，其余候选点散布到整个山群，再由当地坡度和生境筛选。
 Vector2 MountainSite(float u,float v,bool foothills)
 {
@@ -332,7 +350,7 @@ Vector2 MountainSite(float u,float v,bool foothills)
         float radius=119*sqrtf(v);
         return {radius*cosf(2*PI*u),startZ-58+radius*sinf(2*PI*u)};
     }
-    Rectangle region=MountainBounds(mountain);
+    Rectangle region=SurfaceBounds();
     return {region.x+region.width*u,region.y+region.height*v};
 }
 
@@ -540,7 +558,7 @@ float Height(float x,float z,int id)
         float meadow=.37f+.006f*(s-18)+.54f*Noise(x*.087f,s*.055f)+.012f*fabsf(x+12);
         y=Lerp(y,meadow,shore);
     }
-    WaterSection water=WaterAt(z,id);
+    WaterSection water=OriginalWaterAt(z,id);
     if (id==3 && s>12 && s<114)
     {
         float shore=Smooth(12,21,s)*(1-Smooth(68,114,s))*(1-Smooth(24,52,fabsf(x+13)));
@@ -653,7 +671,16 @@ static float forestGrid[553][491];
 // 仍使用原来的 12 块地形。营地和山谷保留密集采样，外圈逐渐过渡到远山。
 static constexpr int gridX=282,gridZ=380,innerX=84;
 static constexpr float innerStep=.95f;
-static float forestGrid[2*gridZ+1][2*gridX+1];
+// 规则网格仅保留外围远景。掩码覆盖全部 3×4 块，模型扩到原边界以外时也裁掉背景。
+static constexpr int extentX=330,extentZ=440;
+static float forestGrid[2*extentZ+1][2*extentX+1];
+static unsigned char coverage[2*extentZ+1][2*extentX+1];
+#ifdef SNOW_TERRAIN_IO
+bool TransferGround(TerrainIO& io)
+{
+    return io.Field(forestGrid) && io.Field(coverage);
+}
+#endif
 static float OuterStep()
 {
     return (profiles[mountain].length*1.07f-innerX*innerStep)/(gridX-innerX);
@@ -670,18 +697,34 @@ static float GroundZ(int i)
     return startZ+profiles[mountain].length*(float(i)/gridZ-.5f)+copysignf(.022f*b*b*b,float(i));
 }
 
-// 建模和行走共用世界坐标到地形网格的转换，支持 Blender 导出时重排顶点。
+// 外围远景的非等距网格。主山体查询不经过这个转换。
 static Vector2 GroundCell(float x,float z)
 {
     float beyond=fabsf(x)-innerX*innerStep;
     float dx=beyond>0?OuterStep():innerStep;
-    return {gridX+copysignf(innerX+beyond/dx,x),(z-startZ)*gridZ/profiles[mountain].length+gridZ*1.5f};
+    Vector2 cell={extentX+copysignf(innerX+beyond/dx,x),(z-startZ)*gridZ/profiles[mountain].length+gridZ*.5f+extentZ};
+    auto outer=[](float value,int extent,float (*axis)(int))
+    {
+        int left=-extent,right=extent;
+        while (right-left>1)
+        {
+            int mid=left+(right-left)/2;
+            if (axis(mid)<=value) { left=mid; }
+            else { right=mid; }
+        }
+        return float(extent+left)+(value-axis(left))/(axis(right)-axis(left));
+    };
+    if (fabsf(cell.x-extentX)>=gridX) { cell.x=outer(x,extentX,GroundX); }
+    if (fabsf(cell.y-extentZ)>=gridZ) { cell.y=outer(z,extentZ,GroundZ); }
+    return cell;
 }
 
-void LoadMountainSurface()
+std::string MountainSurfacePath()
 {
     constexpr const char* paths[]={"Mountains/01_WushanFeng.obj","Mountains/02_YinjiShan.obj",
         "Mountains/03_XingluoFeng.obj","Mountains/04_ChenyueLing.obj","Mountains/05_TianqiongFeng.obj"};
+#if 0
+    // 旧版只允许逐点改高度，会把山洞、悬挑和重新拓扑的面全部丢掉。
     constexpr int vertices[]={207605,245965,208685,242493,242489};
     auto clear=[]() {
         for (auto& row:forestGrid) { std::fill_n(row,2*gridX+1,std::numeric_limits<float>::quiet_NaN()); }
@@ -724,26 +767,102 @@ void LoadMountainSurface()
         TraceLog(LOG_WARNING,"Invalid or missing terrain grid: %s, using procedural terrain",paths[mountain]);
     }
     else { TraceLog(LOG_INFO,"Terrain: %s (%d vertices)",paths[mountain],count); }
+#endif
+    // VS 默认输出目录下，直接使用最近编辑的那份 OBJ。独立分发时只依赖 exe 旁的 Data。
+    std::string path=paths[mountain];
+#ifdef SNOW_DEV_TERRAIN_CACHE
+    // 发布工具固定从项目 Data 读取，绝不选取运行目录或旧缓存里的副本。
+    if (FileExists("../../../../../../SnowMountain.vcxproj"))
+    {
+        std::string source="../../../../../../SnowMountain/Data/"+path;
+        std::error_code error;
+        auto edited=std::filesystem::last_write_time(source,error);
+        if (!error)
+        {
+            auto bundled=std::filesystem::last_write_time(path,error);
+            if (error || edited>bundled) { path=source; }
+        }
+    }
+#endif
+    return path;
 }
 
-float SurfaceAt(float x,float z,Vector3& slope)
+void LoadMountainSurface(const char* path)
 {
+    for (auto& row:forestGrid) { std::fill_n(row,2*extentX+1,std::numeric_limits<float>::quiet_NaN()); }
+    memset(coverage,0,sizeof(coverage));
+    if (!LoadMountainMesh(path)) { return; }
+
+    // 只用外层采样接合远景。由四周向内搜索，封闭的竖井和镂空处不补回旧地形。
+    constexpr int width=2*extentX+1,depth=2*extentZ+1;
+    std::vector<int> pending;
+    auto visit=[&](int i,int j)
+    {
+        if (i<0 || j<0 || i>=width || j>=depth || coverage[j][i]) { return; }
+        coverage[j][i]=2;
+        pending.push_back(j*width+i);
+    };
+    for (int j=0;j<depth;j++)
+    {
+        for (int i=0;i<width;i++)
+        {
+            Vector3 slope;
+            if (MeshFloor(GroundX(i-extentX),GroundZ(j-extentZ),INFINITY,forestGrid[j][i],slope))
+            {
+                coverage[j][i]=1;
+            }
+            else if (!i || !j || i==width-1 || j==depth-1) { visit(i,j); }
+        }
+    }
+    while (!pending.empty())
+    {
+        int index=pending.back();
+        pending.pop_back();
+        int i=index%width,j=index/width;
+        visit(i-1,j); visit(i+1,j); visit(i,j-1); visit(i,j+1);
+    }
+}
+
+static bool BackgroundFace(int i,int j,int step)
+{
+    return !HasMountainMesh() || coverage[j][i]==2 || coverage[j][i+step]==2 || coverage[j+step][i]==2;
+}
+
+bool FloorAt(float x,float z,float maxY,float& height,Vector3& slope)
+{
+    if (HasMountainMesh() && MeshFloor(x,z,maxY,height,slope)) { return true; }
     /* 旧版只支持固定间距的中央区域。
     float dx=GroundX(1),dz=.25f*Stretch();
     float u=x/dx+245,v=(z-WorldZ(-40))/dz+276;
     if (u<0 || u>=490 || v<0 || v>=552) { slope={}; return Height(x,z); }
     */
-    float dz=profiles[mountain].length/gridZ;
     Vector2 cell=GroundCell(x,z);
     float u=cell.x,v=cell.y;
-    if (u<0 || u>=2*gridX || v<0 || v>=2*gridZ) { slope={}; return Height(x,z,mountain); }
-    // 边界上的格子按所在三角形的实际间距求法线。
-    float dx=(u<gridX-innerX || u>=gridX+innerX)?OuterStep():innerStep;
+    if (u<0 || u>=2*extentX || v<0 || v>=2*extentZ) { return false; }
     int i=int(u),j=int(v),step=1;
+    float dx=GroundX(i+1-extentX)-GroundX(i-extentX);
+    float dz=GroundZ(j+1-extentZ)-GroundZ(j-extentZ);
     if (u-i+v-j>1) { i++; j++; step=-1; }
+    if (!BackgroundFace(i,j,step)) { return false; }
     float h=forestGrid[j][i];
     slope={(forestGrid[j][i+step]-h)/(step*dx),0,(forestGrid[j+step][i]-h)/(step*dz)};
-    return h+(u-i)*dx*slope.x+(v-j)*dz*slope.z;
+    height=h+(u-i)*dx*slope.x+(v-j)*dz*slope.z;
+    return height<=maxY;
+}
+
+float SurfaceAt(float x,float z,Vector3& slope)
+{
+    float h;
+    if (FloorAt(x,z,INFINITY,h,slope)) { return h; }
+    slope={1000,0,0};
+    return noGround;
+}
+
+float LayerHeight(float x,float z,float feet)
+{
+    Vector3 slope;
+    float h;
+    return FloorAt(x,z,feet+1.f,h,slope)?h:noGround;
 }
 
 float Height(float x,float z)
@@ -806,7 +925,7 @@ Mesh Ground(int ix,int iz)
             // 先取主山体 OBJ，未覆盖的山脚外侧和远景保留原始算法。
             int a=ix+i,b=iz+j;
             float h=std::numeric_limits<float>::quiet_NaN();
-            if (abs(a)<=gridX && abs(b)<=gridZ) { h=forestGrid[b+gridZ][a+gridX]; }
+            if (abs(a)<=extentX && abs(b)<=extentZ) { h=forestGrid[b+extentZ][a+extentX]; }
             elevations[(j+1)*stride+i+1]=std::isfinite(h)?h:Height(GroundX(a),z,mountain);
         }
     }
@@ -823,7 +942,7 @@ Mesh Ground(int ix,int iz)
             int c=(j+1)*stride+i+1;
             Vector3 pos{x,elevations[c],z};
             // if (abs(a)<=245 && abs(b)<=276) { forestGrid[b+276][a+245]=pos.y; }
-            if (abs(a)<=gridX && abs(b)<=gridZ) { forestGrid[b+gridZ][a+gridX]=pos.y; }
+            forestGrid[b+extentZ][a+extentX]=pos.y;
             // 有符号的横向距离用于绘制沿山势弯曲的步道。
             m.texcoords[h*2]=x-Trail(z);
             // 天穹峰用空闲的第二纹理坐标传递冰舌覆盖率。
@@ -868,12 +987,22 @@ Mesh Ground(int ix,int iz)
                     if (!i && !j) { box={p,p}; }
                     else { IncludePoint(box,p); }
                     if (i==tile || j==tile) { continue; }
-                    for (int index:{h,h+n,h+1,h+1,h+n,h+n+1}) { m.indices[k++]=(unsigned short)index; }
+                    // 与 FloorAt 使用同一套外围三角形，避免在主山体下方生成隐形地板。
+                    int a=ix+x+i+extentX,b=iz+z+j+extentZ;
+                    if (BackgroundFace(a,b,1))
+                    {
+                        for (int index:{h,h+n,h+1}) { m.indices[k++]=(unsigned short)index; }
+                    }
+                    if (BackgroundFace(a+1,b+1,-1))
+                    {
+                        for (int index:{h+1,h+n,h+n+1}) { m.indices[k++]=(unsigned short)index; }
+                    }
                 }
             }
-            parts.push_back({box,first,k-first});
+            if (k>first) { parts.push_back({box,first,k-first}); }
         }
     }
+    m.triangleCount=k/3;
     // UploadMesh(&m,false); // 全山统一上传，避免每块再占一份显存。
     return m;
 }
@@ -885,7 +1014,7 @@ Vector3 mapCamp,mapHouse;
 Vector3 lakeHut{7,0,startZ-55};
 bool NearChalet(float x,float z)
 {
-    return mountain==1 && fabsf(x-lakeHut.x)<4 && fabsf(z-lakeHut.z)<3.7f;
+    return mountain==1 && lakeHut.y!=noGround && fabsf(x-lakeHut.x)<4 && fabsf(z-lakeHut.z)<3.7f;
 }
 std::size_t mapRockCount=0;
 std::vector<Rectangle> baseFootprints;
@@ -915,6 +1044,7 @@ Mesh FinishMesh()
     Mesh m={};
     m.vertexCount=int(points.size());
     m.triangleCount=m.vertexCount/3;
+    if (!m.vertexCount) { return m; } // 改模后可能整段河谷干涸。
     m.vertices=(float*)MemAlloc(m.vertexCount*12);
     m.normals=(float*)MemAlloc(m.vertexCount*12);
     memcpy(m.vertices,points.data(),m.vertexCount*12);
@@ -936,17 +1066,19 @@ Mesh Creek()
 {
     // 陡瀑处水面与地形共用纵向采样行，避免两张网格交错而切断水流。
     // float dz=mountain<2?.25f*Stretch():.5f;
-    float dz=.25f*Stretch();
+    // float dz=.25f*Stretch(); // 自由地形没有固定的网格行，改用实测断面的间距。
+    float dz=waterStep;
     float begin=startZ-18;
-    begin=WorldZ(-40)+ceilf((begin-WorldZ(-40))/dz)*dz;
+    // begin=WorldZ(-40)+ceilf((begin-WorldZ(-40))/dz)*dz;
     // for (int i=0;i<int(springDistance[mountain]-18)*2+2;i++)
-    for (int i=0;i<int((springDistance[mountain]-18)/dz)+2;i++)
+    for (int i=0;i<int((springDistance[mountain]-18)/dz);i++)
     {
         // float z=startZ-18-i*.5f;
         // auto a=WaterAt(z),b=WaterAt(z-.5f);
         float z=begin-i*dz;
         auto a=WaterAt(z),b=WaterAt(z-dz);
-        float r=a.width+1.25f,t=b.width+1.25f;
+        if (!a.width || !b.width) { continue; }
+        float r=a.width+.25f,t=b.width+.25f;
         Vector3 left{a.x-r,a.level,z},right{a.x+r,a.level,z};
         // Vector3 nextL{b.x-t,b.level,z-.5f},nextR{b.x+t,b.level,z-.5f};
         Vector3 nextL{b.x-t,b.level,z-dz},nextR{b.x+t,b.level,z-dz};
@@ -962,12 +1094,23 @@ Mesh Creek()
 // 不规则断面、倾斜的顶层与埋入雪下的底部，成簇散布在路径两侧。
 static void Boulder(float x,float z,float r,bool bank=false)
 {
-    if (InWater(x,z,r*.82f) || NearChalet(x,z)) { return; }
+    if (InWater(x,z,r*.82f) || NearChalet(x,z) || NearBuilding(x,z,r) ||
+        hypotf(x-summitPoint.x,z-summitPoint.z)<3.5f+r) { return; }
     if (r>.55f && InWater(x,z,r*.75f)) { return; }
     // float y=Height(x,z)-r*.15f, angle=Random01()*6.28f;
     // 在沟沿直接贴合渲染出的地表，避免小石块悬在坡面上方。
     Vector3 slope{};
     float y=SurfaceAt(x,z,slope)-r*.15f, angle=Random01()*6.28f;
+    if (y<=noGround || Vector3LengthSqr(slope)>4.f) { return; }
+    if (r>.26f)
+    {
+        // 大石块不能只靠一个中心点悬在洞口上，检查岩石底座是否跨过断崖。
+        for (Vector2 d:{Vector2{1,0},Vector2{-1,0},Vector2{0,1},Vector2{0,-1}})
+        {
+            float support=Height(x+d.x*r*.65f,z+d.y*r*.65f);
+            if (fabsf(support-y)>r*1.25f+.12f) { return; }
+        }
+    }
     float tall=r*(.45f+Random01()*1.16f),lean=Random01()*.53f-.26f;
     bool streamStone=mountain==0 && y<16;
     if (streamStone) { tall=.34f*r+.32f*tall; lean*=.46f; }
@@ -1043,7 +1186,7 @@ static void Boulder(float x,float z,float r,bool bank=false)
         }
     }
     FinishObject();
-    if (r>.26f) { rocks.push_back({x,z,r*.92f+.23f}); }
+    if (r>.26f) { rocks.push_back({x,z,r*.92f+.23f,tall+.22f}); }
 }
 
 Mesh Scree()
@@ -1062,18 +1205,19 @@ Mesh Scree()
             }
         }
         // 不按主路间距摆放路障。碎石优先堆在上方有陡坎、脚下坡度减缓的位置。
-        float length=profiles[mountain].length;
+        // float length=profiles[mountain].length; // 碎石避让实际峰位和建筑位置。
         for (int i=0;i<int(990*Stretch());i++)
         {
             // float x=MassifOffset(mountain,z)+(Random01()-.5f)*184; // 旧碎石带跟随纵轴。
             Vector2 site=MountainSite(Random01(),Random01(),i%5==0);
             float x=site.x,z=site.y,s=startZ-z;
-            if (hypotf(x,s)<19 || hypotf(x,z-CampZ())<14 || MountainInset(mountain,x,s)<2) { continue; }
+            if (hypotf(x,s)<19 || hypotf(x,z-CampZ())<14 || !OnMountain(x,z,2)) { continue; }
             if (mountain==0 && s<30 && fabsf(x-Trail(z))<4.4f) { continue; }
             if (InWater(x,z,.65f) || NearChalet(x,z)) { continue; }
-            if (hypotf(x-summitX[mountain],s-length)<7) { continue; }
-            if (fabsf(z-WorldZ(-46))<5 && fabsf(x-Trail(z)+3.1f)<5) { continue; }
-            if (fabsf(z-WorldZ(-98))<6 && fabsf(x-Trail(z)-4)<6) { continue; }
+            if (hypotf(x-summitPoint.x,z-summitPoint.z)<7) { continue; }
+            // if (fabsf(z-WorldZ(-46))<5 && fabsf(x-Trail(z)+3.1f)<5) { continue; }
+            // if (fabsf(z-WorldZ(-98))<6 && fabsf(x-Trail(z)-4)<6) { continue; }
+            if (NearBuilding(x,z,3)) { continue; }
             Vector3 slope,unused;
             float y=SurfaceAt(x,z,slope),grade=Vector3Length(slope);
             if (grade<.015f || grade>1.35f || y< -8) { continue; }
@@ -1171,9 +1315,27 @@ void Block(Vector3 p,float w,float h,float d,float top)
     FinishObject();
 }
 
+// 建筑整体保持水平，向低坡一侧补足地基，门窗和屋顶不各自贴地。
+static void Foundation(Vector3 p,float w,float d)
+{
+    float bottom=p.y;
+    for (int i=-2;i<=2;i++)
+    {
+        for (int j=-2;j<=2;j++)
+        {
+            bottom=fminf(bottom,Height(p.x+i*w*.5f,p.z+j*d*.5f));
+        }
+    }
+    if (p.y-bottom>.08f)
+    {
+        Block({p.x,bottom-.18f,p.z},w+.045f,p.y-bottom+.16f,d+.045f);
+    }
+}
+
 void Landmarks(std::vector<Mesh>& meshes,std::vector<int>& kinds)
 {
     mapRockCount=rocks.size();
+#if 0 // 原址单点取高会使半座房子悬空，改用进山时选定的整块地基。
     float hz=WorldZ(-98),x=Trail(hz)+4;
     Vector3 house{x,Height(x,hz)-.75f,hz};
     mapHouse=house;
@@ -1190,6 +1352,25 @@ void Landmarks(std::vector<Mesh>& meshes,std::vector<int>& kinds)
     rocks.push_back({camp.x,camp.z,1.55f});
     posts.clear();
     mapCamp=camp;
+#endif
+    Vector3 house=mapHouse-Vector3{0,.22f,0},camp=mapCamp-Vector3{0,.12f,0};
+    if (mapHouse.y!=noGround)
+    {
+        Foundation(mapHouse,2.56f,1.95f);
+        Block(house,2.56f,3.35f,1.95f);
+        Block(house+Vector3{0,3.35f,0},2.94f,1.3f,2.32f,.4f);
+        Block(house+Vector3{1.52f,3,-.65f},.24f,1.94f,.26f);
+        rocks.push_back({house.x,house.z,3.16f});
+        meshes.push_back(FinishMesh()); kinds.push_back(1);
+        Block(house+Vector3{-.83f,.4f,1.97f},.57f,2.31f,.05f);
+        Block(house+Vector3{1.14f,1.42f,1.97f},.69f,1.05f,.05f);
+    }
+    if (mapCamp.y!=noGround)
+    {
+        Foundation(mapCamp,1.23f,1.57f);
+        rocks.push_back({camp.x,camp.z,1.55f});
+    }
+    posts.clear();
     // 只在主脊首次越过林线、雪线处各留一面路旗。
     // for (int j=0;j<int(10*Stretch());j++)
     for (int j=0;j<2;j++)
@@ -1201,12 +1382,14 @@ void Landmarks(std::vector<Mesh>& meshes,std::vector<int>& kinds)
         while (z>WorldZ(-106) && AltitudeFraction(z)<level) { z-=.5f; }
         Vector3 p{Trail(z)+(j%2?1.85f:-1.85f),0,z};
         p.y=Height(p.x,z)-.24f;
+        if (p.y<=noGround || InWater(p.x,z) || NearBuilding(p.x,z,.5f) ||
+            hypotf(p.x-summitPoint.x,z-summitPoint.z)<5) { continue; }
         Block(p,.047f,1.96f,.047f);
         posts.push_back(p);
         rocks.push_back({p.x,p.z,.23f});
     }
-    float end=WorldZ(-106);
-    Vector3 summit{Trail(end),Height(Trail(end),end)-.3f,end};
+    // Vector3 summit{Trail(end),Height(Trail(end),end)-.3f,end}; // 峰位由加载后的网格决定。
+    Vector3 summit=summitPoint-Vector3{0,.3f,0};
     Block(summit,.07f,4,.07f);
     meshes.push_back(FinishMesh()); kinds.push_back(2);
     Block(summit+Vector3{.85f,2.8f,0},.85f,.86f,.035f);
@@ -1215,10 +1398,13 @@ void Landmarks(std::vector<Mesh>& meshes,std::vector<int>& kinds)
         Block(p+Vector3{.19f,1.58f,0},.25f,.18f,.055f);
         Block(p+Vector3{0,1.22f,0},.052f,.12f,.052f);
     }
-    Block(camp,1.23f,.86f,1.57f,.83f);
-    Block(camp+Vector3{0,.86f,0},1.02f,.89f,1.3f,.19f);
+    if (mapCamp.y!=noGround)
+    {
+        Block(camp,1.23f,.86f,1.57f,.83f);
+        Block(camp+Vector3{0,.86f,0},1.02f,.89f,1.3f,.19f);
+    }
     meshes.push_back(FinishMesh()); kinds.push_back(3);
-    for (int j=0;j<2;j++)
+    for (int j=0;mapHouse.y!=noGround && j<2;j++)
     {
         Block(house+Vector3{.85f+j*.58f,1.52f,2.04f},.25f,.84f,.02f);
     }
@@ -1228,6 +1414,7 @@ void Landmarks(std::vector<Mesh>& meshes,std::vector<int>& kinds)
 // 湖岸木屋与营地共用木墙、窗框和屋面材质。屋脊沿 Z 轴，屋檐伸出山墙。
 static void ChaletGable(Vector3 p,bool roof)
 {
+    if (p.y==noGround) { return; }
     for (float s:{-1.f,1.f})
     {
         if (roof)
@@ -1262,36 +1449,46 @@ void Trailhead(std::vector<Mesh>& meshes,std::vector<int>& kinds)
 {
     baseFootprints.clear();
     const float baseZ=CampZ();
-    auto wood=[baseZ](float x,float y,float z,float w,float h,float d)
+    Vector3 station=mapStation;
+    auto piece=[](Vector3 p,float w,float h,float d)
     {
-        // Block({x,y,startZ+z},w,h,d);
-        // baseFootprints.push_back({x-w,startZ+z-d,2*w,2*d});
-        Block({x,y,baseZ+z},w,h,d);
-        baseFootprints.push_back({x-w,baseZ+z-d,2*w,2*d});
+        Block(p,w,h,d);
+        baseFootprints.push_back({p.x-w,p.z-d,2*w,2*d});
     };
-    wood(-7,-.22f,-4,2.65f,3.2f,2.4f);
-    // rocks.push_back({-7,startZ-4,3.48f});
-    // Vector3 station{-7,0,startZ-4};
-    rocks.push_back({-7,baseZ-4,3.48f});
-    Vector3 station{-7,0,baseZ-4};
-    if (mountain==1)
+    // 原房屋部件相对 (-7, 0, -4) 排列。整组移动，保留屋檐、门窗和廊柱的相对位置。
+    auto stationWood=[&](float x,float y,float z,float w,float h,float d)
     {
-        lakeHut.y=Height(lakeHut.x,lakeHut.z);
+        if (station.y==noGround) { return; }
+        piece(station+Vector3{x+7,y,z+4},w,h,d);
+    };
+    if (station.y!=noGround)
+    {
+        Foundation(station,2.65f,2.4f);
+        stationWood(-7,-.22f,-4,2.65f,3.2f,2.4f);
+        rocks.push_back({station.x,station.z,3.48f});
+    }
+    if (mountain==1) { ChaletGable(station,false); }
+    if (mountain==1 && lakeHut.y!=noGround)
+    {
+        Foundation(lakeHut,2.65f,2.4f);
         Block(lakeHut-Vector3{0,1.3f,0},2.65f,4.28f,2.4f);
         rocks.push_back({lakeHut.x,lakeHut.z,3.46f});
-        ChaletGable(station,false);
         ChaletGable(lakeHut,false);
     }
-    if (mountain==2)
+    if (mountain==2 && station.y!=noGround)
     {
         // 峡谷站的遮阳廊，支柱与站房相连。
         for (float z:{-6.25f,-1.75f})
         {
-            wood(-3.24f,-.15f,z,.105f,2.88f,.105f);
-            rocks.push_back({-3.24f,baseZ+z,.34f});
+            float x=station.x+3.76f,pz=station.z+z+4;
+            float ground=Height(x,pz);
+            if (ground==noGround) { continue; }
+            float foot=fminf(-.15f,ground-station.y-.1f);
+            stationWood(-3.24f,foot,z,.105f,2.73f-foot,.105f);
+            rocks.push_back({x,pz,.34f});
         }
-        wood(-3.24f,2.63f,-4,.12f,.16f,2.55f);
-        for (int i=0;i<12;i++) { wood(-3.84f,2.79f,-6.37f+.43f*i,.96f,.1f,.14f); }
+        stationWood(-3.24f,2.63f,-4,.12f,.16f,2.55f);
+        for (int i=0;i<12;i++) { stationWood(-3.84f,2.79f,-6.37f+.43f*i,.96f,.1f,.14f); }
     }
     if (mountain==3) { ChaletGable(station,false); }
     if (mountain==4)
@@ -1299,80 +1496,105 @@ void Trailhead(std::vector<Mesh>& meshes,std::vector<int>& kinds)
         // 冰川观测站配防风窗框和测风杆。
         for (float z:{-5.1f,-3.1f})
         {
-            wood(-4.27f,1.06f,z,.055f,1.24f,.044f);
-            wood(-4.27f,1.56f,z,.056f,.07f,.69f);
+            stationWood(-4.27f,1.06f,z,.055f,1.24f,.044f);
+            stationWood(-4.27f,1.56f,z,.056f,.07f,.69f);
         }
-        wood(-5.32f,2.75f,-3,.048f,4.55f,.048f);
-        wood(-5.32f,6.62f,-3,.59f,.054f,.048f);
+        stationWood(-5.32f,2.75f,-3,.048f,4.55f,.048f);
+        stationWood(-5.32f,6.62f,-3,.59f,.054f,.048f);
     }
     if (mountain==0)
     {
         // 雨林站在窗外加挑檐和百叶，保留原来的出发广场。
         for (float s:{-1.f,1.f})
         {
-            wood(-3.78f,-.16f,-4+2.18f*s,.085f,2.94f,.085f);
-            for (int k=0;k<6;k++) { wood(-4.24f,1.14f+k*.18f,-4+1.1f*s,.10f,.042f,.715f); }
+            stationWood(-3.78f,-.16f,-4+2.18f*s,.085f,2.94f,.085f);
+            for (int k=0;k<6;k++) { stationWood(-4.24f,1.14f+k*.18f,-4+1.1f*s,.10f,.042f,.715f); }
         }
-        wood(-4.02f,2.60f,-4,.62f,.14f,2.67f);
+        stationWood(-4.02f,2.60f,-4,.62f,.14f,2.67f);
     }
+    // 同一组附属设施用同一水平基准，支柱向下延伸至实际地面。
+    float left=Height(-2.55f,baseZ-10),right=Height(2.55f,baseZ-10);
+    float gate=fabsf(left-right)<2.f?fmaxf(left,right):noGround;
+    float sign=Height(5.4f,baseZ-5),ground=gate;
+    auto wood=[&](float x,float y,float z,float w,float h,float d)
+    {
+        if (ground==noGround) { return; }
+        float foot=ground+y;
+        if (y<=0)
+        {
+            float surface=Height(x,baseZ+z);
+            if (surface==noGround || fabsf(surface-ground)>2.f) { return; }
+            foot=fminf(foot,surface-.08f);
+        }
+        piece({x,foot,baseZ+z},w,ground+y+h-foot,d);
+    };
     for (float side:{-1.f,1.f})
     {
         // 后三座只保留低矮的界桩，营地一出门就能看到峡谷、湖面或冰川。
+        ground=gate;
         wood(side*2.55f,-.18f,-10,.18f,mountain<2?3.85f:1.42f,.18f);
         // rocks.push_back({side*2.55f,startZ-10,.47f});
-        rocks.push_back({side*2.55f,baseZ-10,.47f});
+        if (gate!=noGround) { rocks.push_back({side*2.55f,baseZ-10,.47f}); }
         // 竹林入口不设木栏，长椅移到门内的平地。
         if (mountain==0)
         {
+            ground=Height(side*4.1f,baseZ-7);
+            if (ground==noGround) { continue; }
             wood(side*4.1f,-.08f,-7,.32f,.46f,1.04f);
             wood(side*4.1f,.38f,-7,.40f,.11f,1.16f);
             rocks.push_back({side*4.1f,baseZ-7,.81f});
             continue;
         }
+        ground=Height(side*3.05f,baseZ-14.4f);
         for (int j=0;j<5;j++)
         {
             wood(side*3.05f,-.15f,-11-1.7f*j,.075f,1.08f,.075f);
         }
         for (float h:{.34f,.78f}) { wood(side*3.05f,h,-14.4f,.056f,.09f,3.45f); }
         float x=side*4.5f;
+        ground=Height(x,baseZ+2);
+        if (ground==noGround) { continue; }
         for (float dz:{1.2f,2.8f})
         {
             wood(x,-.1f,dz,.25f,.57f,.08f);
             wood(x+side*.25f,0,dz,.055f,.96f,.07f);
-            rocks.push_back({x,startZ+dz,.64f});
+            rocks.push_back({x,baseZ+dz,.64f});
         }
         for (int j=0;j<3;j++) { wood(x+side*(j-1)*.19f,.46f,2,.084f,.065f,1.1f); }
         wood(x+side*.26f,.69f,2,.05f,.24f,1.1f);
     }
+    ground=gate;
     if (mountain<2)
     {
         wood(0,3.18f,-10,3.34f,.32f,.28f);
         wood(0,2.68f,-10,1.47f,.57f,.14f);
     }
+    ground=sign;
     wood(5.4f,0,-5,.1f,2.25f,.1f);
     wood(5.4f,1.1f,-5,1.15f,1.1f,.08f);
     // rocks.push_back({5.4f,startZ-5,1.34f});
-    rocks.push_back({5.4f,baseZ-5,1.34f});
+    if (sign!=noGround) { rocks.push_back({5.4f,baseZ-5,1.34f}); }
     meshes.push_back(FinishMesh()); kinds.push_back(2);
     if (mountain==1)
     {
         ChaletGable(station,true); ChaletGable(lakeHut,true);
-        Block(lakeHut+Vector3{0,.01f,2.46f},.54f,2.22f,.07f);
+        if (lakeHut.y!=noGround) { Block(lakeHut+Vector3{0,.01f,2.46f},.54f,2.22f,.07f); }
     }
     else if (mountain==3) { ChaletGable(station,true); }
-    else if (mountain==2) { wood(-7,2.97f,-4,3.06f,.39f,2.73f); }
+    else if (mountain==2) { stationWood(-7,2.97f,-4,3.06f,.39f,2.73f); }
     // else { Block({-7,2.97f,startZ-4},3.12f,1.56f,2.84f,.25f); }
-    else { Block({-7,2.97f,baseZ-4},3.12f,1.56f,2.84f,.25f); }
-    wood(-7,.01f,-1.54f,.54f,2.22f,.07f);
+    else if (station.y!=noGround) { Block(station+Vector3{0,2.97f,0},3.12f,1.56f,2.84f,.25f); }
+    stationWood(-7,.01f,-1.54f,.54f,2.22f,.07f);
+    ground=gate;
     if (mountain<2) { wood(0,3.53f,-10,3.49f,.16f,.44f); }
     else
     {
         for (float side:{-1.f,1.f}) { wood(side*2.55f,1.24f,-10,.21f,.08f,.21f); }
     }
     meshes.push_back(FinishMesh()); kinds.push_back(7);
-    for (float x:{-8.65f,-5.35f}) { wood(x,1.12f,-1.56f,.57f,1.03f,.06f); }
-    for (float z:{-5.1f,-3.1f}) { wood(-4.32f,1.1f,z,.045f,1,.58f); }
-    if (mountain==1)
+    for (float x:{-8.65f,-5.35f}) { stationWood(x,1.12f,-1.56f,.57f,1.03f,.06f); }
+    for (float z:{-5.1f,-3.1f}) { stationWood(-4.32f,1.1f,z,.045f,1,.58f); }
+    if (mountain==1 && lakeHut.y!=noGround)
     {
         for (float s:{-1.f,1.f})
         {
@@ -1388,8 +1610,9 @@ void Trailhead(std::vector<Mesh>& meshes,std::vector<int>& kinds)
     }
     if (mountain==4)
     {
-        for (float side:{-1.f,1.f}) { wood(-5.32f+side*.59f,6.58f,-3,.095f,.14f,.12f); }
+        for (float side:{-1.f,1.f}) { stationWood(-5.32f+side*.59f,6.58f,-3,.095f,.14f,.12f); }
     }
+    ground=sign;
     wood(5.4f,1.89f,-4.9f,1,.15f,.035f);
     for (int j=0;j<3;j++) { wood(5.2f,1.3f+j*.16f,-4.9f,.73f-j*.14f,.03f,.035f); }
     meshes.push_back(FinishMesh()); kinds.push_back(3);

@@ -1,5 +1,7 @@
 ﻿#include "Climb.h"
 #include "Landscape.h"
+#include "MountainMesh.h"
+#include "SceneBatch.h"
 #include "Progression.h"
 #include "Settings.h"
 #include "Trial.h"
@@ -65,16 +67,26 @@ std::vector<Marker>& CurrentMarks()
 }
 int markPage=0;
 
-float AltitudeAt(float x,float z)
+bool MarkerGround(const Marker& p,float& y)
 {
-    float end=WorldZ(-106),base=Height(Trail(startZ),startZ);
-    return Clamp((Height(x,z)-base)/(Height(Trail(end),end)-base),0,1);
+    // 没有记录高度的旧标记落到露天表面。已记录楼层的标记禁止跳到洞顶。
+    y=p.y==unknownMarkerY?Height(p.x,p.z):LayerHeight(p.x,p.z,p.y);
+    if (y<-55 || (p.y!=unknownMarkerY && fabsf(y-p.y)>1.f)) { return false; }
+    return CanWalk(p.x,p.z,y) && MeshClear(p.x,p.z,y);
+}
+
+float AltitudeAt(float x,float z,float footY)
+{
+    // float end=WorldZ(-106),base=Height(Trail(startZ),startZ); // 改模后统一使用本局实际高差。
+    // 旧版 Height(x,z) 总取最上层，洞里也会获得山顶海拔。
+    if (footY==unknownMarkerY) { footY=Height(x,z); }
+    return Clamp((footY-baseElevation)/fmaxf(1.f,summitPoint.y-baseElevation),0,1);
 }
 float TravelCost(float x,float z,Marker p)
 {
     // 远距离费用逐渐趋缓，满体力时仍能返回高海拔标记。
     float distance=hypotf(x-p.x,z-p.z);
-    float alt=AltitudeAt(p.x,p.z)*routes[mountain].peak;
+    float alt=AltitudeAt(p.x,p.z,p.y)*routes[mountain].peak;
     float effort=(distance*.085f+alt*.004f+fabsf(alt-run.alt)*.003f)*(1+loadCost*Weight(run.items));
     return ceilf(5+90*effort/(80+effort));
 }
@@ -104,6 +116,10 @@ bool SaveProgress()
     for (bool done:hasBestEnd) { file<<' '<<int(done); }
     file<<'\n';
     WriteProgression(file);
+    // 追加高度段，不改变旧版标记、调查进度的读取顺序。
+    file<<"MarkerY1";
+    for (const auto& list:marks) { for (const Marker& p:list) { file<<' '<<p.y; } }
+    file<<'\n';
     file.close();
     if (file.fail()) { return false; }
     std::error_code error;
@@ -174,6 +190,18 @@ void LoadProgress()
         }
     }
     ReadProgression(file);
+    if (file>>section && section=="MarkerY1")
+    {
+        for (auto& list:marks)
+        {
+            for (Marker& mark:list)
+            {
+                float y;
+                if (!(file>>y) || !std::isfinite(y)) { return; }
+                mark.y=y;
+            }
+        }
+    }
 }
 
 // 仅保存五座山的最快登顶秒数，随试玩目录一起移动。
@@ -240,7 +268,7 @@ void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
         run.items[1]--; run.temp=fminf(37,run.temp+1.4f);
     }
     run.fuel=fmaxf(0,run.fuel-dt);
-    bool nearby=hypotf(x-run.fire.x,z-run.fire.z)<3.5f;
+    bool nearby=hypotf(x-run.fire.x,z-run.fire.z)<3.5f && fabsf(run.footY-run.fire.y)<1.85f;
     if (use[2] && InTrialArea(x+forward.x*1.35f,z+forward.z*1.35f))
     {
         use[2]=false;
@@ -251,7 +279,11 @@ void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
     {
         run.items[2]--;
         run.fire=Vector3{x,0,z}+forward*1.35f;
-        run.fire.y=Height(run.fire.x,run.fire.z);
+        run.fire.y=LayerHeight(run.fire.x,run.fire.z,run.footY);
+        if (fabsf(run.fire.y-run.footY)>1.f || !MeshClear(run.fire.x,run.fire.z,run.fire.y,.2f,.8f))
+        {
+            run.fire={x,run.footY,z};
+        }
         run.fuel=24;
         nearby=true;
     }
@@ -314,14 +346,14 @@ void UpdateClimb(float x,float z,float moved,float dt)
 {
     run.seconds+=dt;
     run.distance+=moved;
-    float end=WorldZ(-106);
+    // float end=WorldZ(-106); // 峰顶可以向任意方向移动。
     // 短场景按主山脊的实际起伏换算游戏海拔，横向走动不重复累计高度。
     /* 旧海拔只取山路中心高度，离开山道后无法反映真实起伏。
     float base=Height(Trail(startZ),startZ);
     float rise=Height(Trail(end),end)-base;
     float ratio=Clamp((Height(Trail(z),z)-base)/rise,0,1);
     */
-    float ratio=AltitudeAt(x,z);
+    float ratio=AltitudeAt(x,z,run.footY);
     int peak=routes[mountain].peak;
     run.alt=std::min(float(peak-1),ratio*peak);
     run.best=fmaxf(run.best,run.alt);
@@ -362,12 +394,13 @@ void UpdateClimb(float x,float z,float moved,float dt)
     float activity=Clamp(moved/fmaxf(.001f,dt*3),0,1);
     float loss=run.cooling*(run.resting?2.65f:1.12f-.32f*activity);
     run.temp=Clamp(run.temp+dt*(run.warm?.26f:-loss),32,37);
-    if (run.drop>=6 || Height(x,z)<-55) { run.falling=true; run.outcome="坠入山谷"; }
+    if (run.drop>=6 || run.footY<-55) { run.falling=true; run.outcome="坠入山谷"; }
     else if (run.energy<=0) { run.outcome="体力耗尽"; }
     else if (run.temp<=32) { run.outcome="严重失温"; }
     // 从任何方向靠近峰顶均可登顶，越过山背不能隔空触发。
     // else if (z<=end+1.4f && fabsf(x-Trail(end))<2.8f)
-    else if (!run.falling && hypotf(x-Trail(end),z-end)<2.5f)
+    else if (!run.falling && hypotf(x-summitPoint.x,z-summitPoint.z)<2.5f &&
+             fabsf(run.footY-Height(x,z))<.1f && fabsf(run.footY-summitPoint.y)<4.f)
     {
         run.best=run.alt=float(peak);
         run.outcome="成功登顶";

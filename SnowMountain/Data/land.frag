@@ -17,9 +17,11 @@ uniform vec3 forestGrid; // 透光图每行层数、最低高度、层间距倒�
 uniform sampler2D ridgeTex;
 // uniform int kind; // 每个三角形使用所属物体的材质。
 flat in int kind;
+in float rockRoof;
 uniform int shadowQuality;
 uniform float eyeBoost;
 uniform vec4 groundArrow; // 中心 XZ、指向山路的单位向量
+uniform float guideHeight;
 uniform vec4 guideTint;
 uniform float mountainHaze;
 uniform float daylightFactor;
@@ -440,7 +442,7 @@ void main(){
     float variation=filteredField(pos*.038)+.48*filteredField(pos*.119);
     // 草甸和腐殖土完全盖住岩层时跳过两级三向岩石采样。
     float altitude=pos.y/biome.x;
-    bool groundOnly=kind==0 && geom.y>.89 && altitude+.13*variation<biome.y-.30;
+    bool groundOnly=kind==0 && rockRoof<.001 && geom.y>.89 && altitude+.13*variation<biome.y-.30;
     vec3 rock=vec3(.42),relief=vec3(0.);
     if(!groundOnly){
         rock=mix(triplanar(stoneTex,fine,w),triplanar(stoneTex,strata,w),.21+.72*broad);
@@ -468,6 +470,7 @@ void main(){
     cover*=frost;
     float icefall=(biome.z==4. && kind==0)?marsh:0.;
     cover=max(cover,icefall*smoothstep(.42,.79,geom.y));
+    cover*=1.-rockRoof;
     if(kind>=2){cover=0.;}
     vec3 snowDetail=vec3(ripples.x,0,ripples.y)*.36*(1.-broad);
     n=normalize(n+mix(relief*.78,snowDetail,cover));
@@ -522,6 +525,7 @@ void main(){
         vec3 meadow=biome.z<.5?vec3(.42):texture(meadowTex,pos.xz*.105).rgb;
         float meadowMask=smoothstep(.56,.88,geom.y)*(1.-smoothstep(biome.y-.29,biome.y-.07,altitude+.13*variation));
         meadowMask*=1.-smoothstep(.02,.35,icefall);
+        meadowMask*=1.-rockRoof;
         // vec3 grass=turf*(.36+2.4*meadow.g)*(.85+.3*grain);
         // 细长的叶纹随像素覆盖率衰减，实体草束渐隐后仍有连续的草甸色带。
         vec3 grass=turf;
@@ -665,6 +669,7 @@ void main(){
     // 晴天只提亮间接光，树冠背光面额外补光，保留雪面高光。
     float clearDay=(1.-smoothstep(.15,.68,cloud))*daylightFactor;
     ambient*=1.+clearDay*(kind==5?.32:.075);
+    ambient*=1.-.76*rockRoof;
     if(kind==5){base+=vec3(.005,.012,.006)*clearDay;}
     direct*=mix(.15,1.,daylightFactor);
     vec3 radiance=base*ambient+((1.-F)*base+3.141593*D*G*F)*direct*vec3(1.09,.946,.78);
@@ -709,7 +714,8 @@ void main(){
     }
     // 直接给地形片元着色，箭头随坡面起伏，不会悬空或与地面争抢深度。
     // 密草会盖住地面，引导仪开启时也在叶片上延续同一处投影。
-    if((kind==0 || kind==8 || kind==9) && dot(groundArrow.zw,groundArrow.zw)>.5){
+    if((kind==0 || kind==8 || kind==9) && dot(groundArrow.zw,groundArrow.zw)>.5 &&
+       abs(pos.y-guideHeight)<1.8 && (kind!=0 || norm.y>.15)){
         vec2 offset=pos.xz-groundArrow.xy;
         float along=dot(offset,groundArrow.zw);
         float side=abs(dot(offset,vec2(-groundArrow.w,groundArrow.z)));

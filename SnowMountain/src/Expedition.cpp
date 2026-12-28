@@ -1,9 +1,11 @@
 #include "Expedition.h"
 #include "Climb.h"
 #include "Landscape.h"
+#include "MountainMesh.h"
 #include "MountainUI.h"
 #include "Progression.h"
 #include "SceneBatch.h"
+#include "TerrainCache.h"
 #include "Trial.h"
 #include "Wind.h"
 #include "raymath.h"
@@ -47,6 +49,98 @@ const FieldJob jobs[5][4]={
 
 FieldTrip trip;
 
+enum class VisitArea { Landmark,Shore,Dry };
+static VisitArea visits[5]{};
+static bool rockSitesAvailable=true;
+
+#ifdef SNOW_TERRAIN_IO
+bool TransferVisitSite(TerrainIO& io)
+{
+    // 这里只保留地形对应的任务类型，不保存任何一局的完成情况。
+    if (mountain==2)
+    {
+        int available=rockSitesAvailable?1:0;
+        if (!io.Field(available)) { return false; }
+        rockSitesAvailable=available!=0;
+        return true;
+    }
+    return io.Field(visits[mountain]);
+}
+#endif
+
+static bool AtWaterLandmark(float z,WaterSection w)
+{
+    if (mountain==0)
+    {
+        // 在跌水下方的浅滩触发，随瀑布位置移动。
+        auto upstream=WaterAt(z-9);
+        return upstream.width>0 && upstream.level-w.level>4.f;
+    }
+    if (mountain==1) { return w.width>9; }
+    return mountain==3 && w.marsh>.46f;
+}
+
+void LocateVisitSite()
+{
+    if (mountain==2)
+    {
+        // 山体削平后若没有两处相隔足够远的碎石，改在两处干地寻找。
+        rockSitesAvailable=false;
+        for (size_t i=1;i<mapRockCount;i++)
+        {
+            if (hypotf(rocks[i].x-rocks[0].x,rocks[i].z-rocks[0].z)>=14)
+            {
+                rockSitesAvailable=true;
+                break;
+            }
+        }
+        return;
+    }
+    if (mountain==4) { return; }
+    auto& area=visits[mountain];
+    area=VisitArea::Dry;
+    // 树石生成后检查两岸是否有可站立的位置，避免在已消失的水域保留任务触发区。
+    for (float s=20;s<springDistance[mountain];s+=waterStep)
+    {
+        float z=startZ-s;
+        auto w=WaterAt(z);
+        if (!w.width) { continue; }
+        bool landmark=AtWaterLandmark(z,w);
+        if (!landmark && area==VisitArea::Shore) { continue; }
+        for (float side:{-1.f,1.f})
+        {
+            for (float offset:{.6f,1.8f,3.f})
+            {
+                float x=w.x+side*(w.width+offset);
+                Vector3 slope;
+                float y=SurfaceAt(x,z,slope);
+                if (fabsf(y-w.level)>=4 || Vector3LengthSqr(slope)>1.8f ||
+                    !CanWalk(x,z,y) || !MeshClear(x,z,y)) { continue; }
+                area=landmark?VisitArea::Landmark:VisitArea::Shore;
+                if (landmark) { return; }
+                break;
+            }
+        }
+    }
+}
+
+FieldJob SceneJob(int id,int index)
+{
+    FieldJob job=jobs[id][index];
+    if (id==2 && job.kind==FindSupplies && !rockSitesAvailable) { job.hint="在两处不同的干地搜寻"; }
+    if (job.kind==VisitSite && visits[id]==VisitArea::Shore)
+    {
+        job.title="水岸调查";
+        job.hint="走到溪流或湖边";
+    }
+    else if (job.kind==VisitSite && visits[id]==VisitArea::Dry)
+    {
+        job.title="山地探险";
+        job.hint="本局徒步行走 40 米";
+    }
+    return job;
+}
+
 void FieldMessage(const char* text)
 {
     // TextFormat 使用循环缓冲，跨帧提示要复制到本局内存。
@@ -76,17 +170,20 @@ static void CheckJobs(float x,float z)
     for (int i=0;i<4;i++)
     {
         if (trip.done[i]) { continue; }
-        auto& job=jobs[mountain][i];
+        auto job=SceneJob(mountain,i);
         bool complete=JobProgress(job)>=job.target;
         // 只为尚未完成的到访委托查询水面，离开溪谷后不再每帧取地形高度。
         if (job.kind==VisitSite)
         {
-            float s=startZ-z;
-            if (s<0 || s>springDistance[mountain]) { continue; }
-            WaterSection w=WaterAt(z);
-            bool nearWater=w.width>0 && fabsf(x-w.x)<w.width+4.5f && fabsf(Height(x,z)-w.level)<4;
-            complete=nearWater && ((mountain==0 && s>38 && s<46.7f) ||
-                (mountain==1 && w.width>9 && s<76) || (mountain==3 && w.marsh>.46f));
+            // 原瀑布判定 s>38 && s<46.7f 绑定旧山体，改用实际水位差。
+            if (visits[mountain]==VisitArea::Dry) { complete=run.distance>=40; }
+            else
+            {
+                WaterSection w=WaterAt(z);
+                bool nearWater=w.width>0 && fabsf(x-w.x)<w.width+4.5f && fabsf(run.footY-w.level)<4 &&
+                               fabsf(Height(x,z)-run.footY)<.1f;
+                complete=nearWater && (visits[mountain]==VisitArea::Shore || AtWaterLandmark(z,w));
+            }
         }
         if (!complete) { continue; }
         // 本局只发一次。结算、打开手记和读图鉴都不会再次发放。
@@ -112,21 +209,23 @@ static void CheckJobs(float x,float z)
 void ToggleCamp(float x,float z,Vector3 forward)
 {
     if (run.camping) { run.camping=false; run.resting=false; return; }
-    if (InWater(x,z)) { NotifyClimb("离开水面再搭帐篷"); return; }
+    if (InWater(x,z) && fabsf(Height(x,z)-run.footY)<.1f) { NotifyClimb("离开水面再搭帐篷"); return; }
     Vector3 right{-forward.z,0,forward.x};
     for (float side:{1.f,-1.f})
     {
-        Vector3 p=Vector3{x,0,z}+forward*1.65f+right*(1.85f*side),slope;
-        p.y=SurfaceAt(p.x,p.z,slope);
-        if (fabsf(p.y-Height(x,z))>1.05f) { continue; }
+        Vector3 p=Vector3{x,0,z}+forward*1.65f+right*(1.85f*side);
+        p.y=LayerHeight(p.x,p.z,run.footY);
+        if (fabsf(p.y-run.footY)>1.05f) { continue; }
         bool clear=true;
         for (float dx:{-.79f,0.f,.79f})
         {
             for (float dz:{-1.f,0.f,1.f})
             {
                 Vector3 v=p+right*dx+forward*dz;
-                if (InTrialArea(v.x,v.z) || InWater(v.x,v.z) || !CanWalk(v.x,v.z) || fabsf(SurfaceAt(v.x,v.z,slope)-p.y)>.54f ||
-                    (run.fuel>0 && hypotf(v.x-run.fire.x,v.z-run.fire.z)<.62f)) { clear=false; }
+                v.y=LayerHeight(v.x,v.z,p.y);
+                if (InTrialArea(v.x,v.z) || fabsf(v.y-p.y)>.54f || !CanWalk(v.x,v.z,v.y) ||
+                    (InWater(v.x,v.z) && fabsf(Height(v.x,v.z)-v.y)<.1f) || !MeshClear(v.x,v.z,v.y,.23f,1.45f) ||
+                    (run.fuel>0 && Vector3Distance(v,run.fire)<.62f)) { clear=false; }
             }
         }
         if (!clear) { continue; }
@@ -157,8 +256,8 @@ void DrawTent(float daylight,int& triangles)
     Vector3 base[4];
     for (int i=0;i<4;i++)
     {
-        Vector3 v=(i<2?front:back)+r*(i%2?.79f:-.79f),slope;
-        v.y=SurfaceAt(v.x,v.z,slope)-.08f;
+        Vector3 v=(i<2?front:back)+r*(i%2?.79f:-.79f);
+        v.y=LayerHeight(v.x,v.z,p.y)-.08f;
         base[i]=v;
     }
     for (int i=0;i<2;i++)
@@ -176,7 +275,7 @@ static bool ByRock(float x,float z)
     for (size_t i=0;i<mapRockCount;i++)
     {
         auto& rock=rocks[i];
-        if (hypotf(x-rock.x,z-rock.z)<rock.r+4) { return true; }
+        if (hypotf(x-rock.x,z-rock.z)<rock.r+4 && fabsf(rock.base-run.footY)<4) { return true; }
     }
     return false;
 }
@@ -211,7 +310,7 @@ static void SearchSpot(float x,float z)
 {
     trip.spots.push_back({x,z});
     bool shore=InWater(x,z,4);
-    bool stone=mountain==2 && ByRock(x,z);
+    bool stone=mountain==2 && (!rockSitesAvailable || ByRock(x,z));
     bool meadow=run.alt<profiles[mountain].woods*routes[mountain].peak;
     if (!run.trial && ((mountain==1 && meadow) || (mountain==2 && stone) || (mountain==4 && run.alt>=2700))) { trip.finds++; }
     // 沿水可找引火物，林下更常找到食物，高处以暖饮为主。
@@ -237,9 +336,9 @@ void UpdateField(float x,float z,float moved,float dt,bool locked,Vector3 forwar
     {
         // 只在视线前方有落脚点时出现实物，绕过水面、陡坡和树石。
         Vector3 spot=Vector3{x,0,z}+forward*9.f+Vector3{-forward.z,0,forward.x}*.75f,slope;
-        spot.y=SurfaceAt(spot.x,spot.z,slope);
-        if (!InTrialArea(spot.x,spot.z) && !NearTrialSign(spot.x,spot.z) && CanWalk(spot.x,spot.z) && !InWater(spot.x,spot.z,.45f) &&
-            Vector3LengthSqr(slope)<.29f && fabsf(spot.y-Height(x,z))<6)
+        if (FloorAt(spot.x,spot.z,run.footY+6,spot.y,slope) && !InTrialArea(spot.x,spot.z) &&
+            !NearTrialSign(spot.x,spot.z) && CanWalk(spot.x,spot.z,spot.y) && !InWater(spot.x,spot.z,.45f) &&
+            Vector3LengthSqr(slope)<.29f && fabsf(spot.y-run.footY)<6 && MeshClear(spot.x,spot.z,spot.y))
         {
             int event=GetRandomValue(0,2);
             if (event==trip.lastEvent) { event=(event+1)%3; }
@@ -250,7 +349,7 @@ void UpdateField(float x,float z,float moved,float dt,bool locked,Vector3 forwar
         else { trip.nextEvent=run.distance+2; }
     }
     trip.atEvent=trip.event>=0 && hypotf(x-trip.eventPlace.x,z-trip.eventPlace.z)<4 &&
-        fabsf(Height(x,z)-trip.eventPlace.y)<2;
+        fabsf(run.footY-trip.eventPlace.y)<2;
     if (!available || trip.atEvent || NearTrialSign(x,z) || moved>.0001f || !IsKeyDown(KEY_X)) { trip.search=0; }
     else
     {

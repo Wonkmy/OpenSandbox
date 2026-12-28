@@ -1,4 +1,5 @@
 #include "Biomes.h"
+#include "MountainMesh.h"
 #include "Trial.h"
 #include "raymath.h"
 #include <algorithm>
@@ -67,7 +68,7 @@ static void MeadowFlowers(Vector3 center,float height)
         float x=center.x+(Random01()-.5f)*1.85f,z=center.z+(Random01()-.5f)*1.85f;
         Vector3 slope;
         float y=SurfaceAt(x,z,slope);
-        if (InWater(x,z) || Vector3LengthSqr(slope)>1.15f || fabsf(y-center.y)>.65f) { continue; }
+        if (InWater(x,z) || NearBuilding(x,z) || Vector3LengthSqr(slope)>1.15f || fabsf(y-center.y)>.65f) { continue; }
         if (IceTongue(x,z)>.08f) { continue; }
         if (mountain==0 && z<startZ+12 && startZ-z<30 && fabsf(x-Trail(z))<1.36f) { continue; }
         if (hypotf(x,z-startZ)<6.8f || (z<startZ+12 && startZ-z<19 && fabsf(x-Trail(z))<1.35f)) { continue; }
@@ -99,7 +100,7 @@ static void AlpineFlowers()
             float x=center.x+1.46f*Hash(seed,i),z=startZ-center.y+.92f*Hash(i,seed);
             Vector3 slope;
             float y=SurfaceAt(x,z,slope);
-            if (InWater(x,z,.28f) || NearChalet(x,z) || Vector3LengthSqr(slope)>.63f) { continue; }
+            if (InWater(x,z,.28f) || NearBuilding(x,z,.5f) || Vector3LengthSqr(slope)>.63f) { continue; }
             float h=.54f+.19f*Hash(seed+2,i);
             Vector3 foot{x,y-.035f,z},axis{.083f*Hash(i,seed+7),h,.077f*Hash(seed+9,i)};
             Vector3 stem{.009f,0,.002f};
@@ -176,7 +177,7 @@ static void GroundCover(float bladeHeight)
     if (mountain==1) { AlpineFlowers(); }
     constexpr int rows[]={18,21,15,18,14};
     // 原 s=-22..length、cell=-22..22 只覆盖中央 176 米。全山分块，先筛除雪线和岩壁。
-    Rectangle region=MountainBounds(mountain);
+    Rectangle region=SurfaceBounds();
     grassSeeds.reserve(size_t(3100*rows[mountain]*rows[mountain]));
     for (float s=startZ-region.y-region.height;s<startZ-region.y;s+=4)
     {
@@ -186,7 +187,7 @@ static void GroundCover(float bladeHeight)
             Vector3 grade;
             float ground=SurfaceAt(cx,cz,grade);
             if (ground>profile.rise*(profile.snow-.065f)+5 || ground<-10 ||
-                Vector3LengthSqr(grade)>4 || MountainInset(mountain,cx,s+2)<1) { continue; }
+                Vector3LengthSqr(grade)>4 || !OnMountain(cx,cz,1)) { continue; }
             // 基地草甸保持原密度，远处按湿度成片生长，保留原来的分块剔除与距离分级。
             float lowland=1-Smooth(85,188,hypotf(cx,s-53));
             float moisture=Smooth(-.45f,.47f,Noise(cx*.026f,cz*.031f));
@@ -203,8 +204,8 @@ static void GroundCover(float bladeHeight)
                 float z=startZ-s-4*(k/n+.08f+.84f*Random01())/n;
                 float fromCamp=hypotf(x,z-startZ);
                 // bool insideHut=x>-10.2f && x<-3.9f && z>startZ-7 && z<startZ-.8f;
-                bool insideHut=x>-10.2f && x<-3.9f && z>CampZ()-7 && z<CampZ()-.8f;
-                if (NearChalet(x,z)) { continue; }
+                // 旧版只排除固定站房矩形，现在按本局实际建筑位置留出空地。
+                bool insideHut=NearBuilding(x,z,.15f);
                 // if (fromCamp<6.5f || insideHut || InWater(x,z,.05f)) { continue; }
                 if (hypotf(x,z-CampZ())<6.5f || insideHut || InWater(x,z,.05f)) { continue; }
                 float verge=1;
@@ -275,6 +276,7 @@ static void GroundCover(float bladeHeight)
         // 同一段河岸的几株香蒲放在一组，避免包围盒横跨整条河。
         float z=startZ-21-((i/6)+Random01())/65.f*(springDistance[mountain]-23);
         auto w=WaterAt(z);
+        if (!w.width) { continue; }
         // 急流和冰碛岸没有高大的香蒲，秋林主要在缓流湿地长芦苇。
         if (mountain==4 || (mountain==2 && fabsf(startZ-z-45)>8)) { continue; }
         if (mountain==3 && w.marsh<.32f && i%4!=0) { continue; }
@@ -374,7 +376,9 @@ static void BambooGrove(std::vector<Mesh>& meshes,std::vector<int>& kinds)
             Vector3 out=Radial(i*1.95f+j*2.4f);
             Vector3 p=Vector3{x,0,z}+out*(.17f+Random01()*.89f),slope;
             p.y=SurfaceAt(p.x,p.z,slope);
-            if (fabsf(p.x-Trail(p.z))<1.67f || InWater(p.x,p.z,.2f) || Vector3LengthSqr(slope)>1.65f) { continue; }
+            if (fabsf(p.x-Trail(p.z))<1.67f || NearBuilding(p.x,p.z,.4f) ||
+                InWater(p.x,p.z,.2f) || Vector3LengthSqr(slope)>1.65f) { continue; }
+            if (!MeshClear(p.x,p.z,p.y,.12f,15.f)) { continue; }
             bool occupied=false;
             for (const auto& r:rocks)
             {
@@ -384,7 +388,7 @@ static void BambooGrove(std::vector<Mesh>& meshes,std::vector<int>& kinds)
             if (occupied) { continue; }
             if (int(sprays.size())==firstSpray) { trees.push_back(p); }
             float h=7.4f+Random01()*7.3f,r=.046f+.069f*Random01();
-            rocks.push_back({p.x,p.z,r+.19f});
+            rocks.push_back({p.x,p.z,r+.19f,h});
             Vector3 bend=out*(.46f+Random01()*.94f)+Vector3{-side*(.38f+Random01()*2.45f),0,0};
             Vector3 axis=out*(.036f+.071f*Random01())+Vector3{0,1,0};
             auto stem=[&](float t){return p+axis*(h*t)+bend*(t*t*t);};
@@ -464,17 +468,21 @@ static void BambooGrove(std::vector<Mesh>& meshes,std::vector<int>& kinds)
     {
         float z=startZ-1-26*Random01();
         float x=Trail(z)+(i%2?1.f:-1.f)*(.79f+.48f*Random01());
+        size_t firstLeaf=points.size();
         for (int j=0;j<6;j++)
         {
             Vector3 a{x+.34f*Hash(i,j),0,z+.56f*Hash(j,i)},slope;
             a.y=SurfaceAt(a.x,a.z,slope)+.009f;
+            if (Vector3LengthSqr(slope)>2) { continue; }
             Vector3 d=Radial(2*PI*Random01())*(.105f+.16f*Random01());
             Vector3 side=Vector3{-d.z,0,d.x}*.106f;
             side.y=Vector3DotProduct(side,slope);
             Vector3 b=a+d;
             b.y=SurfaceAt(b.x,b.z,slope)+.011f;
+            if (fabsf(a.y-b.y)>.36f) { continue; }
             Frond(a,b,side,{.79f,.678f},{.79f,.509f},{.037f,0},0,0);
         }
+        if (points.size()==firstLeaf) { continue; }
         FinishObject();
         objectParts.back().farDistance=20;
     }
@@ -516,8 +524,9 @@ static void ScenicForest(std::vector<Mesh>& meshes,std::vector<int>& kinds)
                 {1.9f,31.4f},{-37.8f,40.5f},{3.6f,47.9f}};
             x=pine[i].x; s=pine[i].y; z=startZ-s;
         }
-        if (MountainInset(mountain,x,s)<3 || hypotf(x,s)<13 || hypotf(x,z-CampZ())<12 ||
-            (s>-18 && s<24 && fabsf(x)<4.1f) || InWater(x,z,1.22f) || NearChalet(x,z)) { continue; }
+        if (!OnMountain(x,z,3) || hypotf(x,s)<13 || hypotf(x,z-CampZ())<12 ||
+            (s>-18 && s<24 && fabsf(x)<4.1f) || InWater(x,z,1.22f) || NearBuilding(x,z,1) ||
+            hypotf(x-summitPoint.x,z-summitPoint.z)<5) { continue; }
         if (TrialLookout(x,z,.9f)) { continue; }
         // 溪谷由竹林逐渐过渡到阔叶林，保留外围大树的遮阴。
         if (jungle && s>-18 && s<53 && fabsf(x-Trail(z))<13+5*Noise(x*.13f,z*.1f)) { continue; }
@@ -545,10 +554,17 @@ static void ScenicForest(std::vector<Mesh>& meshes,std::vector<int>& kinds)
         if (lakeside) { h=14.8f+2.9f*Hash(i,7); }
         if (mountain==2) { h*=.66f; }
         if (mountain==4) { h*=.55f*(1-.49f*Smooth(12,77,y)); }
+        // 树干不能穿过悬岩。树根的四个支点都要在同一小片地面，避开断口。
+        float radius=h*(jungle?.027f:.019f);
+        if (!MeshClear(x,z,y,radius,h)) { continue; }
+        for (Vector2 d:{Vector2{1,0},Vector2{-1,0},Vector2{0,1},Vector2{0,-1}})
+        {
+            if (fabsf(Height(x+d.x*radius,z+d.y*radius)-y)>radius*1.6f+.08f) { blocked=true; break; }
+        }
+        if (blocked) { continue; }
         Vector3 p{x,y,z};
         trees.push_back(p); heights.push_back(h);
-        float radius=h*(jungle?.027f:.019f);
-        rocks.push_back({x,z,radius+.23f});
+        rocks.push_back({x,z,radius+.23f,h});
         // Vector3 lean=Radial(float(i)*2.4f)*(jungle?.067f:.013f);
         // Vector3 trunk=Vector3{0,1,0}+lean;
         int index=int(trees.size())-1;
@@ -565,6 +581,7 @@ static void ScenicForest(std::vector<Mesh>& meshes,std::vector<int>& kinds)
                 Vector3 tip=p+d*(radius*(5.1f+1.5f*Hash(j+1,index)))+Vector3{-d.z,0,d.x}*.16f;
                 mid.y=SurfaceAt(mid.x,mid.z,slope)+.025f;
                 tip.y=SurfaceAt(tip.x,tip.z,slope)-.06f;
+                if (fabsf(mid.y-y)>1.2f || fabsf(tip.y-mid.y)>1.5f) { continue; }
                 Limb(p+trunk*radius*1.6f,mid,radius*.80f,radius*.32f,5);
                 Limb(mid,tip,radius*.34f,.015f,4);
                 if (j%2==0)
@@ -582,7 +599,7 @@ static void ScenicForest(std::vector<Mesh>& meshes,std::vector<int>& kinds)
                 Vector3 d=Radial(index*2.4f+k*1.257f);
                 Vector3 foot=p+d*(radius*(3.1f+.36f*k));
                 foot.y=SurfaceAt(foot.x,foot.z,slope)-.23f;
-                Limb(foot,p+trunk*(radius*4),.14f,radius*.64f,3);
+                if (fabsf(foot.y-y)<1.8f) { Limb(foot,p+trunk*(radius*4),.14f,radius*.64f,3); }
                 Vector3 branch=p+(trunk*(.63f+.037f*k)+d*.146f)*h;
                 Limb(p+trunk*(h*(.46f+.043f*k)),branch,radius*.52f,.041f,4);
                 if ((i+k)%5==0)
@@ -702,8 +719,8 @@ static void ScenicForest(std::vector<Mesh>& meshes,std::vector<int>& kinds)
         }
         if (jungle && s>-14 && s<29 && fabsf(x-Trail(z))<1.55f) { continue; }
         // if (s<8 || (s<19 && fabsf(x-Trail(z))<1.6f) || InWater(x,z,.16f) || NearChalet(x,z)) { continue; }
-        if (MountainInset(mountain,x,s)<2 || hypotf(x,z-CampZ())<7 || (s>-13 && s<19 && fabsf(x-Trail(z))<1.6f) ||
-            InWater(x,z,.16f) || NearChalet(x,z)) { continue; }
+        if (!OnMountain(x,z,2) || hypotf(x,z-CampZ())<7 || (s>-13 && s<19 && fabsf(x-Trail(z))<1.6f) ||
+            InWater(x,z,.16f) || NearBuilding(x,z,.4f)) { continue; }
         if (IceTongue(x,z)>.08f) { continue; }
         Vector3 slope;
         float y=SurfaceAt(x,z,slope);
@@ -881,7 +898,7 @@ void Woodland(std::vector<Mesh>& meshes,std::vector<int>& kinds)
         }
         float z=startZ-s,y=Height(x,z);
         if (hypotf(x,z-CampZ())<9 || y<-9 || y>profile.rise*(profile.snow-.1f) ||
-            MountainInset(mountain,x,s)<2) { continue; }
+            !OnMountain(x,z,2)) { continue; }
         float scale=1-.45f*Smooth(profile.woods-.14f,profile.snow,y/profile.rise);
         bool flowerPatch=Random01()<g.bloomChance;
         size_t first=points.size();
@@ -892,10 +909,10 @@ void Woodland(std::vector<Mesh>& meshes,std::vector<int>& kinds)
             if (hypotf(px,pz-CampZ())<9 || (pz<startZ+12 && pz>startZ-18 && fabsf(px)<1.8f)) { continue; }
             Vector3 slope;
             float py=SurfaceAt(px,pz,slope);
-            if (mountain>=2 && Vector3LengthSqr(slope)>1.62f) { continue; }
+            if (Vector3LengthSqr(slope)>(mountain>=2?1.62f:2.25f)) { continue; }
             if (IceTongue(px,pz)>.08f) { continue; }
             if (InWater(px,pz)) { continue; }
-            if (NearChalet(px,pz)) { continue; }
+            if (NearBuilding(px,pz,.4f)) { continue; }
             if (fabsf(py-y)>.79f) { continue; }
             bool bush=j==0 && (i<2 || Random01()<g.bushChance) && (pz<startZ-18 || fabsf(px)>2.4f);
             Undergrowth({px,py,pz},bush,flowerPatch && j<3,(bush?g.shrub:g.grass)*scale);

@@ -1,6 +1,7 @@
 #include "SceneBatch.h"
 #include "Biomes.h"
 #include "Landscape.h"
+#include "MountainMesh.h"
 #include "RenderStats.h"
 #include "Settings.h"
 #include "raymath.h"
@@ -17,12 +18,14 @@ static unsigned CellKey(int x,int z)
 {
     return (unsigned(x)<<16) | (unsigned(z)&65535u);
 }
-void IndexObstacles()
+void IndexObstacles(bool useSavedHeight)
 {
     obstacleCells.clear();
     for (int i=0;i<int(rocks.size());i++)
     {
-        const auto& r=rocks[i];
+        auto& r=rocks[i];
+        if (!useSavedHeight) { r.base=Height(r.x,r.z); }
+        if (r.base==noGround) { continue; }
         for (int z=int(floorf((r.z-r.r)/8));z<=int(floorf((r.z+r.r)/8));z++)
         {
             for (int x=int(floorf((r.x-r.r)/8));x<=int(floorf((r.x+r.r)/8));x++)
@@ -34,7 +37,7 @@ void IndexObstacles()
 }
 
 // 玩家、动物和露营点共用上方的碰撞索引。
-bool CanWalk(float x,float z)
+bool CanWalk(float x,float z,float feet)
 {
     // 去掉路线前后及两侧的空气墙，只保留场景实体碰撞。
     // if (z>32 || z<WorldZ(-106)-.3f || fabsf(x-Trail(z))>9) { return false; }
@@ -44,6 +47,8 @@ bool CanWalk(float x,float z)
     for (int i:cell->second)
     {
         const auto& r=rocks[i];
+        // 角色只与身体高度范围内的树石相撞。动物沿用原来的露天平面检查。
+        if (feet!=1e30f && (feet+1.85f<r.base || feet>r.base+r.height)) { continue; }
         float dx=x-r.x,dz=z-r.z;
         if (dx*dx+dz*dz<r.r*r.r) { return false; }
     }
@@ -74,13 +79,14 @@ static float GroveShade(float x,float z)
 }
 
 // 每座山一张顶点表，材质编号跟随顶点。32 位索引可跨越原来每张网格的 65535 限制。
-struct LandVertex { Vector3 position,normal; Vector2 uv; float kind; };
+// LandVertex 已移至 SceneBatch.h，开发缓存和上传共用布局。
 LandscapeBatch landscapeBatch;
 static unsigned meadowVao=0,meadowBuffer=0;
 static std::vector<GrassSeed> visibleGrass;
 
 void ReleaseLandscape()
 {
+    ClearMountainMesh();
     if (meadowVao)
     {
         rlUnloadVertexArray(meadowVao);
@@ -136,10 +142,10 @@ static void AppendDistantGround(DrawPart& part,const std::vector<LandVertex>& ve
     part.farCount=int(indices.size())-part.farFirst;
 }
 
-void UploadLandscape(std::vector<Mesh>& meshes,const std::vector<int>& kinds)
+void PrepareLandscape(std::vector<Mesh>& meshes,const std::vector<int>& kinds,LandscapeBuffers& buffers)
 {
-    std::vector<LandVertex> vertices;
-    std::vector<unsigned> indices;
+    auto& vertices=buffers.vertices;
+    auto& indices=buffers.indices;
     int vertexCount=0,indexCount=0;
     for (const Mesh& m:meshes)
     {
@@ -152,6 +158,7 @@ void UploadLandscape(std::vector<Mesh>& meshes,const std::vector<int>& kinds)
     for (size_t i=0;i<meshes.size();i++)
     {
         Mesh& m=meshes[i];
+        bool sculpted=i==0 && HasMountainMesh();
         unsigned base=unsigned(vertices.size());
         for (int j=0;j<m.vertexCount;j++)
         {
@@ -163,7 +170,15 @@ void UploadLandscape(std::vector<Mesh>& meshes,const std::vector<int>& kinds)
             {
                 uv.y=fmaxf(uv.y,GroveShade(p[0],p[2]));
             }
-            vertices.push_back({{p[0],p[1],p[2]},{n[0],n[1],n[2]},uv,float(kinds[i])});
+            // 在加载期烘焙岩顶遮挡。14 在顶点着色器中还原为地形材质，不增加绘制批次。
+            int material=kinds[i];
+            if (sculpted)
+            {
+                float roof;
+                Vector3 slope;
+                if (MeshFloor(p[0],p[2],INFINITY,roof,slope) && roof-p[1]>.6f) { material=14; }
+            }
+            vertices.push_back({{p[0],p[1],p[2]},{n[0],n[1],n[2]},uv,float(material)});
         }
         // 树石按相邻区域排列，减少可见片段之间的间断。地形本身已按块排列。
         auto& parts=meshParts[i];
@@ -184,7 +199,8 @@ void UploadLandscape(std::vector<Mesh>& meshes,const std::vector<int>& kinds)
             if (kinds[i]==11 || part.farFirst>=0) { part.farFirst=part.first; }
             for (int j=first;j<first+part.count;j++)
             {
-                indices.push_back(base+(m.indices?m.indices[j]:j));
+                if (sculpted) { indices.push_back(base+MountainIndex(j)); }
+                else { indices.push_back(base+(m.indices?m.indices[j]:j)); }
             }
         }
         if (kinds[i]==0) { landscapeBatch.groundCount=int(indices.size()); }
@@ -199,8 +215,20 @@ void UploadLandscape(std::vector<Mesh>& meshes,const std::vector<int>& kinds)
     for (size_t i=0;i<meshes.size();i++)
     {
         if (kinds[i]!=0) { continue; }
-        for (auto& part:meshParts[i]) { AppendDistantGround(part,vertices,indices); }
+        // 自由拓扑和边缘被裁过的块不能按固定行宽重建远景索引。
+        if (i==0 && HasMountainMesh()) { continue; }
+        for (auto& part:meshParts[i])
+        {
+            if (part.count==groundTile*groundTile*6) { AppendDistantGround(part,vertices,indices); }
+        }
     }
+}
+
+void UploadLandscape(const LandscapeBuffers& buffers)
+{
+    const auto& vertices=buffers.vertices;
+    const auto& indices=buffers.indices;
+    auto& batch=landscapeBatch;
     batch.vao=rlLoadVertexArray();
     rlEnableVertexArray(batch.vao);
     batch.vertices=rlLoadVertexBuffer(vertices.data(),int(vertices.size()*sizeof(LandVertex)),false);

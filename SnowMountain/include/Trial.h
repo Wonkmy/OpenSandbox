@@ -20,6 +20,7 @@ bool InTrialArea(float x,float z);
 bool TrialLookout(float x,float z,float radius);
 bool NearTrialSign(float x,float z);
 void BuildTrialArea(std::vector<Mesh>& meshes,std::vector<int>& kinds);
+void PrepareTrialBoard();
 void DrawTrialSign(int& triangles,float daylight);
 void ReleaseTrialSign();
 bool DrawTrialNotice();

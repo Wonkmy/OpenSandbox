@@ -9,6 +9,7 @@ uniform mat4 mvp;
 // uniform int kind; // 同一批次内按顶点区分材质，避免切换绘制状态。
 layout(location=4) in float sceneKind;
 flat out int kind;
+out float rockRoof;
 uniform vec4 floraMotion; // 玩家 XZ、场景时间、风力
 uniform vec2 floraTrail;  // 滞后的玩家位置，让拨开的草丛逐渐回弹
 uniform vec3 eye;
@@ -59,6 +60,9 @@ void meadowBlade(){
 
 void main(){
     kind=int(sceneKind);
+    // 主山体洞内顶点与露天地表共用原材质，遮蔽在洞口连续插值。
+    rockRoof=kind==14?1.:0.;
+    if(kind==14){kind=0;}
     pos=vertexPosition;
     norm=vertexNormal;
     across=vertexTexCoord.x;

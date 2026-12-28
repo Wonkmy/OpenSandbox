@@ -200,7 +200,7 @@ static void DrawJobs(int id,bool active)
         TextFormat("已记录 %d / 4    每次出发可重新完成委托",CompletedJobs(id)),18,teal);
     for (int i=0;i<5;i++)
     {
-        FieldJob job=i<4?jobs[id][i]:FieldJob{VisitSite,1,summitReward,"登顶","自行寻找路线，靠近山顶的橙色峰旗"};
+        FieldJob job=i<4?SceneJob(id,i):FieldJob{VisitSite,1,summitReward,"登顶","自行寻找路线，靠近山顶的橙色峰旗"};
         float y=202.f+i*72;
         bool done=active && i<4 && trip.done[i];
         bool selected=active && trip.tracked==i;
@@ -404,7 +404,7 @@ void DrawFieldHUD(bool hud,bool handheld,float x,float z)
     else if (!trip.folded)
     {
         bool summit=trip.tracked==4;
-        auto& job=jobs[mountain][summit?0:trip.tracked];
+        auto job=SceneJob(mountain,summit?0:trip.tracked);
         Label(left+15,y+36,summit?"登顶":job.title,20,gold);
         if (!summit && job.kind!=VisitSite)
         {

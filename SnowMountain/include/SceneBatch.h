@@ -10,10 +10,19 @@ struct LandscapeBatch
 };
 extern LandscapeBatch landscapeBatch;
 
-void IndexObstacles();
-bool CanWalk(float x,float z);
+// 将 CPU 合批和显存上传分开。缓存只保留顶点、索引等数据，不保留显卡对象。
+struct LandVertex { Vector3 position,normal; Vector2 uv; float kind; };
+struct LandscapeBuffers
+{
+    std::vector<LandVertex> vertices;
+    std::vector<unsigned> indices;
+};
+
+void IndexObstacles(bool useSavedHeight=false);
+bool CanWalk(float x,float z,float feet=1e30f);
 void ReleaseLandscape();
-void UploadLandscape(std::vector<Mesh>& meshes,const std::vector<int>& kinds);
+void PrepareLandscape(std::vector<Mesh>& meshes,const std::vector<int>& kinds,LandscapeBuffers& buffers);
+void UploadLandscape(const LandscapeBuffers& buffers);
 void DrawShadowBatch(Shader depth,Matrix vp,int count);
 void DrawMeadow(Vector3 eye,int& triangles,int& vertexCount,int& meshCount);
 void DrawLandscape(Vector3 eye,const std::vector<Mesh>& meshes,const std::vector<int>& kinds,

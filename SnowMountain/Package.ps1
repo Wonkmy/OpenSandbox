@@ -28,9 +28,32 @@ try {
     # & cl.exe @flags Summit.res /std:c++20 /EHsc "/I$root" "$PSScriptRoot\main.cpp" @objects "/Fe:$bin\SnowMountain.exe" /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup /OPT:REF /OPT:ICF opengl32.lib winmm.lib gdi32.lib user32.lib shell32.lib
     [xml]$project=Get-Content -LiteralPath "$root\SnowMountain.vcxproj" -Raw -Encoding UTF8
     $gameSources=$project.Project.ItemGroup.ClCompile | Where-Object { $_.Include } | ForEach-Object { Join-Path $root $_.Include }
-    & cl.exe @flags Summit.res /std:c++20 /EHsc "/I$root" "/I$PSScriptRoot\include" @gameSources @objects "/Fe:$bin\SnowMountain.exe" /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup /OPT:REF /OPT:ICF opengl32.lib winmm.lib gdi32.lib user32.lib shell32.lib
+    # 工具留在工作目录，不随包分发。始终从项目原始 OBJ 生成五座山与后三座的试玩版本。
+    $baker=Join-Path $work 'SnowTerrainBaker.exe'
+    $terrain=Join-Path $bin 'SnowMountain\Data\Terrain'
+    & cl.exe @flags /DSNOW_TERRAIN_BAKER /std:c++20 /EHsc "/I$root" "/I$PSScriptRoot\include" @gameSources @objects "/Fe:$baker" /link /SUBSYSTEM:CONSOLE /OPT:REF /OPT:ICF opengl32.lib winmm.lib gdi32.lib user32.lib shell32.lib
+    if ($LASTEXITCODE) { throw '场景预计算工具编译失败' }
+    Push-Location -LiteralPath "$PSScriptRoot\Data"
+    try {
+        & $baker $terrain
+        if ($LASTEXITCODE) { throw '场景预计算失败，已停止打包' }
+    } finally { Pop-Location }
+    foreach ($id in 1..5) {
+        $names=@("mountain_0$id.smt")
+        if ($id -ge 3) { $names+="mountain_0$id.trial.smt" }
+        foreach ($name in $names) {
+            $asset=Get-Item -LiteralPath (Join-Path $terrain $name) -ErrorAction Stop
+            if (!$asset.Length) { throw "预计算场景为空 $name" }
+        }
+    }
+    & cl.exe @flags /DSNOW_PACKED_TERRAIN Summit.res /std:c++20 /EHsc "/I$root" "/I$PSScriptRoot\include" @gameSources @objects "/Fe:$bin\SnowMountain.exe" /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup /OPT:REF /OPT:ICF opengl32.lib winmm.lib gdi32.lib user32.lib shell32.lib
     if ($LASTEXITCODE) { throw 'SnowMountain 编译失败' }
-    Copy-Item -LiteralPath "$PSScriptRoot\Data" -Destination "$bin\SnowMountain" -Recurse
+    # 原 Copy-Item 复制整个 Data 会带上可编辑 OBJ。只复制其他运行时资源。
+    Get-ChildItem -LiteralPath "$PSScriptRoot\Data" | Where-Object {
+        $_.Name -notin @('Mountains','Terrain','TerrainCache') -and $_.Extension -ne '.obj'
+    } | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination "$bin\SnowMountain\Data" -Recurse
+    }
     Copy-Item -LiteralPath "$PSScriptRoot\试玩说明.txt","$PSScriptRoot\CREDITS.md" -Destination $bin
     Copy-Item -LiteralPath "$lib\..\LICENSE" -Destination "$bin\raylib-LICENSE.txt"
     $archive=Join-Path $root 'out\雪境之巅_单机试玩版_地标更新_Win64.zip'
