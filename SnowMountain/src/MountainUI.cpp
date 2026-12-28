@@ -1,5 +1,6 @@
 #include "MountainUI.h"
 #include "MountainMap.h"
+#include "Progression.h"
 #include "BaseShop.h"
 #include "Climb.h"
 #include "Landscape.h"
@@ -530,7 +531,7 @@ static void DrawGuide()
     // Label(327,516,"坠崖、体力耗尽或体温降至 32°C 将失败。登顶奖励 30 金币。",18,gold);
     Label(327,482,"M 停步 1 秒后看地图    F 标记    G 消耗体力传送    V 峰顶方位    L 头灯（耗电）",16,teal);
     Label(327,504,"J 委托和图鉴    T 收起追踪    C 摄影    B 露营    X 长按搜寻或调查奇遇",16,teal);
-    Label(327,526,"坠崖、体力耗尽或体温降至 32°C 将失败。登顶奖励 30 金币。",16,gold);
+    Label(327,526,"坠崖、体力耗尽或体温降至 32°C 将失败。徒步登顶奖励 30 金币。",16,gold);
     if (Button(490,551,300,54,"返回",true) || IsKeyPressed(KEY_ESCAPE)) { guide=false; }
 }
 
@@ -919,10 +920,18 @@ ClimbAction DrawResult()
         KeyLabel(settings.keys[5]),KeyLabel(settings.keys[6])):"下次带上保暖衣，在火堆附近休息。";
     if (run.drop>=6 || run.falling) { hint="避开陡崖，按 F 标记安全落脚点。"; }
     // CenterText(640,472,won?TextFormat("本地最佳    %02d:%02d",bestTimes[mountain]/60,bestTimes[mountain]%60):hint,18,teal);
-    const char* reward=run.teleported?"登顶 +30 金币    传送不计入徒步纪录":TextFormat("登顶 +30 金币    徒步最佳 %02d:%02d",bestTimes[mountain]/60,bestTimes[mountain]%60);
+    // 原结算固定显示登顶 +30，现使用本局实际到账数。
+    const char* reward=run.teleported?TextFormat("登顶 +%d 金币    传送不计入徒步纪录",run.summitGold):
+        TextFormat("登顶 +%d 金币    徒步最佳 %02d:%02d",run.summitGold,bestTimes[mountain]/60,bestTimes[mountain]%60);
     // CenterText(640,472,won?(recordSaved?reward:"记录仅本次有效"):hint,18,teal);
-    CenterText(640,459,TextFormat("完成委托  %d / 4    委托奖励  +%d 金币    余额  %d 金币",run.jobsDone,run.jobGold,coins),17,gold);
+    CenterText(640,459,TextFormat("委托 %d / 4    委托 +%d    本局合计 +%d 金币    余额 %d",run.jobsDone,run.jobGold,coins-run.startCoins,coins),17,gold);
     const char* footer=won?(recordSaved?reward:"记录仅本次有效"):run.returned?"已获得的奖励和拍摄的照片会保留":hint;
+    bool unclaimed=SurveyReady(mountain) && !research[mountain].claimed;
+    if (unclaimed && (won || run.returned) && (!won || recordSaved))
+    {
+        footer=won?TextFormat("登顶 +%d 金币    返回选山后按 J 领取调查奖励 %d 金币",run.summitGold,surveyReward):
+            TextFormat("返回选山后按 J 领取调查奖励 %d 金币",surveyReward);
+    }
     CenterText(640,487,footer,17,teal);
     // if (Button(322,520,304,56,"再试一次",true)) { return 1; }
     // if (Button(322,520,304,56,!pack[4]?"再试一次":coins>=guidePrice?"再试一次   -20 金币":"重试（不带引导仪）",true)) { return 1; }

@@ -7,12 +7,14 @@
 #include "MountainMap.h"
 #include "MountainScene.h"
 #include "MountainUI.h"
+#include "Progression.h"
 #include "SceneBatch.h"
 #include "Settings.h"
 #include "Trial.h"
 #include "Wildlife.h"
 #include "Wind.h"
 #include "raymath.h"
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 
@@ -43,6 +45,7 @@ void ClimbSession::Start(int choice)
         markPage=0;
     }
     // 新一局重新选择委托，照片、金币、标记和背包沿用本地记录。
+    run.startCoins=coins;
     trip=FieldTrip{};
     hazard={};
     // 地形沿用固定种子。生成结束后才切换到本局的奇遇随机序列。
@@ -77,7 +80,7 @@ void ClimbSession::Start(int choice)
     */
     run.items[4]=pack[4];
     run.items[5]=pack[5];
-    if (run.items[5]) { run.battery=float(lampSeconds); }
+    if (run.items[5]) { run.battery=float(LampCapacity()); }
     for (int i=0;i<4;i++)
     {
         run.items[i]=pack[i];
@@ -132,6 +135,7 @@ void ClimbSession::TravelTo(int index)
         // 仅转移位置和朝向，不补给、不重置天气或本局计时。
         run.energy-=cost;
         run.teleported=true;
+        run.sprint=0;
         run.resting=false;
         run.camping=false;
         trip.campTime=trip.fireTime=0;
@@ -351,7 +355,8 @@ float ClimbSession::MovePlayer(float dt)
             Vector3{-flat.z,0,flat.x}*float(IsKeyDown(k[3])-IsKeyDown(k[2]));
         // 旧风速减成已计入综合步速，不再重复计算。
         // delta=Vector3Normalize(delta)*((IsKeyDown(KEY_LEFT_SHIFT)?4.2f:2.18f)*dt*(1-.27f*wind));
-        delta=Vector3Normalize(delta)*((IsKeyDown(k[4])?4.2f:2.18f)*dt*run.pace);
+        // delta=Vector3Normalize(delta)*((IsKeyDown(k[4])?4.2f:2.18f)*dt*run.pace);
+        delta=Vector3Normalize(delta)*(Lerp(walkSpeed,sprintSpeed,run.sprint)*dt*run.pace);
         if (run.resting) { delta={}; }
         // 连续陡降时沿下坡方向滑落，缓坡或实体可截停短距离滑动。
         float h=Height(x,z);
@@ -402,8 +407,13 @@ void ClimbSession::UpdateFootstepsAndCamera(float dt,float moved)
         if (!wading && settings.grass && altitude<profiles[mountain].snow)
         {
             Vector3 foot{x,y-eyeHeight,z};
-            for (const Vector3& root:plantRoots)
+            // 旧版每次落脚遍历全山草丛。现在只检查脚边的窄带，保留原接触半径。
+            // for (const Vector3& root:plantRoots)
+            auto first=std::lower_bound(plantRoots.begin(),plantRoots.end(),z-1.15f,
+                [](const Vector3& p,float edge){ return p.z<edge; });
+            for (auto it=first;it!=plantRoots.end() && it->z<=z+1.15f;++it)
             {
+                const auto& root=*it;
                 if (Vector3DistanceSqr(root,foot)<1.3f)
                 {
                     WildlifeSound(0,0);
@@ -476,6 +486,8 @@ float ClimbSession::Update()
 // 弹窗动作在当前帧绘制结束后处理，避免重试或返回选山时提前释放资源。
 void ClimbSession::HandleAction(ClimbAction action,int choice)
 {
+    // 切局前结清最后一张照片的奖励，避免把旧山的照片计入下一局或试玩。
+    if (action==ClimbAction::Retry || action==ClimbAction::ReturnToMenu) { PhotoReady(true); }
     if (action==ClimbAction::Retry && run.trial) { action=ClimbAction::ReturnToMenu; }
     if (action==ClimbAction::Retry) { Start(choice); }
     // 商店已购买的装备保留在背包中。

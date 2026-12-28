@@ -2,6 +2,7 @@
 #include "Climb.h"
 #include "Landscape.h"
 #include "MountainUI.h"
+#include "Progression.h"
 #include "SceneBatch.h"
 #include "Trial.h"
 #include "Wind.h"
@@ -70,25 +71,34 @@ int JobProgress(const FieldJob& job)
 static void CheckJobs(float x,float z)
 {
     // 摄影和徒步都可能触发检查。试玩中只展示委托内容。
-    if (run.trial || run.falling) { return; }
+    if (run.trial || run.falling || run.jobsDone==4) { return; }
     // 直接取实际水面横断面。瀑顶与下方潭边不可互相触发。
-    WaterSection w=WaterAt(z);
-    float s=startZ-z;
-    bool nearWater=w.width>0 && fabsf(x-w.x)<w.width+4.5f && fabsf(Height(x,z)-w.level)<4;
-    bool site=nearWater && ((mountain==0 && s>38 && s<46.7f) ||
-        (mountain==1 && w.width>9 && s<76) || (mountain==3 && w.marsh>.46f));
     for (int i=0;i<4;i++)
     {
         if (trip.done[i]) { continue; }
         auto& job=jobs[mountain][i];
-        bool complete=job.kind==VisitSite?site:JobProgress(job)>=job.target;
+        bool complete=JobProgress(job)>=job.target;
+        // 只为尚未完成的到访委托查询水面，离开溪谷后不再每帧取地形高度。
+        if (job.kind==VisitSite)
+        {
+            float s=startZ-z;
+            if (s<0 || s>springDistance[mountain]) { continue; }
+            WaterSection w=WaterAt(z);
+            bool nearWater=w.width>0 && fabsf(x-w.x)<w.width+4.5f && fabsf(Height(x,z)-w.level)<4;
+            complete=nearWater && ((mountain==0 && s>38 && s<46.7f) ||
+                (mountain==1 && w.width>9 && s<76) || (mountain==3 && w.marsh>.46f));
+        }
         if (!complete) { continue; }
         // 本局只发一次。结算、打开手记和读图鉴都不会再次发放。
         trip.done[i]=true;
         run.jobsDone++;
-        run.jobGold+=job.reward;
-        coins+=job.reward;
-        if (SaveProgress()) { FieldMessage(TextFormat("委托完成    %s    +%d 金币",job.title,job.reward)); }
+        // 旧版每次发放 job.reward。先计算首笔奖励，再写入历史，重试仍须重新完成。
+        bool first=!(research[mountain].jobs&(1<<i));
+        trip.paid[i]=JobPay(mountain,i);
+        research[mountain].jobs|=1<<i;
+        run.jobGold+=trip.paid[i];
+        coins+=trip.paid[i];
+        if (SaveProgress()) { FieldMessage(TextFormat("%s    %s    +%d 金币",first?"首次完成":"委托完成",job.title,trip.paid[i])); }
         else { FieldMessage("委托完成，奖励仅本次有效，请检查存档目录"); }
         if (trip.tracked==i)
         {
@@ -320,11 +330,25 @@ const char* subjects[topicCount]={
 };
 int albumTopic=-1;
 static std::future<bool> photoWrite;
+// 同时最多一张在写。工作线程不接触金币、存档或界面。
+static int pendingTopic=-1,pendingMountain=-1,photoJobGold=0;
 bool PhotoReady(bool wait)
 {
     if (!photoWrite.valid()) { return true; }
     if (!wait && photoWrite.wait_for(std::chrono::seconds(0))!=std::future_status::ready) { return false; }
-    if (!photoWrite.get()) { FieldMessage("照片保存失败，请检查目录写入权限"); }
+    if (!photoWrite.get()) { FieldMessage("照片保存失败，请检查目录写入权限"); return true; }
+    int reward=PhotoPay(pendingMountain,pendingTopic);
+    if (reward>0 && !run.trial)
+    {
+        research[pendingMountain].photos|=1<<pendingTopic;
+        coins+=reward;
+        if (!SaveProgress()) { FieldMessage("图鉴奖励仅本次有效，请检查存档目录"); }
+        else if (photoJobGold>0)
+        {
+            FieldMessage(TextFormat("委托 +%d    首次收录 %s +%d 金币",photoJobGold,subjects[pendingTopic],reward));
+        }
+        else { FieldMessage(TextFormat("首次收录    %s    +%d 金币",subjects[pendingTopic],reward)); }
+    }
     return true;
 }
 
@@ -355,7 +379,11 @@ void Photograph(float x,float z)
     trip.flash=.15f;
     uiClick.store(true);
     FieldMessage(TextFormat("拍摄    %s    /    J 查看图鉴",subjects[topic]));
+    pendingTopic=topic;
+    pendingMountain=mountain;
+    int before=run.jobGold;
     CheckJobs(x,z);
+    photoJobGold=run.jobGold-before;
     // 只让工作线程处理已读回的 CPU 图像，压缩和写盘不占用渲染线程。
     auto stamp=std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();

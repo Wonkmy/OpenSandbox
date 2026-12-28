@@ -2,6 +2,7 @@
 #include "Climb.h"
 #include "Landscape.h"
 #include "MountainUI.h"
+#include "Progression.h"
 #include "Settings.h"
 #include "Trial.h"
 #include "Wind.h"
@@ -48,6 +49,74 @@ void OpenClimbBackpack()
     EnableCursor();
 }
 
+// 基地内选择装备、预览下一级并单独确认，售出后保留升级等级。
+static bool DrawWorkshop(bool trial)
+{
+    static int slot=PackStraps;
+    static const char* receipt="";
+    const char* names[]={"登山背包","帐篷","保暖衣","头灯"};
+    const char* stats[]={"负重影响减缓","露营体力恢复加成","穿上后失温减缓","满电照明时间"};
+    const char* notes[]={"背包仍为 10 kg，负重对步速和体力的影响更小。","扎营时恢复更快，夜间仍需注意体温。",
+        "穿上后生效，可减缓风雪和湖面寒潮引起的失温。","每次出发充满电，仅开灯时耗电。"};
+    const Color tint[]={teal,gold,accents[1],accents[5]};
+    DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{4,13,23,192});
+    Tile(196,82,888,556);
+    Label(234,108,"装备升级",33,paper);
+    Label(433,121,TextFormat("完成不同委托    %d / 20",TotalJobs()),18,teal);
+    GoldCoin(850,132,12);
+    Label(874,118,TextFormat("%d 金币",coins),22,gold);
+    Box(234,164,808,1,Fade(muted,.3f));
+    for (int i=0;i<GearCount;i++)
+    {
+        float y=186+i*89.f;
+        Rectangle card=RectUI(234,y,270,79);
+        bool over=UIHit(card);
+        if (over && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) { slot=i; receipt=""; uiClick.store(true); }
+        Box(234,y,270,79,i==slot?ColorLerp(panel,tint[i],.15f):panel);
+        DrawRectangleRoundedLinesEx(card,.12f,6,scaleUI*(slot==i?2:1),i==slot?tint[i]:over?paper:Fade(muted,.18f));
+        if (i==PackStraps) { SymbolUI(BagIcon,254,y+20,38,tint[i]); }
+        else if (i==TentLining)
+        {
+            DrawTriangle(UIPos(273,y+20),UIPos(251,y+57),UIPos(295,y+57),tint[i]);
+            DrawTriangle(UIPos(273,y+33),UIPos(265,y+57),UIPos(281,y+57),ink);
+        }
+        else { ShopIcon(i==CoatLining?3:5,252,y+18,42,tint[i]); }
+        Label(311,y+12,names[i],22,paper);
+        Label(441,y+16,TextFormat("LV %d",gearLevel[i]),16,tint[i]);
+        for (int n=0;n<maxGearLevel;n++) { Box(312+n*56.f,y+53,51,5,n<gearLevel[i]?tint[i]:Fade(muted,.22f)); }
+    }
+    int level=gearLevel[slot];
+    bool full=level==maxGearLevel;
+    int cost=full?0:upgradePrice[level],required=full?0:upgradeJobs[level];
+    bool missing=(slot==CoatLining && !pack[3]) || (slot==LampCell && !pack[5]);
+    const char* unit=slot==LampCell?" 秒":"%";
+    Box(525,186,517,346,{11,26,40,255});
+    Label(556,209,names[slot],29,paper);
+    Label(940,218,TextFormat("LV %d",level),19,tint[slot]);
+    Label(556,261,stats[slot],19,muted);
+    Label(556,292,TextFormat("%d%s",GearEffect(slot,level),unit),37,paper);
+    if (!full)
+    {
+        Label(714,302,">",24,muted);
+        Label(770,292,TextFormat("%d%s",GearEffect(slot,level+1),unit),37,tint[slot]);
+        GoldCoin(928,312,10);
+        Label(948,297,TextFormat("%d",cost),23,gold);
+    }
+    Label(556,355,notes[slot],17,muted);
+    Box(556,395,455,1,Fade(muted,.22f));
+    const char* state=trial?"试玩仅预览":full?"已达最高级":missing?"请先购买该装备":
+        TotalJobs()<required?TextFormat("需完成 %d 项不同委托",required):coins<cost?"金币不足":nullptr;
+    Label(556,409,receipt[0]?receipt:full?"升级已完成":coins<cost?TextFormat("还差 %d 金币",cost-coins):
+        TextFormat("升级后余额    %d 金币",coins-cost),17,teal);
+    if (Button(555,454,456,54,state?state:TextFormat("确认升级    /    %d 金币",cost),true,!state))
+    {
+        receipt=UpgradeGear(slot)?"升级成功，所有山峰生效":"存档失败，升级已取消";
+    }
+    Label(235,574,"升级对所有山峰生效，售出再购入仍保留。",17,muted);
+    if (Button(826,557,216,52,"返回补给站   Esc") || IsKeyPressed(KEY_ESCAPE)) { receipt=""; return true; }
+    return false;
+}
+
 bool DrawBaseShop(int choice)
 {
     static int selected=0,quantity=1;
@@ -55,11 +124,12 @@ bool DrawBaseShop(int choice)
     // static bool selling=false;
     static bool bagOpen=false;
     static bool confirming=false;
+    static bool workshop=false;
     bool trial=!MountainUnlocked(choice);
     int fee=trial?trialAreas[choice].price:0;
     auto shopButton=[](float x,float y,float w,float h,const char* title,bool accent=false,bool enabled=true)
     {
-        return Button(x,y,w,h,title,accent,enabled,!bagOpen && !confirming);
+        return Button(x,y,w,h,title,accent,enabled,!bagOpen && !confirming && !workshop);
     };
     static char receipt[160]={};
     if (trialPaymentFailed)
@@ -73,7 +143,7 @@ bool DrawBaseShop(int choice)
         "穿上后持续保暖，可重复穿戴。","仅指示方位，遇到断崖请绕行。","每次出发充满电，可连续照明 3 分钟。"};
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{6,17,29,213});
     // Esc 优先关闭最上层弹窗。
-    if (shopButton(55,31,132,44,"返回选山") || (!bagOpen && !confirming && IsKeyPressed(KEY_ESCAPE)))
+    if (shopButton(55,31,132,44,"返回选山") || (!bagOpen && !confirming && !workshop && IsKeyPressed(KEY_ESCAPE)))
     {
         // packing=false; quantity=1; receipt[0]=0;
         packing=false; quantity=1; receipt[0]=0;
@@ -138,7 +208,7 @@ bool DrawBaseShop(int choice)
     // slot++;
         Color tint=accents[i];
         Rectangle card=RectUI(x,y,222,167);
-        bool hover=!bagOpen && !confirming && UIHit(card);
+        bool hover=!bagOpen && !confirming && !workshop && UIHit(card);
         if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
         {
             selected=i; quantity=1; receipt[0]=0; uiClick.store(true);
@@ -172,6 +242,8 @@ bool DrawBaseShop(int choice)
     // 原名称旁的数量移到说明行右侧，明确标示背包持有量。
     // float countX=871+MeasureTextEx(uiFont,supplies[i],29,1).x+14;
     // Label(countX,204,TextFormat("x%d",pack[i]),23,teal);
+    if (i==3) { benefits[i]=TextFormat("减缓 %d%% 失温",CoatProtection()); }
+    if (i==5) { tips[i]=TextFormat("出发满电，可照明 %d 秒。",LampCapacity()); }
     Label(872,238,benefits[i],18,accents[i]);
     Label(1109,209,TextFormat("%.2f kg",kg[i]),18,muted);
     const char* ownedText=TextFormat("已拥有 x%d",pack[i]);
@@ -306,21 +378,23 @@ bool DrawBaseShop(int choice)
     float load=Weight(pack);
     bool overweight=load>10.001f;
     for (int n=0;n<6;n++) { if (pack[n]>limit[n]) { overweight=true; } }
-    bool hover=!bagOpen && !confirming && UIHit(RectUI(55,587,310,109));
+    bool hover=!bagOpen && !confirming && !workshop && UIHit(RectUI(55,587,310,109));
     Box(55,587,310,109,hover?Color{32,63,79,255}:ink);
     DrawRectangleRoundedLinesEx(RectUI(55,587,310,109),.12f,8,scaleUI,hover?teal:Fade(teal,.45f));
     SymbolUI(BagIcon,76,603,26,teal);
     Label(111,606,"打开背包",20,paper);
     Label(220,606,TextFormat("%.2f / 10 kg",load),19,overweight?gold:teal);
     Meter(79,639,260,load/10,overweight?gold:teal);
-    Label(79,657,overweight?"物资超限，请打开背包售出":TextFormat("步速 -%.0f%%    体力消耗 +%.0f%%",load*loadSlow*100,load*loadCost*100),16,overweight?gold:muted);
+    float penalty=LoadPenalty(load);
+    Label(79,657,overweight?"物资超限，请打开背包售出":TextFormat("步速 -%.0f%%    体力消耗 +%.0f%%",penalty*loadSlow*100,penalty*loadCost*100),16,overweight?gold:muted);
     if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
     {
         // selling=true; quantity=1; receipt[0]=0; uiClick.store(true);
         bagOpen=true; bagItem=-1; bagNote=""; receipt[0]=0; uiClick.store(true);
         return false;
     }
-    if (shopButton(949,608,258,52,trial?"预览本山委托   J":"查看本山委托   J") || (!bagOpen && !confirming && IsKeyPressed(KEY_J)))
+    if (shopButton(949,588,258,47,"装备升级")) { workshop=true; receipt[0]=0; return false; }
+    if (shopButton(949,646,258,47,trial?"预览本山委托   J":"查看本山委托   J") || (!bagOpen && !confirming && !workshop && IsKeyPressed(KEY_J)))
     {
         journalOpen=true; albumTab=false;
         return false;
@@ -342,6 +416,7 @@ bool DrawBaseShop(int choice)
         return true;
     }
     if (bagOpen && DrawBackpack(true)) { bagOpen=false; }
+    if (workshop && DrawWorkshop(trial)) { workshop=false; }
     return false;
 }
 
@@ -449,6 +524,7 @@ bool DrawBackpack(bool shop)
     {
         if (Button(792,232,55,42,"X") || IsKeyPressed(KEY_ESCAPE)) { bagItem=-1; return false; }
         const char* effects[]={"恢复 32 点体力","体温回升 1.4°C","生火取暖 24 秒","穿上后降温减缓 38%"};
+        effects[3]=TextFormat("穿上后降温减缓 %d%%",CoatProtection());
         Label(438,308,effects[i],19,muted);
         Label(438,352,run.equipped[i]?TextFormat("当前快捷键   %s",KeyLabel(settings.keys[i+6])):"当前在背包内",19,teal);
         if (Button(435,420,192,54,"携带",true))

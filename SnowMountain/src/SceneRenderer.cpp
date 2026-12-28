@@ -306,17 +306,19 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
         Vector2 route=RouteDirection(play.x,play.z);
         groundArrow={play.x+play.flat.x*4.3f,play.z+play.flat.z*4.3f,route.x,route.y};
     }
-    ApplySceneUniforms(play,beam,groundArrow);
-
     // 场景与菜单分开绘制，降低渲染比例不影响界面清晰度。
     int sw=std::max(1,GetScreenWidth()),sh=std::max(1,GetScreenHeight());
     float scale=settings.render*.01f;
     if (settings.fullscreen) { scale*=fminf(1,float(widths[settings.resolution])/sw); }
     int rw=std::max(1,int(roundf(sw*scale))),rh=std::max(1,int(roundf(sh*scale)));
     // 原生尺寸、不需要后处理时直接绘制，省去一次全屏拷贝。
-    bool useScene=play.cameraLift>0 || settings.aa || settings.brightness!=100 || rw!=sw || rh!=sh || resolutionFactor<1;
+    // 手记和地图会冻结游戏时间，只绘制第一帧山景。翻页、读图或切换委托时复用底图。
+    bool frozen=screen==Journal || screen==RegionMap || screen==Backpack || screen==Markers;
+    static int frozenWidth=0,frozenHeight=0;
+    bool useScene=frozen || play.cameraLift>0 || settings.aa || settings.brightness!=100 || rw!=sw || rh!=sh || resolutionFactor<1;
     if (useScene && (world.frameTarget.texture.width!=rw || world.frameTarget.texture.height!=rh))
     {
+        frozenWidth=0;
         if (world.frameTarget.id) { UnloadRenderTexture(world.frameTarget); }
         world.frameTarget=LoadRenderTexture(rw,rh);
         if (IsRenderTextureValid(world.frameTarget)) { SetTextureFilter(world.frameTarget.texture,TEXTURE_FILTER_BILINEAR); }
@@ -325,6 +327,20 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
     if (!useScene) { play.cameraLift=0; }
     UpdateRenderPanel((screen!=Climbing && screen!=Entering) || !play.locked);
     BeginDrawing();
+    if (frozen && useScene && frozenWidth>0)
+    {
+        BeginSceneStats(true);
+        BeginShaderMode(world.display);
+        DrawTexturePro(world.frameTarget.texture,{0,0,float(frozenWidth),-float(frozenHeight)},
+            {0,0,float(sw),float(sh)},{0,0},0,WHITE);
+        EndShaderMode();
+        ClimbAction action=DrawClimbOverlay(play,dt,false,{});
+        DrawRenderPanel(frozenWidth,frozenHeight,0,0,0,0);
+        EndDrawing();
+        EndFrameStats();
+        return action;
+    }
+    ApplySceneUniforms(play,beam,groundArrow);
     BeginRenderTimer(screen==Climbing && IsWindowFocused());
     if (useScene)
     {
@@ -335,6 +351,8 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
         rh=std::max(1,int(roundf(rh*factor)));
         rlViewport(0,0,rw,rh);
     }
+    frozenWidth=frozen && useScene?rw:0;
+    frozenHeight=rh;
     ClearBackground({181,202,220,255});
     BeginSceneStats();
     bool shoot=screen==Climbing && trip.camera && play.locked && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);

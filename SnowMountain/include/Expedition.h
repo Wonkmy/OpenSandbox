@@ -10,6 +10,7 @@ extern const FieldJob jobs[5][4];
 struct FieldTrip
 {
     bool done[4]={},folded=false,camera=false;
+    int paid[4]={}; // 本局实际领取额，首笔奖励不会在完成后变成再做的价格。
     int tracked=0,seen=0,species=0,finds=0;
     float zoom=1,flash=0,marked=0,shotHeight=0,fireTime=0,campTime=0;
     float search=0,nextEvent=0;

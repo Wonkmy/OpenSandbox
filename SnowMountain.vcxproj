@@ -46,6 +46,7 @@
     <ClCompile Include="SnowMountain\src\ClimbHUD.cpp" />
     <ClCompile Include="SnowMountain\src\ClimbSession.cpp" />
     <ClCompile Include="SnowMountain\src\Expedition.cpp" />
+    <ClCompile Include="SnowMountain\src\Progression.cpp" />
     <ClCompile Include="SnowMountain\src\JournalUI.cpp" />
     <ClCompile Include="SnowMountain\src\Landscape.cpp" />
     <ClCompile Include="SnowMountain\src\main.cpp" />
@@ -69,6 +70,7 @@
     <ClInclude Include="SnowMountain\include\ClimbHUD.h" />
     <ClInclude Include="SnowMountain\include\ClimbSession.h" />
     <ClInclude Include="SnowMountain\include\Expedition.h" />
+    <ClInclude Include="SnowMountain\include\Progression.h" />
     <ClInclude Include="SnowMountain\include\JournalUI.h" />
     <ClInclude Include="SnowMountain\include\Landscape.h" />
     <ClInclude Include="SnowMountain\include\MountainMap.h" />

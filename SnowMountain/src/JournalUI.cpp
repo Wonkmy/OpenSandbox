@@ -3,14 +3,17 @@
 #include "Expedition.h"
 #include "Landscape.h"
 #include "MountainUI.h"
+#include "Progression.h"
 #include "Settings.h"
 #include "Trial.h"
 #include "Wind.h"
 #include "raymath.h"
 #include "rlgl.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <future>
 #include <string>
 #include <vector>
 
@@ -20,9 +23,18 @@ static std::vector<AlbumPage> pages[topicCount];
 static Texture2D previewPhoto{};
 static int photoIndex=0;
 static bool albumLoaded=false;
+static bool surveyTab=false,localAlbum=false;
+static const char* surveyNote="";
+static std::future<Image> previewRead;
+static std::string readingPath,wantedPath;
 
-void CloseAlbum()
+void CloseAlbum(bool exiting)
 {
+    // 收起手记时不等待解码。退出游戏前回收最后一份后台图像。
+    surveyTab=localAlbum=false;
+    surveyNote="";
+    wantedPath.clear();
+    if (exiting && previewRead.valid()) { UnloadImage(previewRead.get()); }
     if (previewPhoto.id) { UnloadTexture(previewPhoto); previewPhoto={}; }
     for (auto& list:pages) { list.clear(); }
     albumLoaded=false;
@@ -32,17 +44,49 @@ static void SelectPhoto(int topic,int index)
 {
     if (previewPhoto.id) { UnloadTexture(previewPhoto); previewPhoto={}; }
     albumTopic=topic; photoIndex=index;
+    wantedPath.clear();
     if (index>=0 && index<int(pages[topic].size()))
     {
-        previewPhoto=LoadTexture(pages[topic][index].path.c_str());
-        if (previewPhoto.id) { SetTextureFilter(previewPhoto,TEXTURE_FILTER_BILINEAR); }
+        // 原来同步 LoadTexture，连续翻动高分辨率照片会卡住输入。
+        // previewPhoto=LoadTexture(pages[topic][index].path.c_str());
+        wantedPath=pages[topic][index].path;
     }
 }
 
-static void ReadAlbum()
+static void UpdateAlbumPreview()
 {
-    PhotoReady(true);
+    // 最多同时解码一张，只将玩家最后选中的照片上传给 GPU。
+    if (previewRead.valid())
+    {
+        if (previewRead.wait_for(std::chrono::seconds(0))!=std::future_status::ready) { return; }
+        Image image=previewRead.get();
+        if (readingPath==wantedPath)
+        {
+            wantedPath.clear();
+            if (IsImageValid(image)) { previewPhoto=LoadTextureFromImage(image); }
+            if (previewPhoto.id) { SetTextureFilter(previewPhoto,TEXTURE_FILTER_BILINEAR); }
+        }
+        UnloadImage(image);
+    }
+    if (wantedPath.empty()) { return; }
+    readingPath=wantedPath;
+    previewRead=std::async(std::launch::async,[path=readingPath]()
+    {
+        Image image=LoadImage(path.c_str());
+        if (IsImageValid(image))
+        {
+            float scale=fminf(1168.f/image.width,604.f/image.height);
+            if (scale<1) { ImageResize(&image,std::max(1,int(image.width*scale)),std::max(1,int(image.height*scale))); }
+        }
+        return image;
+    });
+}
+
+static void ReadAlbum(int selected)
+{
+    // PhotoReady(true); // 等待写入时先显示提示，主循环仍可响应返回。
     albumLoaded=true;
+    for (auto& list:pages) { list.clear(); }
     if (DirectoryExists("../../FieldJournal"))
     {
         auto files=LoadDirectoryFilesEx("../../FieldJournal",".png",false);
@@ -52,6 +96,7 @@ static void ReadAlbum()
             long long stamp=0;
             if (std::sscanf(GetFileName(files.paths[i]),"%lld_%d_%d.png",&stamp,&topic,&id)!=3) { continue; }
             if (topic<0 || topic>=topicCount || id<0 || id>=5) { continue; }
+            if (localAlbum && id!=selected) { continue; }
             pages[topic].push_back({files.paths[i],id});
         }
         UnloadDirectoryFiles(files);
@@ -62,12 +107,21 @@ static void ReadAlbum()
         std::sort(list.begin(),list.end(),[](const AlbumPage& a,const AlbumPage& b){return a.path>b.path;});
         if (albumTopic<0 && !list.empty()) { albumTopic=i; }
     }
+    if (localAlbum && ((albumTopic<5 && albumTopic!=selected) ||
+        (albumTopic>=landscapeTopic && albumTopic!=landscapeTopic+selected))) { albumTopic=selected; }
     SelectPhoto(std::max(0,albumTopic),0);
 }
 
-static void DrawAlbum()
+static void DrawAlbum(int id)
 {
-    if (!albumLoaded) { ReadAlbum(); }
+    if (!albumLoaded && !PhotoReady())
+    {
+        CenterText(640,340,"照片保存中",23,teal);
+        return;
+    }
+    if (Button(850,154,110,37,"全部",!localAlbum) && localAlbum) { localAlbum=false; albumLoaded=false; }
+    if (Button(972,154,145,37,routes[id].name,localAlbum) && !localAlbum) { localAlbum=true; albumLoaded=false; }
+    if (!albumLoaded) { ReadAlbum(id); }
     const char* notes[]={
         "雾杉峰的林下住客，靠近时会窜入草丛。","银脊山的草甸里，长耳朵最先露出来。",
         "星落峰的岩坡间，留意贴近地面的小身影。","沉月岭的猎手，会追逐蜥蜴和林蛙。",
@@ -79,23 +133,34 @@ static void DrawAlbum()
     };
     int count=0;
     for (auto& list:pages) { if (!list.empty()) { count++; } }
-    Label(164,161,TextFormat("收录  %02d / %d",count,topicCount),20,teal);
-    for (int i=0;i<topicCount;i++)
+    int topics=localAlbum?WildCount+1:topicCount;
+    Label(164,161,TextFormat("收录  %02d / %d",count,topics),20,teal);
+    for (int slot=0;slot<topics;slot++)
     {
-        float x=164.f+i%3*116,y=203.f+i/3*59;
+        // 本山只列当地代表动物、八种共通动物和这一座山的风景。
+        int i=localAlbum?(slot==0?id:slot==WildCount?landscapeTopic+id:4+slot):slot;
+        int columns=localAlbum?2:3;
+        float x=164.f+slot%columns*(localAlbum?174:116),y=203.f+slot/columns*(localAlbum?70:59);
+        float w=localAlbum?167.f:109.f;
         bool found=!pages[i].empty();
-        bool over=UIHit(RectUI(x,y,109,51));
-        Box(x,y,109,51,i==albumTopic?gold:over?Color{51,78,98,255}:panel);
-        CenterText(x+54,y+9,subjects[i],17,i==albumTopic?ink:found?paper:muted);
-        CenterText(x+54,y+30,found?TextFormat("%d 张",int(pages[i].size())):"未收录",13,i==albumTopic?ink:found?teal:muted);
+        bool over=UIHit(RectUI(x,y,w,51));
+        Box(x,y,w,51,i==albumTopic?gold:over?Color{51,78,98,255}:panel);
+        CenterText(x+w*.5f,y+9,subjects[i],17,i==albumTopic?ink:found?paper:muted);
+        const char* state=found?TextFormat("%d 张",int(pages[i].size())):"未收录";
+        if (!found && localAlbum && !run.trial && MountainUnlocked(id) && PhotoPay(id,i)>0)
+        {
+            state=TextFormat("首次收录 +%d 金币",PhotoPay(id,i));
+        }
+        CenterText(x+w*.5f,y+30,state,13,i==albumTopic?ink:found?teal:muted);
         if (over && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) { SelectPhoto(i,0); uiClick.store(true); }
     }
+    UpdateAlbumPreview();
     auto& list=pages[albumTopic];
     int total=int(list.size());
     Label(536,161,subjects[albumTopic],23,gold);
     if (total)
     {
-        Label(698,165,TextFormat("%s     /     %d 张",routes[list[photoIndex].mountain].name,total),17,muted);
+        Label(666,165,TextFormat("%s   /   %d 张",routes[list[photoIndex].mountain].name,total),17,muted);
     }
     Box(533,199,584,302,{6,15,23,255});
     if (previewPhoto.id)
@@ -108,7 +173,7 @@ static void DrawAlbum()
     {
         SymbolUI(PeakIcon,804,296,42,muted);
         const char* tip=albumTopic>=landscapeTopic?"在这座山按 C 拍摄风景":"把动物对准取景框中心，按鼠标左键拍摄";
-        CenterText(825,370,total?"无法读取照片":tip,19,muted);
+        CenterText(825,370,total?(wantedPath.empty()?"无法读取照片":"照片读取中"):tip,19,muted);
     }
     // 先提交当前预览，再换图，避免本帧仍在绘制的纹理被提前释放。
     bool prev=Button(534,513,105,42,"上一张",false,photoIndex>0);
@@ -131,7 +196,8 @@ static void DrawJobs(int id,bool active)
     if (preview) { active=false; }
     Label(165,159,TextFormat("%s   /   %d m",routes[id].name,routes[id].peak),23,paper);
     Label(473,164,preview?"委托预览    /    正式解锁后可完成并领取奖励":
-        active?TextFormat("委托 %d / 4    已赚取 %d 金币",run.jobsDone,run.jobGold):"自由选择顺序，完成后立即获得金币",18,teal);
+        active?TextFormat("本局委托 %d / 4    已赚取 %d 金币",run.jobsDone,run.jobGold):
+        TextFormat("已记录 %d / 4    每次出发可重新完成委托",CompletedJobs(id)),18,teal);
     for (int i=0;i<5;i++)
     {
         FieldJob job=i<4?jobs[id][i]:FieldJob{VisitSite,1,summitReward,"登顶","自行寻找路线，靠近山顶的橙色峰旗"};
@@ -149,16 +215,21 @@ static void DrawJobs(int id,bool active)
         const char* input[]={"抵达时自动记录","C 相机   /   左键拍摄","F 标记新位置",
             TextFormat("按 %s 生火，再按 %s 休息",KeyLabel(settings.keys[8]),KeyLabel(settings.keys[5])),
             "B 扎营   /   在干地停留","离开基地后，停步长按 X 两秒","C 相机   /   左键拍摄"};
-        Label(371,y+37,i==4?"登顶将结束本次探险":input[job.kind],15,muted);
+        Label(371,y+37,i==4?"传送后按步行距离结算，登顶将结束探险":input[job.kind],15,muted);
         if (active && !done && i<4 && job.kind!=VisitSite)
         {
             const char* unit=job.kind==HighMarker || job.kind==VistaShot?" m":
                 job.kind==CampNight || job.kind==FireRest?" 秒":"";
-            CenterText(815,y+25,TextFormat("%d / %d%s",JobProgress(job),job.target,unit),15,muted);
+            CenterText(795,y+15,TextFormat("%d / %d%s",JobProgress(job),job.target,unit),15,muted);
+            Meter(747,y+41,96,float(JobProgress(job))/job.target,teal);
         }
-        GoldCoin(900,y+32,9);
-        Label(919,y+22,TextFormat("+%d",job.reward),18,gold);
-        CenterText(1041,y+23,preview?"未解锁":!active?(i==4?"最终目标":"可选"):done?"已完成":selected?"追踪中":"追踪",18,c);
+        // 预览和在途都显示本次实际可得金额，完成后展示实收数。
+        int pay=i==4?(active?SummitPay(id):summitReward):done?trip.paid[i]:JobPay(id,i);
+        bool first=i<4 && !(research[id].jobs&(1<<i));
+        GoldCoin(891,y+23,8);
+        Label(909,y+11,TextFormat("+%d",pay),18,gold);
+        CenterText(915,y+37,i==4?"登顶":done?"已获得":first?"首次":"再次",14,muted);
+        CenterText(1041,y+23,preview?"未解锁":!active?(i==4?"最终目标":first?"可选":"已记录"):done?"已完成":selected?"追踪中":"追踪",18,c);
         if (over && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
         {
             trip.tracked=i; trip.folded=false; uiClick.store(true);
@@ -168,15 +239,64 @@ static void DrawJobs(int id,bool active)
     Label(165,612,"C 摄影     B 露营     X 搜寻     F 标记     T 收起追踪",16,teal);
 }
 
+static void DrawResearch(int selected)
+{
+    Label(165,161,TextFormat("调查记录    %d / 20 项委托",TotalJobs()),21,paper);
+    Label(503,163,"各山独立记录，可分多次完成",17,teal);
+    GoldCoin(839,175,10);
+    Label(860,162,TextFormat("%d",coins),21,gold);
+    for (int i=0;i<5;i++)
+    {
+        float y=202.f+i*72;
+        auto& record=research[i];
+        bool ready=SurveyReady(i),open=MountainUnlocked(i);
+        bool canClaim=open && ready && !record.claimed && !run.trial;
+        Box(163,y,952,65,selected==i?Color{36,63,77,255}:panel);
+        if (i==selected) { Box(163,y+7,4,51,teal); }
+        SymbolUI(open?PeakIcon:LockIcon,181,y+18,27,open?gold:muted);
+        Label(223,y+19,routes[i].name,21,paper);
+        Label(339,y+10,TextFormat("委托  %d / 4",CompletedJobs(i)),16,paper);
+        for (int j=0;j<4;j++)
+        {
+            Box(339+j*26.f,y+40,22,5,(record.jobs&(1<<j))?teal:Fade(muted,.22f));
+        }
+        bool scenic=record.photos&(1<<(landscapeTopic+i));
+        bool local=record.photos&(1<<i);
+        Label(482,y+11,scenic?"风景已收录":"风景未收录",16,scenic?teal:muted);
+        Label(482,y+35,TextFormat("动物 %d / 2",std::min(2,RecordedAnimals(i))),16,RecordedAnimals(i)>=2?teal:muted);
+        Label(639,y+10,subjects[i],18,local?teal:paper);
+        Label(639,y+35,local?"已收录":"未收录",15,local?teal:muted);
+        GoldCoin(793,y+32,9);
+        Label(812,y+20,TextFormat("+%d",surveyReward),18,gold);
+        const char* caption=record.claimed?"已领取":!open?"未解锁":run.trial?"试玩中":ready?"领取奖励":"调查中";
+        if (Button(916,y+10,179,45,caption,canClaim,canClaim))
+        {
+            surveyNote=ClaimSurvey(i)?"调查奖励已领取":"存档失败，请重新领取";
+        }
+    }
+    Label(165,577,"完成本山 4 项不同委托。拍下本山风景、上方指定的动物，再拍一种不同的动物。",16,paper);
+    Label(165,611,surveyNote[0]?surveyNote:run.trial?"试玩不记录调查进度，无法领取奖励。":
+        "每座山可领取一次。BEST END 仍需在同一局完成全部委托并登顶。",16,teal);
+}
+
 bool DrawJournal(int id,bool active)
 {
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{4,13,23,164});
     Tile(128,65,1024,592);
     Label(165,95,"探险手记",32,paper);
-    if (Button(417,88,163,46,"本山委托",!albumTab)) { albumTab=false; }
-    if (Button(591,88,163,46,"摄影图鉴",albumTab)) { albumTab=true; }
+    if (Button(384,88,163,46,"本山委托",!albumTab && !surveyTab)) { albumTab=surveyTab=false; }
+    if (Button(558,88,163,46,"摄影图鉴",albumTab)) { albumTab=true; surveyTab=false; }
+    bool pending=false;
+    for (int i=0;i<5;i++)
+    {
+        if (!run.trial && !research[i].claimed && SurveyReady(i) && MountainUnlocked(i)) { pending=true; break; }
+    }
+    if (Button(732,88,185,46,"调查记录",surveyTab)) { albumTab=false; surveyTab=true; surveyNote=""; }
+    if (pending) { DrawCircleV(UIPos(900,99),5*scaleUI,accents[2]); }
     Box(164,146,951,1,Fade(muted,.36f));
-    if (albumTab) { DrawAlbum(); } else { DrawJobs(id,active); }
+    if (surveyTab) { DrawResearch(id); }
+    else if (albumTab) { DrawAlbum(id); }
+    else { DrawJobs(id,active); }
     if (Button(929,588,185,45,"返回   Esc") || IsKeyPressed(KEY_ESCAPE))
     {
         rlDrawRenderBatchActive(); CloseAlbum(); return true;
@@ -293,7 +413,20 @@ void DrawFieldHUD(bool hud,bool handheld,float x,float z)
         const char* hint=summit?"靠近峰旗，或在暂停菜单结束探险":job.hint;
         float size=fminf(16,16*245.f/MeasureTextEx(uiFont,hint,16,1).x);
         Label(left+15,y+66,hint,size,paper);
-        Label(left+15,y+87,"C 摄影     B 露营     X 长按搜寻",14,muted);
+        // 根据追踪内容提示操作，保留自己找路的空间。
+        const char* controls="C 摄影     B 露营     X 长按搜寻";
+        if (SurveyReady(mountain) && !research[mountain].claimed) { controls="调查完成，按 J 领取奖励"; }
+        else if (summit) { controls=run.jobsDone==4?"登顶即可达成 BEST END":"J 查看未完成委托"; }
+        else if (job.kind==CampNight) { controls="在干地按 B 扎营，连续休息 5 秒"; }
+        else if (job.kind==FireRest)
+        {
+            controls=run.items[2] || run.warm?TextFormat("%s 生火    %s 休息",KeyLabel(settings.keys[8]),KeyLabel(settings.keys[5])):
+                "在溪岸停步，长按 X 搜寻生火包";
+        }
+        else if (job.kind==WildlifeShot || job.kind==VistaShot) { controls="C 打开相机    左键拍摄"; }
+        else if (job.kind==HighMarker) { controls="F 标记新位置    M 查看地图"; }
+        else if (job.kind==FindSupplies) { controls="停步长按 X 两秒    搜寻点相隔 14 m"; }
+        Label(left+15,y+87,controls,14,muted);
     }
     y+=trip.folded?44:115;
     if (trip.atEvent && !run.resting && !NearTrialSign(x,z))

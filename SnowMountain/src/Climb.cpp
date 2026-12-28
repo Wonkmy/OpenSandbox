@@ -1,5 +1,6 @@
 ﻿#include "Climb.h"
 #include "Landscape.h"
+#include "Progression.h"
 #include "Settings.h"
 #include "Trial.h"
 #include "raymath.h"
@@ -102,6 +103,7 @@ bool SaveProgress()
     file<<"BestEnd";
     for (bool done:hasBestEnd) { file<<' '<<int(done); }
     file<<'\n';
+    WriteProgression(file);
     file.close();
     if (file.fail()) { return false; }
     std::error_code error;
@@ -114,6 +116,7 @@ void LoadProgress()
     for (bool& done:hasBestEnd) { done=false; }
     for (int i=0;i<5;i++) { reached[i]=bestTimes[i]>0; }
     std::ifstream file("../../expedition.txt");
+    if (!file) { ReadProgression(file); return; }
     int balance,id;
     bool wide=file.peek()=='W',hasStock=false,oldWarehouse=false;
     if (wide)
@@ -170,6 +173,7 @@ void LoadProgress()
             hasBestEnd[i]=reached[i] && value==1;
         }
     }
+    ReadProgression(file);
 }
 
 // 仅保存五座山的最快登顶秒数，随试玩目录一起移动。
@@ -264,7 +268,8 @@ void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
     }
     if (consumed && !SaveProgress()) { NotifyClimb("消耗记录未保存，请检查存档目录"); }
     run.warm=nearby && run.fuel>0;
-    float weight=Weight(run.items);
+    // 背包升级只降低徒步惩罚，背包界面和传送仍按实际千克数计算。
+    float weight=LoadPenalty(Weight(run.items));
     float tired=1-Smooth(0,40,run.energy);
     float chilled=1-Smooth(32,36,run.temp);
     float storm=Clamp(.55f*wind+.30f*snow+.15f*climate.y,0,1);
@@ -276,20 +281,33 @@ void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
         *(1-.22f*storm-.07f*climate.y));
     run.cost=(.53f+.06f*mountain+.15f*altitude)*(1+loadCost*weight)
         *(1+.20f*storm+.19f*chilled+.08f*tired);
-    if (IsKeyDown(settings.keys[4])) { run.cost*=1.42f; }
+    // 原快跑瞬间切换且始终消耗 1.42 倍体力。速度与体力消耗同步过渡，松开方向键立即停步。
+    // if (IsKeyDown(settings.keys[4])) { run.cost*=1.42f; }
+    const int* keys=settings.keys;
+    if (run.resting || run.falling || !(IsKeyDown(keys[0]) || IsKeyDown(keys[1]) || IsKeyDown(keys[2]) || IsKeyDown(keys[3])))
+    {
+        run.sprint=0;
+    }
+    else
+    {
+        float target=IsKeyDown(keys[4])?Smooth(5,20,run.energy):0.f;
+        run.sprint+=Clamp(target-run.sprint,-9.f*dt,6.f*dt);
+    }
+    run.cost*=1+.42f*run.sprint;
 
     // 行进可以产热，疲劳时产热减少。保暖衣减缓散热，火堆抵消露天休息的惩罚。
     // 夜间即使在较暖的山脚也会多散热，保暖衣与火堆仍有效。
     float cold=.001f+.00065f*fmaxf(0,10-run.air)+.009f*storm+.0035f*night;
     // 原本背包里有衣服就生效，改为实际穿着时生效。
     // run.cooling=cold*(run.items[3]?.62f:1.f)*(1+.20f*tired);
-    run.cooling=cold*(run.coatOn?.62f:1.f)*(1+.20f*tired);
+    // run.cooling=cold*(run.coatOn?.62f:1.f)*(1+.20f*tired); // 0 级仍为 38%。
+    run.cooling=cold*(run.coatOn?1-CoatProtection()*.01f:1.f)*(1+.20f*tired);
     // 帐篷挡风但不发热，严寒中仍要留意体温。
     if (run.camping) { run.cooling*=.36f; }
     // 站立与主动休息共用体温、风雪和火堆修正，只区分基础恢复速度。
     float baseRecovery=run.resting?5.5f:1.5f;
     run.recovery=baseRecovery*(1-.28f*chilled)*(run.warm?1.18f:1-.18f*storm);
-    if (run.camping) { run.recovery*=1.25f; }
+    if (run.camping) { run.recovery*=TentRecovery(); }
 }
 
 void UpdateClimb(float x,float z,float moved,float dt)
@@ -360,7 +378,9 @@ void UpdateClimb(float x,float z,float moved,float dt)
             EnableCursor();
             return;
         }
-        coins+=summitReward;
+        // coins+=summitReward; // 徒步全额，传送后按实际行进距离计算。
+        run.summitGold=SummitPay(mountain);
+        coins+=run.summitGold;
         reached[mountain]=true;
         // 同一局四项委托全部完成并登顶。使用标记传送仍只影响徒步计时。
         run.bestEnding=run.jobsDone==4;

@@ -31,12 +31,23 @@ void BeginRenderTimer(bool playing)
         timerPending=false;
         float ms=float(ns)*.000001f;
         if (ms>0 && ms<500) { gpuMs=gpuMs>0?gpuMs+(ms-gpuMs)*.13f:ms; }
-        // 60 帧每帧约 16.7 ms，给界面留出余量。缓慢回升，避免频繁来回切换。
-        if (playing && settings.autoRender && GetTime()-lastScaleTime>.55)
+        // 旧版每 0.55 秒仅调整一档。持续超预算时更快降档，恢复画质时留出余量。
+        // if (playing && settings.autoRender && GetTime()-lastScaleTime>.55)
+        if (playing && settings.autoRender)
         {
-            if (gpuMs>15.8f) { resolutionFactor=fmaxf(.75f,resolutionFactor-.0625f); }
-            else if (gpuMs<11.5f) { resolutionFactor=fminf(1,resolutionFactor+.03125f); }
-            lastScaleTime=GetTime();
+            double now=GetTime();
+            // 同时看当前值和滑动平均，避免单次快门或切屏抖动引起反复缩放。
+            if (gpuMs>15.3f && ms>15.3f && now-lastScaleTime>.28)
+            {
+                float drop=gpuMs>21.f?.09375f:.0625f;
+                resolutionFactor=fmaxf(.75f,resolutionFactor-drop);
+                lastScaleTime=now;
+            }
+            else if (gpuMs<11.5f && ms<13 && now-lastScaleTime>1.0)
+            {
+                resolutionFactor=fminf(1,resolutionFactor+.03125f);
+                lastScaleTime=now;
+            }
         }
     }
     glBeginQuery(GL_TIME_ELAPSED,renderTimer);
@@ -139,6 +150,7 @@ void ReleaseRenderStats()
     if (renderTimer) { glDeleteQueries(1,&renderTimer); renderTimer=0; }
     timerPending=false;
     resolutionFactor=1;
+    lastScaleTime=GetTime();
     gpuMs=0;
     waitingForClip=false;
     lastStats={};

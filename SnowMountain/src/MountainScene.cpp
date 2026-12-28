@@ -13,6 +13,7 @@
 #include "Trial.h"
 #include "raymath.h"
 #include "rlgl.h"
+#include <algorithm>
 #include <cmath>
 
 const Vector3 sun=Vector3Normalize({-.62f,.67f,-.43f});
@@ -397,6 +398,8 @@ void MountainScene::BuildMountain(const char* title,int begin,int end)
     if (!MountainUnlocked(mountain)) { BuildTrialArea(meshes,kinds); }
     progress(74);
     Woodland(meshes,kinds);
+    // 只排序脚步触碰音效用的根部采样，不改变植被网格和绘制顺序。
+    std::sort(plantRoots.begin(),plantRoots.end(),[](Vector3 a,Vector3 b){ return a.z<b.z; });
     // 水面最后合批，可从烘焙阴影中单独排除。
     meshes.push_back(Creek()); kinds.push_back(8);
     IndexObstacles();

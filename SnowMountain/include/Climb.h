@@ -14,6 +14,7 @@ inline constexpr int guidePrice=20,lampPrice=10,lampSeconds=180,summitReward=30;
 inline constexpr int price[]={4,6,8,24,guidePrice,lampPrice};
 extern int coins,departureWeather;
 inline constexpr float loadCost=.044f,loadSlow=.015f;
+inline constexpr float walkSpeed=2.18f,sprintSpeed=4.2f;
 
 enum ScreenState { Menu,Climbing,Backpack,Paused,Result,Markers,Entering,Journal,Encounter,TrialSign,RegionMap };
 struct Climb
@@ -28,10 +29,12 @@ struct Climb
     bool equipped[4]={},coatOn=false;
     float energy=100,temp=36.8f,seconds=0,best=0,alt=0,air=16;
     float pace=1,cost=0,recovery=0,cooling=0;
+    float sprint=0;
     bool resting=false,warm=false;
     bool camping=false,returned=false;
     bool trial=false; // 单次试玩资格不写入存档。
     int jobsDone=0,jobGold=0;
+    int startCoins=0,summitGold=0;
     bool bestEnding=false;
     int unlockedMountain=-1; // 只在本局首次解锁下一座山时显示提示。
     float fuel=0;

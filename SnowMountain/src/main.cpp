@@ -87,7 +87,7 @@ int main()
     }
 
     PhotoReady(true);
-    CloseAlbum();
+    CloseAlbum(true);
     world.Release();
     UnloadMountainMaps();
     UnloadFont(uiFont);

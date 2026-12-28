@@ -1,6 +1,7 @@
 #include "ClimbHUD.h"
 #include "Climb.h"
 #include "MountainUI.h"
+#include "Progression.h"
 #include "Settings.h"
 #include "Trial.h"
 #include "raymath.h"
@@ -20,7 +21,7 @@ int DrawMarkers(float x,float z)
     Label(266,118,TextFormat("%s   /   我的标记",routes[mountain].name),28,paper);
     Label(835,124,TextFormat("当前体力  %.1f",run.energy),20,teal);
     Label(266,163,run.trial?"试玩标记仅本局有效。传送仍会消耗体力，退出后清除。":
-        "传送消耗取决于距离、海拔、高差和负重。使用后本局不计徒步纪录。",18,muted);
+        "传送消耗受距离、海拔、高差和负重影响。传送后不计徒步纪录，登顶奖励按步行距离计算。",16,muted);
     if (!count) { CenterText(640,346,"还没有标记。攀登时按 F 保存当前位置。",22,muted); }
     for (int j=0;j<5;j++)
     {
@@ -434,7 +435,9 @@ void DrawClimbHUD(float z,float x,Vector3 forward,int weatherIcon,const char* sk
     }
     else
     {
-        Label(left+17,bottom-157,TextFormat("步速 %.0f%%    体力 -%.2f / 米",run.pace*100,run.cost),
+        // 快跑的读数也按基础步行速度换算，随起步和低体力减速同步变化。
+        float speed=run.pace*Lerp(walkSpeed,sprintSpeed,run.sprint)/walkSpeed;
+        Label(left+17,bottom-157,TextFormat("%s %.0f%%    体力 -%.2f / 米",run.sprint>0?"快跑":"步速",speed*100,run.cost),
             17,run.pace<.75f?gold:paper);
     }
     for (int i=0;i<2;i++)
@@ -467,9 +470,9 @@ void DrawClimbHUD(float z,float x,Vector3 forward,int weatherIcon,const char* sk
         Color lampColor=run.battery<=30?accents[2]:run.lampOn?gold:muted;
         Tile(bx,by,151,35);
         Label(bx+9,by+5,run.lampOn?"L  头灯 开":"L  头灯 关",16,lampColor);
-        CenterText(bx+118,by+5,TextFormat("%.0f%%",ceilf(run.battery*100/lampSeconds)),16,lampColor);
+        CenterText(bx+118,by+5,TextFormat("%.0f%%",ceilf(run.battery*100/LampCapacity())),16,lampColor);
         Box(bx+9,by+26,133,3,panel);
-        if (run.battery>0) { Box(bx+9,by+26,133*run.battery/lampSeconds,3,lampColor); }
+        if (run.battery>0) { Box(bx+9,by+26,133*run.battery/LampCapacity(),3,lampColor); }
     }
     Tile(right-119,bottom-137,119,35);
     SymbolUI(BagIcon,right-108,bottom-131,22,gold);

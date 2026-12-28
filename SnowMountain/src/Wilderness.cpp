@@ -1,6 +1,7 @@
 #include "Wilderness.h"
 #include "ClimbSession.h"
 #include "Climb.h"
+#include "Progression.h"
 #include "MountainUI.h"
 #include "Settings.h"
 #include "Wind.h"
@@ -120,7 +121,7 @@ void ApplyExposure(FieldHazard& h)
     if (!h.exposed || run.camping) { return; }
     float power=h.strength;
     run.air-=power*(mountain==3?6.f:10.f);
-    run.cooling+=power*(mountain==3?.036f:.052f)*(run.coatOn?.62f:1.f);
+    run.cooling+=power*(mountain==3?.036f:.052f)*(run.coatOn?1-CoatProtection()*.01f:1.f);
     run.pace*=1-.14f*power;
     run.recovery*=1-.32f*power;
 }
