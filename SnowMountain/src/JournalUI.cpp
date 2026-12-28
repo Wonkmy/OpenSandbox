@@ -88,9 +88,11 @@ static void ReadAlbum(int selected)
     // PhotoReady(true); // 等待写入时先显示提示，主循环仍可响应返回。
     albumLoaded=true;
     for (auto& list:pages) { list.clear(); }
-    if (DirectoryExists(SNOW_SAVE("FieldJournal")))
+    // if (DirectoryExists(SNOW_SAVE("FieldJournal")))  // 沿用拍摄时的目录。
+    if (DirectoryExists(photoDirectory))
     {
-        auto files=LoadDirectoryFilesEx(SNOW_SAVE("FieldJournal"),".png",false);
+        // auto files=LoadDirectoryFilesEx(SNOW_SAVE("FieldJournal"),".png",false);
+        auto files=LoadDirectoryFilesEx(photoDirectory,".png",false);
         for (unsigned i=0;i<files.count;i++)
         {
             int topic=-1,id=-1;
@@ -187,8 +189,12 @@ static void DrawAlbum(int id)
     }
     const char* note=albumTopic<landscapeTopic?notes[albumTopic]:routes[albumTopic-landscapeTopic].note;
     Label(166,580,note,18,teal);
-    Label(166,614,run.trial?"试玩可以拍照和识别物种，照片不会保存到图鉴。":
-        "照片保存在程序旁的 FieldJournal 目录，重试和下山均保留。",16,muted);
+#ifdef SNOW_PACKED_TERRAIN
+    const char* photoNote="照片保存在文档/SnowMountain/Photos，重试和下山均保留。";
+#else
+    const char* photoNote="照片保存在程序旁的 FieldJournal 目录，重试和下山均保留。";
+#endif
+    Label(166,614,run.trial?"试玩可以拍照和识别物种，照片不会保存到图鉴。":photoNote,16,muted);
 }
 
 static void DrawJobs(int id,bool active)

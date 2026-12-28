@@ -100,6 +100,18 @@ try {
         # 旧说明只说同一版本，重发相同版本也会更换密钥。
         # $guide=$guide.Replace('请将 SnowMountain 文件夹和程序放在一起。','请将同一版本的 SnowMountain.pak 和 SnowMountain.exe 放在一起。')
         $guide=$guide.Replace('请将 SnowMountain 文件夹和程序放在一起。','请将同一次发布的 SnowMountain.pak 和 SnowMountain.exe 放在一起，更新时请同时替换这两个文件。')
+        # 试玩说明仍描述开发版的目录，正式版按 Windows 当前用户分别保存。
+        $guide=$guide.Replace('请先完整解压到可写文件夹，双击 SnowMountain.exe。','请先完整解压，双击 SnowMountain.exe。')
+        $playerGuide=@(
+            '显卡需支持 OpenGL 3.3。'
+            '个人数据位于 Windows「文档」下的 SnowMountain 文件夹。Saves 保存探险进度、登顶时间和地图探索记录，Photos 保存照片，settings.ini 保存游戏设置。'
+            '首次创建 Saves 时，会自动复制程序旁的旧存档、设置和 FieldJournal 照片。升级时请保留这些文件，不会覆盖文档中已有的设置和同名照片。'
+        ) -join [Environment]::NewLine
+        $guide=$guide.Replace('显卡需支持 OpenGL 3.3。',$playerGuide)
+        $guide=$guide.Replace('程序旁的 exploration_01.bin','Saves 中的 exploration_01.bin')
+        $guide=$guide.Replace('程序旁的 summits.txt','Saves 中的 summits.txt')
+        $guide=$guide.Replace('程序旁的 settings.ini','文档\SnowMountain\settings.ini')
+        $guide=$guide.Replace('程序旁的 FieldJournal 目录','文档\SnowMountain\Photos 目录')
         $guide -replace '^[^\r\n]+','雪境之巅    /    单机版' | Set-Content -LiteralPath "$bin\游戏说明.txt" -Encoding UTF8 -NoNewline
         Copy-Item -LiteralPath "$PSScriptRoot\CREDITS.md" -Destination $bin
         Copy-Item -LiteralPath "$lib\..\LICENSE" -Destination "$bin\raylib-LICENSE.txt"
@@ -130,7 +142,7 @@ try {
     Assert-SnowPublishPath $previous
     Assert-SnowPublishPath $latest
     if (Test-Path -LiteralPath $latest) {
-        # 本地直接运行可能留下存档和照片，打完 ZIP 再保留这些文件，不带给玩家。
+        # 本地旧版可能留下存档和照片，打完 ZIP 再保留供首次迁移，不带给玩家。
         if (!(Test-Path -LiteralPath $latest -PathType Container)) { throw 'Latest 路径被文件占用。' }
         if (Get-ChildItem -LiteralPath $latest -Recurse -Force -Attributes ReparsePoint) { throw 'Latest 中有链接，已停止替换。' }
         foreach ($dir in $latest,(Join-Path $latest 'SnowMountain')) {

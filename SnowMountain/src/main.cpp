@@ -6,6 +6,7 @@
 #include "MountainMap.h"
 #include "MountainScene.h"
 #include "MountainUI.h"
+#include "ResourcePack.h"
 #include "SceneRenderer.h"
 #include "Settings.h"
 #include "SettingsUI.h"
@@ -36,8 +37,9 @@ int main()
     SetTargetFPS(120);
     SetRandomSeed(7182);
 #ifdef SNOW_PACKED_TERRAIN
-    // 正式版 exe 与资源包成对分发，存档仍在 exe 同级目录。
-    if (ChangeDirectory(GetApplicationDirectory())!=0 || !OpenResourcePack())
+    // 原来所有读写都相对 exe。先按程序路径打开 PAK，再切换到玩家目录。
+    // if (ChangeDirectory(GetApplicationDirectory())!=0 || !OpenResourcePack())
+    if (!OpenResourcePack() || !PreparePlayerDirectory())
     {
         CloseWindow();
         return 1;

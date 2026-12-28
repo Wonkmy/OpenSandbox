@@ -205,7 +205,7 @@ void LoadProgress()
     }
 }
 
-// 仅保存五座山的最快登顶秒数，随试玩目录一起移动。
+// 最快登顶秒数和探险进度共用同一存档目录。
 void LoadTimes()
 {
     if (!FileExists(SNOW_SAVE("summits.txt"))) { return; }

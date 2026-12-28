@@ -1,10 +1,17 @@
 #pragma once
 
-// 正式版从 exe 同级读取资源，开发版工作目录仍为 SnowMountain/Data。
+// 正式版打开 PAK 后，工作目录是当前用户的“文档/SnowMountain”。
 #ifdef SNOW_PACKED_TERRAIN
-#define SNOW_SAVE(name) name
+// #define SNOW_SAVE(name) name  // 旧版写在 exe 旁。
+#define SNOW_SAVE(name) "Saves/" name
+inline constexpr char settingsFile[]="settings.ini";
+inline constexpr char photoDirectory[]="Photos";
+bool PreparePlayerDirectory();
 #else
+// 开发版仍以 SnowMountain/Data 为工作目录，数据放在程序旁。
 #define SNOW_SAVE(name) "../../" name
+inline constexpr char settingsFile[]=SNOW_SAVE("settings.ini");
+inline constexpr char photoDirectory[]=SNOW_SAVE("FieldJournal");
 #endif
 
 #if defined(SNOW_PACKED_TERRAIN) || defined(SNOW_TERRAIN_BAKER)

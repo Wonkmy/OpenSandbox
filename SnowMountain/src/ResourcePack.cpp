@@ -4,6 +4,12 @@
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#ifdef SNOW_PACKED_TERRAIN
+#include <objbase.h>
+#include <shlobj.h>
+#pragma comment(lib,"ole32.lib")
+#pragma comment(lib,"uuid.lib")
+#endif
 #include <bcrypt.h>
 #include <compressapi.h>
 #include <algorithm>
@@ -228,7 +234,68 @@ bool FinishResourcePack(const wchar_t* keyFile)
 #else
 namespace
 {
+    namespace fs=std::filesystem;
     std::ifstream inputFile;
+    fs::path gameDirectory;
+}
+
+bool PreparePlayerDirectory()
+{
+    // 读取系统实际的文档位置，兼容中文用户名、OneDrive 和重定向到其他盘的目录。
+    PWSTR documents=nullptr;
+    HRESULT result=SHGetKnownFolderPath(FOLDERID_Documents,KF_FLAG_CREATE,nullptr,&documents);
+    if (FAILED(result))
+    {
+        CoTaskMemFree(documents);
+        MessageBoxW(nullptr,L"无法打开当前用户的“文档”目录，请检查目录位置和访问权限。",L"雪境之巅",MB_ICONERROR);
+        return false;
+    }
+    const fs::path root=fs::path(documents)/L"SnowMountain";
+    CoTaskMemFree(documents);
+    try
+    {
+        // 文档里可能已有同名文件夹。以 Saves 为首次迁移依据，保留已有的设置和照片。
+        const auto saves=root/"Saves";
+        const auto photos=root/photoDirectory;
+        fs::create_directories(photos);
+        if (!fs::exists(saves))
+        {
+            // 全部复制完成再启用 Saves，中断后下次启动可继续，旧版原件不动。
+            const auto pending=root/"Saves.import";
+            fs::create_directory(pending);
+            for (const char* name:{"expedition.txt","summits.txt","exploration_01.bin","exploration_02.bin",
+                                  "exploration_03.bin","exploration_04.bin","exploration_05.bin"})
+            {
+                const auto source=gameDirectory/name;
+                if (!fs::is_regular_file(source)) { continue; }
+                fs::copy_file(source,pending/name,fs::copy_options::overwrite_existing);
+            }
+            if (!fs::exists(root/settingsFile) && fs::is_regular_file(gameDirectory/settingsFile))
+            {
+                fs::copy_file(gameDirectory/settingsFile,root/settingsFile,fs::copy_options::skip_existing);
+            }
+            const auto oldPhotos=gameDirectory/"FieldJournal";
+            if (fs::is_directory(oldPhotos))
+            {
+                for (const auto& file:fs::directory_iterator(oldPhotos))
+                {
+                    if (!file.is_regular_file() || file.path().extension()!=".png") { continue; }
+                    fs::copy_file(file.path(),photos/file.path().filename(),fs::copy_options::skip_existing);
+                }
+            }
+            fs::rename(pending,saves);
+        }
+        else { fs::create_directories(saves); } // 同名文件占用时按目录错误处理，避免静默丢档。
+        // 在加载任何存档、启动照片线程之前切换一次。PAK 已由独立文件句柄打开。
+        fs::current_path(root);
+        return true;
+    }
+    catch (const fs::filesystem_error&)
+    {
+        MessageBoxW(nullptr,L"无法准备“文档\\SnowMountain”或复制旧存档。请检查访问权限和可用空间后重试。原文件已保留。",
+                    L"雪境之巅",MB_ICONERROR);
+        return false;
+    }
 }
 
 bool OpenResourcePack()
@@ -238,7 +305,14 @@ bool OpenResourcePack()
     };
     bool ready=cipher.Init(secret);
     SecureZeroMemory(secret,sizeof(secret));
-    inputFile.open("SnowMountain.pak",std::ios::binary|std::ios::ate);
+    // inputFile.open("SnowMountain.pak",std::ios::binary|std::ios::ate);
+    // 资源始终在程序旁，用宽字符路径避免安装目录中的中文被转码。
+    std::wstring exe(32768,L'\0');
+    DWORD length=GetModuleFileNameW(nullptr,exe.data(),DWORD(exe.size()));
+    if (!length || length>=exe.size()) { return false; }
+    exe.resize(length);
+    gameDirectory=fs::path(exe).parent_path();
+    inputFile.open(gameDirectory/"SnowMountain.pak",std::ios::binary|std::ios::ate);
     if (!ready || !inputFile) { return false; }
     const std::uint64_t size=inputFile.tellg();
     inputFile.seekg(0);
