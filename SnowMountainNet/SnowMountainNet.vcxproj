@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{7205B05C-5572-4E98-BF6B-96242CD48260}</ProjectGuid>
+    <RootNamespace>SnowMountainNet</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <PlatformToolset>v143</PlatformToolset>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Debug'">true</UseDebugLibraries>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Release'">false</UseDebugLibraries>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <Import Project="SnowNetwork.props" />
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\vendor\enet\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClInclude Include="include\SnowNet\Transport.h" />
+    <ClInclude Include="include\SnowNet\RoomProtocol.h" />
+    <ClInclude Include="include\SnowNet\RoomClient.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\Transport.cpp" />
+    <ClCompile Include="src\RoomProtocol.cpp" />
+    <ClCompile Include="src\RoomClient.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="..\vendor\enet\callbacks.c" />
+    <ClCompile Include="..\vendor\enet\compress.c" />
+    <ClCompile Include="..\vendor\enet\host.c" />
+    <ClCompile Include="..\vendor\enet\list.c" />
+    <ClCompile Include="..\vendor\enet\packet.c" />
+    <ClCompile Include="..\vendor\enet\peer.c" />
+    <ClCompile Include="..\vendor\enet\protocol.c" />
+    <ClCompile Include="..\vendor\enet\win32.c" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\vendor\enet\LICENSE" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="CMakeLists.txt" />
+    <None Include="SnowNetwork.props" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

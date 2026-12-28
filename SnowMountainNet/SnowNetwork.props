@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <NetworkRoot>$(MSBuildThisFileDirectory)</NetworkRoot>
+    <OutDir>$(NetworkRoot)..\build\raylib-dev\$(Configuration)\SnowMountainServer\</OutDir>
+    <IntDir>$(OutDir)obj\$(ProjectName)\</IntDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <LanguageStandard_C>stdc11</LanguageStandard_C>
+      <AdditionalIncludeDirectories>$(NetworkRoot)include;$(ProjectDir)include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <AdditionalDependencies>ws2_32.lib;winmm.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <Target Name="CopyEnetLicense" AfterTargets="Build" Condition="'$(ConfigurationType)'=='StaticLibrary'">
+    <Copy SourceFiles="$(NetworkRoot)..\vendor\enet\LICENSE" DestinationFiles="$(OutDir)enet-LICENSE.txt" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

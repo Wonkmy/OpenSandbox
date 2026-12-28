@@ -1,0 +1,43 @@
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
+#include <vector>
+
+struct _ENetHost;
+
+namespace snow::net
+{
+using Bytes=std::vector<std::uint8_t>;
+using Peer=std::uint16_t;
+std::uint16_t ParsePort(std::string_view text);
+
+struct Event
+{
+    enum Type { None, Connected, Received, Disconnected, Error } type=None;
+    Peer peer=0;
+    Bytes bytes;
+};
+
+// 单线程轮询。对外只暴露连接槽号，避免 ENet 和 Windows 头文件进入游戏渲染模块。
+class Transport
+{
+public:
+    Transport()=default;
+    ~Transport();
+    Transport(const Transport&)=delete;
+    Transport& operator=(const Transport&)=delete;
+
+    bool Listen(std::uint16_t port,std::size_t capacity);
+    bool Connect(const char* ip,std::uint16_t port);
+    Event Poll(std::uint32_t waitMs=0);
+    bool Send(Peer peer,const Bytes& bytes);
+    void Flush();
+    void Drop(Peer peer);
+    void Close();
+
+private:
+    _ENetHost* host=nullptr;
+    bool Open(std::uint16_t listenPort,std::size_t capacity);
+};
+}

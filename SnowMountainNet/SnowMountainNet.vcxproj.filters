@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="头文件"><UniqueIdentifier>{C7745EB2-65C4-4762-8A91-E91C6E91AB36}</UniqueIdentifier></Filter>
+    <Filter Include="源文件"><UniqueIdentifier>{A4B91EA3-B9B6-4E48-945B-694345A20D02}</UniqueIdentifier></Filter>
+    <Filter Include="ENet"><UniqueIdentifier>{9A989D6C-0798-4BDC-947B-A86221047516}</UniqueIdentifier></Filter>
+    <Filter Include="构建配置"><UniqueIdentifier>{9D270955-F906-4252-BC2B-21783EAEA35C}</UniqueIdentifier></Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="include\SnowNet\Transport.h"><Filter>头文件</Filter></ClInclude>
+    <ClInclude Include="include\SnowNet\RoomProtocol.h"><Filter>头文件</Filter></ClInclude>
+    <ClInclude Include="include\SnowNet\RoomClient.h"><Filter>头文件</Filter></ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\Transport.cpp"><Filter>源文件</Filter></ClCompile>
+    <ClCompile Include="src\RoomProtocol.cpp"><Filter>源文件</Filter></ClCompile>
+    <ClCompile Include="src\RoomClient.cpp"><Filter>源文件</Filter></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="..\vendor\enet\callbacks.c"><Filter>ENet</Filter></ClCompile>
+    <ClCompile Include="..\vendor\enet\compress.c"><Filter>ENet</Filter></ClCompile>
+    <ClCompile Include="..\vendor\enet\host.c"><Filter>ENet</Filter></ClCompile>
+    <ClCompile Include="..\vendor\enet\list.c"><Filter>ENet</Filter></ClCompile>
+    <ClCompile Include="..\vendor\enet\packet.c"><Filter>ENet</Filter></ClCompile>
+    <ClCompile Include="..\vendor\enet\peer.c"><Filter>ENet</Filter></ClCompile>
+    <ClCompile Include="..\vendor\enet\protocol.c"><Filter>ENet</Filter></ClCompile>
+    <ClCompile Include="..\vendor\enet\win32.c"><Filter>ENet</Filter></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\vendor\enet\LICENSE"><Filter>ENet</Filter></None>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="CMakeLists.txt"><Filter>构建配置</Filter></None>
+    <None Include="SnowNetwork.props"><Filter>构建配置</Filter></None>
+  </ItemGroup>
+</Project>

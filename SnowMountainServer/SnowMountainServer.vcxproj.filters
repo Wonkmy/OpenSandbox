@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="头文件"><UniqueIdentifier>{C7745EB2-65C4-4762-8A91-E91C6E91AB36}</UniqueIdentifier></Filter>
+    <Filter Include="源文件"><UniqueIdentifier>{A4B91EA3-B9B6-4E48-945B-694345A20D02}</UniqueIdentifier></Filter>
+    <Filter Include="说明"><UniqueIdentifier>{9A989D6C-0798-4BDC-947B-A86221047516}</UniqueIdentifier></Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="include\RoomServer.h"><Filter>头文件</Filter></ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\main.cpp"><Filter>源文件</Filter></ClCompile>
+    <ClCompile Include="src\RoomServer.cpp"><Filter>源文件</Filter></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="README.md"><Filter>说明</Filter></None>
+    <None Include="CMakeLists.txt"><Filter>说明</Filter></None>
+  </ItemGroup>
+</Project>

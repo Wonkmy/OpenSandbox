@@ -1,0 +1,30 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "SnowMountainServer", "SnowMountainServer\SnowMountainServer.vcxproj", "{A3E13D87-1F2A-4D7A-8B2E-7E26F86D62C1}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "SnowMountainNet", "SnowMountainNet\SnowMountainNet.vcxproj", "{7205B05C-5572-4E98-BF6B-96242CD48260}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "SnowMountainRoomConsole", "SnowMountainServer\tools\SnowMountainRoomConsole.vcxproj", "{2B6EEB5E-9377-4882-BD87-B03EF6897E47}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|x64 = Debug|x64
+		Release|x64 = Release|x64
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{A3E13D87-1F2A-4D7A-8B2E-7E26F86D62C1}.Debug|x64.ActiveCfg = Debug|x64
+		{A3E13D87-1F2A-4D7A-8B2E-7E26F86D62C1}.Debug|x64.Build.0 = Debug|x64
+		{A3E13D87-1F2A-4D7A-8B2E-7E26F86D62C1}.Release|x64.ActiveCfg = Release|x64
+		{A3E13D87-1F2A-4D7A-8B2E-7E26F86D62C1}.Release|x64.Build.0 = Release|x64
+		{7205B05C-5572-4E98-BF6B-96242CD48260}.Debug|x64.ActiveCfg = Debug|x64
+		{7205B05C-5572-4E98-BF6B-96242CD48260}.Debug|x64.Build.0 = Debug|x64
+		{7205B05C-5572-4E98-BF6B-96242CD48260}.Release|x64.ActiveCfg = Release|x64
+		{7205B05C-5572-4E98-BF6B-96242CD48260}.Release|x64.Build.0 = Release|x64
+		{2B6EEB5E-9377-4882-BD87-B03EF6897E47}.Debug|x64.ActiveCfg = Debug|x64
+		{2B6EEB5E-9377-4882-BD87-B03EF6897E47}.Debug|x64.Build.0 = Debug|x64
+		{2B6EEB5E-9377-4882-BD87-B03EF6897E47}.Release|x64.ActiveCfg = Release|x64
+		{2B6EEB5E-9377-4882-BD87-B03EF6897E47}.Release|x64.Build.0 = Release|x64
+	EndGlobalSection
+EndGlobal

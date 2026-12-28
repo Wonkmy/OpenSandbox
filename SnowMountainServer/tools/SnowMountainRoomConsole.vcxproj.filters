@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="源文件"><UniqueIdentifier>{C7745EB2-65C4-4762-8A91-E91C6E91AB36}</UniqueIdentifier></Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="RoomConsole.cpp"><Filter>源文件</Filter></ClCompile>
+  </ItemGroup>
+</Project>

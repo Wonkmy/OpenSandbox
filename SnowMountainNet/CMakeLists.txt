@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.22)
+project(SnowMountainNet LANGUAGES C CXX)
+
+set(ENET_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../vendor/enet")
+add_subdirectory("${ENET_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/enet" EXCLUDE_FROM_ALL)
+add_library(SnowMountainNet STATIC src/Transport.cpp src/RoomProtocol.cpp src/RoomClient.cpp)
+target_compile_features(SnowMountainNet PUBLIC cxx_std_20)
+target_include_directories(SnowMountainNet PUBLIC include PRIVATE "${ENET_DIR}/include")
+target_link_libraries(SnowMountainNet PRIVATE enet)
+if(MSVC)
+    target_compile_options(SnowMountainNet PUBLIC /utf-8)
+    target_link_libraries(SnowMountainNet PRIVATE winmm ws2_32)
+endif()
