@@ -1,0 +1,504 @@
+#include "ClimbSession.h"
+#include "BaseShop.h"
+#include "Biomes.h"
+#include "Climb.h"
+#include "Expedition.h"
+#include "JournalUI.h"
+#include "MountainMap.h"
+#include "MountainScene.h"
+#include "MountainUI.h"
+#include "SceneBatch.h"
+#include "Settings.h"
+#include "Trial.h"
+#include "Wildlife.h"
+#include "Wind.h"
+#include "raymath.h"
+#include <chrono>
+#include <cmath>
+
+void ClimbSession::Start(int choice)
+{
+    // if (!MountainUnlocked(choice)) { return; } // 只有补给站的单次确认能进入锁定的山。
+    bool confirmed=trialRequest==choice;
+    trialRequest=-1;
+    if (choice<0 || choice>=5) { return; }
+    bool trial=!MountainUnlocked(choice);
+    if (trial && (!confirmed || screen!=Menu || coins<trialAreas[choice].price)) { return; }
+    if (!world.Load(choice)) { quitDemo=true; return; }
+    run=Climb{};
+    if (trial)
+    {
+        // 先加载，再将本次票价写入正式存档。写入失败不放行，也不扣金币。
+        coins-=trialAreas[choice].price;
+        if (!SaveProgress())
+        {
+            coins+=trialAreas[choice].price;
+            world.Release();
+            trialPaymentFailed=true;
+            packing=true;
+            return;
+        }
+        run.trial=true;
+        CurrentMarks().clear();
+        markPage=0;
+    }
+    // 新一局重新选择委托，照片、金币、标记和背包沿用本地记录。
+    trip=FieldTrip{};
+    hazard={};
+    // 地形沿用固定种子。生成结束后才切换到本局的奇遇随机序列。
+    SetRandomSeed(unsigned(std::chrono::steady_clock::now().time_since_epoch().count()));
+    trip.nextEvent=float(GetRandomValue(35,55));
+    restFade=0;
+    mapStillTime=1;
+    cameraLift=0;
+    previewZoom=1;
+    /* 原单件扣款改为两件合并结算，避免重复扣款。
+    if (coins<guidePrice) { pack[4]=0; }
+    if (pack[4])
+    {
+        coins-=guidePrice;
+        if (SaveProgress()) { run.items[4]=1; }
+        else { coins+=guidePrice; pack[4]=0; NotifyClimb("扣款失败，未携带引导仪"); }
+    }
+    */
+    /* 基地交易已结清，出发与重试不再收费。
+    int cost=GearCost();
+    if (cost>coins) { pack[4]=pack[5]=0; cost=0; }
+    if (cost>0)
+    {
+        coins-=cost;
+        if (!SaveProgress())
+        {
+            coins+=cost;
+            pack[4]=pack[5]=0;
+            NotifyClimb("扣款失败，未携带付费装备");
+        }
+    }
+    */
+    run.items[4]=pack[4];
+    run.items[5]=pack[5];
+    if (run.items[5]) { run.battery=float(lampSeconds); }
+    for (int i=0;i<4;i++)
+    {
+        run.items[i]=pack[i];
+        run.equipped[i]=pack[i]>0;
+    }
+    run.coatOn=run.equipped[3];
+    z=startZ; x=Trail(z); y=Height(x,z)+eyeHeight;
+    // 首次入山在试玩状态确定后读取；原山重试沿用刚探索的区域。
+    if (screen==Menu) { BeginMapExploration(); }
+    ExploreMap(x,z);
+    floraTrail={x,z};
+    ResetWildlife(time);
+    // yaw=atan2f(Trail(z-8)-x,8); pitch=.06f;
+    yaw=atan2f(Trail(z-8)-x,8); pitch=mountain==0?-.086f:.06f;
+    // 出发时让岩柱、左岸秋林与右侧冰舌进入视野，之后方向完全由玩家控制。
+    if (mountain==2) { pitch=.17f; }
+    if (mountain==3) { yaw=-.19f; pitch=.015f; }
+    if (mountain==4) { yaw=.14f; pitch=.16f; }
+    // 旧版每局强制自动天气，现使用出发前的选择，重试也保持一致。
+    // stride=cycle=0; manual=-1; climate=climates[0];
+    stride=cycle=0; manual=departureWeather;
+    climate=climates[manual<0?0:manual];
+    daylight=adapted=world.SunlightAt(x,z);
+    hud=locked=true;
+    // 淡入时先绘制实景，结束后才接受移动输入并开始计算体力。
+    screen=world.entrance.id?Entering:Climbing;
+    guide=false;
+    // NotifyClimb("穿过木门，沿方向针前往橙色峰旗");
+    if (run.trial) { NotifyClimb("靠近橙色围栏的路牌，按 X 查看"); }
+    else if (!run.notice) { NotifyClimb(marks[mountain].empty()?"F 标记落脚点，避开陡崖":"按 G 查看本山标记并传送"); }
+    DisableCursor();
+}
+
+void ClimbSession::Resume()
+{
+    // 用 Tab 释放鼠标后打开地图，收起时保持原状态。
+    bool freeCursor=screen==RegionMap && !locked;
+    screen=Climbing;
+    if (freeCursor) { return; }
+    locked=true;
+    DisableCursor();
+}
+
+void ClimbSession::TravelTo(int index)
+{
+    Marker p=CurrentMarks()[index];
+    if (InTrialArea(p.x,p.z)) { NotifyClimb("这里尚未开放"); return; }
+    float cost=TravelCost(x,z,p);
+    // 地形变化后，旧标记可能已落入深谷。保留记录，不让一次传送直接判负。
+    if (run.energy>cost && CanWalk(p.x,p.z) && Height(p.x,p.z)>=-55)
+    {
+        // 仅转移位置和朝向，不补给、不重置天气或本局计时。
+        run.energy-=cost;
+        run.teleported=true;
+        run.resting=false;
+        run.camping=false;
+        trip.campTime=trip.fireTime=0;
+        hazard={}; // 原地点的落石和湖风不跟随传送。
+        trip.event=-1;
+        trip.atEvent=false;
+        restFade=0;
+        x=p.x; z=p.z; yaw=p.yaw; pitch=.06f;
+        mapStillTime=0;
+        ExploreMap(x,z);
+        y=Height(x,z)+eyeHeight;
+        daylight=adapted=world.SunlightAt(x,z);
+        NotifyClimb("已抵达标记位置");
+    }
+    else { NotifyClimb("无法抵达此处"); }
+}
+
+// 先处理窗口与弹窗，再决定本帧是否推进时间。
+void ClimbSession::HandleScreens()
+{
+    // 防止切出窗口、误按重开或返回键时直接损失进度。
+    if (screen==Climbing && trip.camera && IsKeyPressed(KEY_ESCAPE) && IsWindowFocused())
+    {
+        trip.camera=false;
+    }
+    // 原 IsKeyPressed(KEY_M) || IsKeyPressed(KEY_R) 都暂停，M 改为查看本山地图。
+    else if (screen==Climbing && (!IsWindowFocused() || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_R)))
+    {
+        screen=Paused;
+        EnableCursor();
+    }
+    else if (screen==Paused && !guide && !settingsOpen && IsKeyPressed(KEY_ESCAPE)) { Resume(); }
+    else if (screen==Climbing && IsKeyPressed(KEY_M))
+    {
+        // 以前按 M 直接暂停开图。先检查本帧的移动键，避免起步和开图同时按下。
+        const int* k=settings.keys;
+        bool moving=IsKeyDown(k[0]) || IsKeyDown(k[1]) || IsKeyDown(k[2]) || IsKeyDown(k[3]);
+        if (run.falling || moving || mapStillTime<1)
+        {
+            NotifyClimb("请停下 1 秒后按 M 查看地图");
+        }
+        else
+        {
+            SaveMapExploration();
+            screen=RegionMap;
+            EnableCursor();
+        }
+    }
+    else if (screen==RegionMap && IsKeyPressed(KEY_M) && IsWindowFocused()) { Resume(); }
+    else if (screen==Climbing && !run.falling && IsKeyPressed(KEY_J))
+    {
+        screen=Journal;
+        albumTab=trip.camera;
+        EnableCursor();
+    }
+    else if (screen==Journal && IsKeyPressed(KEY_J)) { CloseAlbum(); Resume(); }
+    else if (screen==Climbing && !run.falling && !trip.camera && locked && NearTrialSign(x,z) && IsKeyPressed(KEY_X))
+    {
+        screen=TrialSign;
+        EnableCursor();
+    }
+    else if (screen==Climbing && trip.atEvent && !run.falling && !run.resting &&
+             locked && !trip.camera && IsKeyPressed(KEY_X))
+    {
+        screen=Encounter;
+        EnableCursor();
+    }
+    else if (screen==Climbing && !run.falling && IsKeyPressed(KEY_G))
+    {
+        screen=Markers;
+        markPage=0;
+        EnableCursor();
+    }
+    else if (screen==Markers && IsKeyPressed(KEY_G)) { Resume(); }
+    else if (screen==Climbing && !run.falling && IsKeyPressed(KEY_E))
+    {
+        OpenClimbBackpack();
+    }
+    else if (screen==Backpack && IsKeyPressed(KEY_E) && !bagBinding && IsWindowFocused())
+    {
+        screen=Climbing;
+        if (locked) { DisableCursor(); }
+    }
+    if (screen!=Climbing) { trip.camera=false; trip.search=0; }
+}
+
+void ClimbSession::HandleControls()
+{
+    // if (screen==Climbing && IsKeyPressed(KEY_M)) { screen=Menu; EnableCursor(); }
+    // if (screen==Climbing && !run.falling && IsKeyPressed(settings.keys[5])) { run.resting=!run.resting; }
+    if (screen==Climbing && !run.falling)
+    {
+        if (IsKeyPressed(KEY_T)) { trip.folded=!trip.folded; }
+        if (IsKeyPressed(settings.keys[5]))
+        {
+            run.resting=!run.resting;
+            run.camping=trip.camera=false;
+        }
+        else if (IsKeyPressed(KEY_C))
+        {
+            if (run.resting || !locked) { NotifyClimb("请先继续攀登并锁定鼠标"); }
+            else { trip.camera=!trip.camera; trip.zoom=1; }
+        }
+        if (trip.camera) { trip.zoom=Clamp(trip.zoom+GetMouseWheelMove()*.5f,1,4); }
+    }
+    if (screen==Climbing && !run.falling && IsKeyPressed(KEY_F))
+    {
+        auto& list=CurrentMarks();
+        bool duplicate=false;
+        for (Marker p:list)
+        {
+            if (hypotf(x-p.x,z-p.z)<.1f) { duplicate=true; break; }
+        }
+        if (duplicate) { NotifyClimb("此处已有标记"); }
+        else
+        {
+            list.push_back({x,z,yaw});
+            if (run.trial) { NotifyClimb("已标记，仅本次试玩有效"); }
+            else
+            {
+                trip.marked=fmaxf(trip.marked,AltitudeAt(x,z)*routes[mountain].peak);
+                NotifyClimb(SaveProgress()?"已标记，按 G 查看":"标记仅本次有效");
+            }
+        }
+    }
+    if (screen==Climbing && IsKeyPressed(KEY_V))
+    {
+        if (!run.items[4]) { NotifyClimb("未携带引导仪"); }
+        else if (!settings.groundGuide || settings.transparency==100) { NotifyClimb("请在设置中开启地面引导并降低透明度"); }
+        else if (run.resting) { NotifyClimb("继续攀登后可操作引导仪"); }
+        else
+        {
+            run.guiding=!run.guiding;
+            NotifyClimb(run.guiding?"仅指示峰顶方位，注意陡崖":"引导仪已关闭");
+        }
+    }
+    if (screen==Climbing && IsKeyPressed(KEY_TAB))
+    {
+        locked=!locked;
+        trip.camera=false;
+        if (locked) { DisableCursor(); } else { EnableCursor(); }
+    }
+    if (screen==Climbing && IsKeyPressed(KEY_H)) { hud=!hud; }
+    /* 天气改在配装页选择，数字键留给快捷物资。
+    if (screen==Climbing && IsKeyPressed(KEY_ZERO)) { manual=-1; cycle=0; }
+    for (int i=0;screen==Climbing && i<4;i++)
+    {
+        if (IsKeyPressed(KEY_ONE+i)) { manual=i; }
+    }
+    */
+    /* 直接重开改到暂停面板，保留重置逻辑。
+    if (screen==Climbing && IsKeyPressed(KEY_R))
+    {
+        // 原来仅重置坐标，现同时重置本局体力、体温和物资。
+        // z=startZ; x=Trail(z); y=Height(x,z)+eyeHeight; yaw=.05f; pitch=.19f;
+        startClimb();
+    }
+    */
+}
+
+void ClimbSession::UpdateWeather(float dt)
+{
+    cycle+=dt;
+    const int order[]={0,1,2,3,1};
+    mode=manual>=0?manual:order[int(cycle/26)%5];
+    // float altitude=screen==Menu?.77f:AltitudeFraction(z);
+    altitude=screen==Menu?.77f:AltitudeAt(x,z);
+    float snowline=profiles[mountain].snow;
+    snowAmount=Smooth(snowline-.15f,snowline+.12f,altitude);
+    Vector3 targetClimate=climates[mode];
+    if (manual<0)
+    {
+        // 天气周期保留短时变化，海拔决定基础风力、低云和降雪。
+        float summit=Smooth(snowline-.09f,1,altitude);
+        float woodsFog=mountain==0?.061f:.009f;
+        targetClimate.x=Clamp(.08f+.31f*climates[mode].x+.57f*summit,0,1);
+        targetClimate.y=(1-snowAmount)*(woodsFog+.045f*climates[mode].y)
+            +snowAmount*(.045f+.17f*climates[mode].y+.35f*summit);
+        targetClimate.z=.036f+.19f*altitude+.13f*climates[mode].z+.61f*summit;
+    }
+    // else { snowAmount=1; } // 旧版手动选晴天在溪边也会飘雪，任意海拔预览仅留给暴风雪。
+    else if (manual==3) { snowAmount=1; }
+    climate=Vector3Lerp(climate,targetClimate,1-expf(-dt*(manual<0?.29f:1.25f)));
+    float gust=.86f+.1f*sinf(time*1.54f)+.04f*sinf(time*3.81f);
+    wind=climate.z*gust;
+    weather={time,climate.x,climate.y,wind*snowAmount};
+    // 日照与天气独立。日出和日落各持续约两小时游戏时间。
+    float phase=((screen==Menu?12.f:GameHour())-6.f)*PI/12.f;
+    daylightFactor=Smooth(-.24f,.28f,sinf(phase));
+    skySun=sun*sinf(phase)+Vector3{-.43f,0,.62f}*(cosf(phase)/hypotf(.43f,.62f));
+}
+
+float ClimbSession::MovePlayer(float dt)
+{
+    flat={sinf(yaw),0,-cosf(yaw)};
+    float moved=0;
+    if (screen==Climbing && locked && IsWindowFocused())
+    {
+        Vector2 mouse=GetMouseDelta();
+        float sensitivity=.002f*settings.sensitivity*.01f;
+        if (trip.camera) { sensitivity/=trip.zoom; }
+        yaw+=mouse.x*sensitivity;
+        pitch=Clamp(pitch-mouse.y*sensitivity*(settings.invert?-1:1),-1.42f,1.42f);
+        flat={sinf(yaw),0,-cosf(yaw)};
+    }
+    if (screen==Climbing)
+    {
+        if (!run.falling && !trip.camera && locked && IsKeyPressed(KEY_B)) { ToggleCamp(x,z,flat); }
+        // 直接采用画面中的风力、降雪和雾量，手动天气与自动天气规则一致。
+        PrepareClimb(x,z,dt,flat,altitude,wind,weather.w,climate,1-daylightFactor);
+        ApplyExposure(hazard);
+    }
+    if (screen==Climbing && (run.falling || (locked && IsWindowFocused())))
+    {
+        const int* k=settings.keys;
+        Vector3 delta=flat*float(IsKeyDown(k[0])-IsKeyDown(k[1]))+
+            Vector3{-flat.z,0,flat.x}*float(IsKeyDown(k[3])-IsKeyDown(k[2]));
+        // 旧风速减成已计入综合步速，不再重复计算。
+        // delta=Vector3Normalize(delta)*((IsKeyDown(KEY_LEFT_SHIFT)?4.2f:2.18f)*dt*(1-.27f*wind));
+        delta=Vector3Normalize(delta)*((IsKeyDown(k[4])?4.2f:2.18f)*dt*run.pace);
+        if (run.resting) { delta={}; }
+        // 连续陡降时沿下坡方向滑落，缓坡或实体可截停短距离滑动。
+        float h=Height(x,z);
+        if (run.falling)
+        {
+            float speed=fminf(8.f,3.f+run.drop);
+            delta={run.slide.x*speed*dt,0,run.slide.y*speed*dt};
+        }
+        float px=x,pz=z;
+        // 只限制实际陡壁的上攀，沿岩壁横移仍可绕行；下坡交给滑坠逻辑。
+        // if (CanWalk(x+delta.x,z)) { x+=delta.x; }
+        // if (CanWalk(x,z+delta.z)) { z+=delta.z; }
+        constexpr float maxRise=1.65f;
+        if (delta.x!=0 && !InTrialArea(x+delta.x,z) && CanWalk(x+delta.x,z) && Height(x+delta.x,z)-h<=fabsf(delta.x)*maxRise)
+        {
+            x+=delta.x;
+        }
+        if (delta.z!=0 && !InTrialArea(x,z+delta.z) && CanWalk(x,z+delta.z) && Height(x,z+delta.z)-Height(x,z)<=fabsf(delta.z)*maxRise)
+        {
+            z+=delta.z;
+        }
+        moved=hypotf(x-px,z-pz);
+        float descent=h-Height(x,z);
+        if (dt>0 && moved>.00001f && descent>moved*(run.falling?.85f:1.65f))
+        {
+            run.falling=true;
+            run.drop+=descent;
+            run.slide=Vector2Normalize({Height(x-.25f,z)-Height(x+.25f,z),
+                Height(x,z-.25f)-Height(x,z+.25f)});
+        }
+        else if (dt>0) { run.falling=false; run.drop=0; }
+    }
+    if (screen==Climbing) { UpdateClimb(x,z,moved,dt); }
+    if (screen==Climbing) { UpdateField(x,z,moved,dt,locked,flat); }
+    return moved;
+}
+
+void ClimbSession::UpdateFootstepsAndCamera(float dt,float moved)
+{
+    float old=stride;
+    stride+=moved*3.85f;
+    if (int(old/PI)!=int(stride/PI))
+    {
+        footstep++;
+        bool wading=InWater(x,z) && Height(x,z)<WaterAt(z).level;
+        if (wading) { splash.store(true); }
+        // 只在落脚时判断是否擦过植被，避免在空地和积雪上发出草叶声。
+        if (!wading && settings.grass && altitude<profiles[mountain].snow)
+        {
+            Vector3 foot{x,y-eyeHeight,z};
+            for (const Vector3& root:plantRoots)
+            {
+                if (Vector3DistanceSqr(root,foot)<1.3f)
+                {
+                    WildlifeSound(0,0);
+                    break;
+                }
+            }
+        }
+    }
+    float move=Clamp(moved/fmaxf(.001f,dt*2),0,1);
+    walking.store(move);
+    windLevel.store(screen==Paused?.035f:.115f+.68f*wind+.08f*climate.x);
+    auto brook=WaterAt(z);
+    float bankDistance=fabsf(x-brook.x)-brook.width;
+    // 静水比急流更安静，山崖上方按垂直距离衰减。
+    float waterVolume=0;
+    if (brook.width>0 && startZ-z>=18 && startZ-z<=springDistance[mountain] && screen==Climbing)
+    {
+        float distance=hypotf(fmaxf(0,bankDistance),y-eyeHeight-brook.level);
+        float flow=fabsf(WaterAt(z-2).level-WaterAt(z+2).level);
+        float quiet=Smooth(3,11,brook.width)*(1-Smooth(.1f,.8f,flow));
+        waterVolume=(1-Smooth(0,10,distance))*(1-.65f*brook.marsh)*(1-.69f*quiet);
+        waterVolume*=.84f+.52f*Smooth(.3f,3,flow);
+    }
+    brookGain.store(waterVolume);
+    y=Lerp(y,Height(x,z)+eyeHeight,1-expf(-dt*14));
+    camera.fovy=float(settings.fov);
+    if (trip.camera) { camera.fovy=2*RAD2DEG*atanf(tanf(camera.fovy*.5f*DEG2RAD)/trip.zoom); }
+    camera.position={x,y+.025f*sinf(stride*2)*move*settings.bob*.01f,z};
+    camera.target=camera.position+flat*cosf(pitch)+Vector3{0,sinf(pitch),0};
+    /* 纯二维菜单不再使用原来的远山演示相机。
+    if (screen==Menu)
+    {
+        camera.position={-20,47*Stretch(),WorldZ(-48)};
+        camera.target={-180+18*sinf(time*.07f),93*Stretch(),WorldZ(-48)-230};
+    }
+    */
+    // 仅由暗转亮时短暂提亮。入阴影后逐渐适应，减少连续穿过碎影时的反复触发。
+    daylight=Lerp(daylight,world.SunlightAt(x,z),1-expf(-dt*10.f));
+    adapted=Lerp(adapted,daylight,1-expf(-dt*(daylight>adapted?1.35f:.75f)));
+    // 短暂保留上一段脚步压过的草，传送时直接重置，避免隔空拨草。
+    Vector2 feet{x,z};
+    if (Vector2DistanceSqr(feet,floraTrail)>9) { floraTrail=feet; }
+    floraTrail=Vector2Lerp(floraTrail,feet,1-expf(-dt*5));
+}
+
+float ClimbSession::Update()
+{
+    HandleScreens();
+    float dt=fminf(GetFrameTime(),.05f);
+    if (screen==Journal || screen==Encounter || screen==TrialSign || screen==RegionMap) { dt=0; }
+    if (screen==Paused || screen==Backpack || screen==Markers || screen==Result) { dt=0; }
+    time+=dt;
+    HandleControls();
+    UpdateWeather(dt);
+    UpdateHazard(*this,dt);
+    driftTime+=dt*wind;
+    cloudDrift+=dt*weather.w;
+    float moved=MovePlayer(dt);
+    // 探索跟随实际落脚点，不依赖玩家是否打开地图。滑坠途中不揭开沿途地形。
+    if (moved>0 && !run.falling) { ExploreMap(x,z); }
+    if (screen==Result && dt>0) { SaveMapExploration(); }
+    if (screen==Climbing)
+    {
+        mapStillTime=(run.falling || moved>0)?0.f:fminf(1.f,mapStillTime+dt);
+    }
+    UpdateFootstepsAndCamera(dt,moved);
+    return dt;
+}
+
+// 弹窗动作在当前帧绘制结束后处理，避免重试或返回选山时提前释放资源。
+void ClimbSession::HandleAction(ClimbAction action,int choice)
+{
+    if (action==ClimbAction::Retry && run.trial) { action=ClimbAction::ReturnToMenu; }
+    if (action==ClimbAction::Retry) { Start(choice); }
+    // 商店已购买的装备保留在背包中。
+    // if (action==2) { screen=Menu; guide=false; manual=-1; pack[4]=pack[5]=0; EnableCursor(); }
+    if (action==ClimbAction::ReturnToMenu)
+    {
+        EndMapExploration();
+        if (run.trial)
+        {
+            CurrentMarks().clear();
+            trip=FieldTrip{};
+            run=Climb{};
+        }
+        screen=Menu; guide=false; manual=-1; EnableCursor();
+        walking.store(0); windLevel.store(0);
+        WildernessSound(0,0,0,0);
+        world.Release();
+    }
+    if (action==ClimbAction::Resume) { Resume(); }
+    // 从背包返回时沿用打开前的鼠标锁定状态。
+    if (action==ClimbAction::CloseBackpack)
+    {
+        screen=Climbing;
+        if (locked) { DisableCursor(); }
+    }
+}

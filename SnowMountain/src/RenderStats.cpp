@@ -1,13 +1,9 @@
-#pragma once
+#include "RenderStats.h"
 #include "Settings.h"
 #include "external/glad.h"
+#include <cmath>
 
-// 仅在本项目开启面板时统计。raylib 在批处理结束后才会真正提交绘制。
-struct RenderStats
-{
-    int calls=0,sceneCalls=0,submitted=0,clipped=-1;
-};
-static RenderStats frameStats,lastStats;
+RenderStats frameStats,lastStats;
 static PFNGLDRAWARRAYSPROC drawArraysGL=nullptr;
 static PFNGLDRAWELEMENTSPROC drawElementsGL=nullptr;
 static GLuint clipQuery=0;
@@ -16,11 +12,11 @@ static bool waitingForClip=false,queryActive=false;
 // 独立于 F4 面板的异步计时。只取已完成的 GPU 结果，避免等待读回造成卡顿。
 static GLuint renderTimer=0;
 static bool timerPending=false,timerActive=false;
-static float gpuMs=0,resolutionFactor=1;
-static int visibleRanges=0,visibleAnimals=0;
-static double lastScaleTime=0;
+float gpuMs=0,resolutionFactor=1;
+int visibleRanges=0,visibleAnimals=0;
+double lastScaleTime=0;
 
-static void BeginRenderTimer(bool playing)
+void BeginRenderTimer(bool playing)
 {
     if (!settings.autoRender) { resolutionFactor=1; }
     if (!GLAD_GL_VERSION_3_3 || (!settings.autoRender && !settings.showFPS)) { return; }
@@ -47,7 +43,7 @@ static void BeginRenderTimer(bool playing)
     timerActive=true;
 }
 
-static void EndRenderTimer()
+void EndRenderTimer()
 {
     if (!timerActive) { return; }
     glEndQuery(GL_TIME_ELAPSED);
@@ -74,7 +70,7 @@ static void GLAD_API_PTR CountElements(GLenum mode,GLsizei count,GLenum type,con
     drawElementsGL(mode,count,type,indices);
 }
 
-static void BeginSceneStats(bool uiOnly=false)
+void BeginSceneStats(bool uiOnly)
 {
     if (!settings.showFPS) { lastStats={}; return; }
     frameStats={};
@@ -108,7 +104,7 @@ static void BeginSceneStats(bool uiOnly=false)
     queryActive=true;
 }
 
-static void EndSceneStats()
+void EndSceneStats()
 {
     if (!drawArraysGL) { return; }
     frameStats.sceneCalls=frameStats.calls;
@@ -120,7 +116,7 @@ static void EndSceneStats()
     }
 }
 
-static void EndFrameStats()
+void EndFrameStats()
 {
     if (!drawArraysGL) { return; }
     // EndDrawing 已提交最后一批 UI，下一帧显示完整的调用数。
@@ -129,4 +125,21 @@ static void EndFrameStats()
     drawArraysGL=nullptr;
     frameStats.clipped=frameStats.sceneCalls?lastStats.clipped:-1;
     lastStats=frameStats;
+}
+
+// 实例化和多段绘制不经过普通绘制回调，只在统计开启时补记。
+void CountBatchDraw(int count)
+{
+    if (drawArraysGL) { CountDraw(GL_TRIANGLES,count); }
+}
+
+void ReleaseRenderStats()
+{
+    if (clipQuery) { glDeleteQueries(1,&clipQuery); clipQuery=0; }
+    if (renderTimer) { glDeleteQueries(1,&renderTimer); renderTimer=0; }
+    timerPending=false;
+    resolutionFactor=1;
+    gpuMs=0;
+    waitingForClip=false;
+    lastStats={};
 }

@@ -1,8 +1,16 @@
-#pragma once
+#include "Wildlife.h"
+#include "Trial.h"
+#include "Biomes.h"
 #include "Landscape.h"
+#include "RenderStats.h"
+#include "SceneBatch.h"
+#include "Wind.h"
+#include "raymath.h"
 #include "rlgl.h"
+#include "external/glad.h"
+#include <algorithm>
+#include <cmath>
 
-enum WildKind { WildMammal, WildBird, WildLizard, WildButterfly, WildFrog, WildSnake, WildHeron, WildDeer, WildWolf, WildCount };
 struct Critter
 {
     WildKind kind;
@@ -12,9 +20,24 @@ struct Critter
     float nextMeal=0,feeding=0,returnAt=0,drinkAt=0,bend=0;
     Vector3 landing{},detour{};
     float detourUntil=0,reconsider=0;
+    Vector3 rockAlarm{};
+    float rockAlarmTime=0;
 };
 static std::vector<Critter> wildlife;
 static float nextForage=0;
+static float nextCall=0;
+
+void StartleWildlife(Vector3 origin)
+{
+    // 落石声从崖脚传开。沿用原本的起飞、避障和逃跑行为。
+    for (auto& a:wildlife)
+    {
+        if (a.returnAt>0 || Vector3DistanceSqr(a.pos,origin)>14*14) { continue; }
+        a.rockAlarm=origin;
+        a.rockAlarmTime=2.6f;
+        a.alarm=fmaxf(a.alarm,a.rockAlarmTime);
+    }
+}
 
 // 小动物贴合山体实际三角面，避免细小的脚爪在程序噪声与地表网格之间悬空。
 static float WildFloor(float x,float z,Vector3& slope)
@@ -38,7 +61,8 @@ static float WildFloor(float x,float z,Vector3& slope)
 // 出生、步行、试探绕行和鸟类落地共用相同的坡度与水深限制。
 static bool WildlifeFooting(WildKind kind,Vector3& p,Vector3& slope,bool flying=false)
 {
-    if (fabsf(p.x)>224 || p.z<WorldZ(-106) || p.z>startZ+6 || !CanWalk(p.x,p.z)) { return false; }
+    // 旧边界 fabsf(p.x)>224 || p.z<WorldZ(-106) || p.z>startZ+6 会把动物挡在山脊内。
+    if (MountainInset(mountain,p.x,startZ-p.z)<1 || !CanWalk(p.x,p.z)) { return false; }
     p.y=WildFloor(p.x,p.z,slope);
     if (flying) { return true; }
     float limit=(kind==WildDeer || kind==WildHeron)?.69f:1.1f;
@@ -52,10 +76,11 @@ static bool WildlifeFooting(WildKind kind,Vector3& p,Vector3& slope,bool flying=
     return true;
 }
 
-static void ResetWildlife(float time)
+void ResetWildlife(float time)
 {
     wildlife.clear();
     nextForage=0;
+    nextCall=time+3;
     for (auto& p:pasture) { p.ready=0; }
     const auto& m=profiles[mountain];
     auto add=[&](WildKind kind,float x,float z,float seed)
@@ -93,6 +118,21 @@ static void ResetWildlife(float time)
             }
         }
     }
+    // 三处观景点的近岸各有一对当地动物，照常觅食、受惊和离开。
+    if (mountain>=2)
+    {
+        const auto& a=trialAreas[mountain];
+        size_t target=wildlife.size()+2;
+        for (int i=0;i<18 && wildlife.size()<target;i++)
+        {
+            float z=startZ-a.entry-5-(i%9)*1.25f;
+            auto water=WaterAt(z);
+            float side=mountain==3?1.f:-1.f;
+            float x=water.x+side*(water.width+.65f+i/9);
+            if (x<a.left+.4f || x>a.right-.4f) { continue; }
+            add(mountain==3?WildHeron:WildMammal,x,z,1.1f+i*.67f);
+        }
+    }
     // 鹿群在水源附近出没，狼从外侧林带接近。不同海拔以各山原有植被为界。
     constexpr int herds[]={5,6,3,5,2};
     for (int group=0;group<herds[mountain];group++)
@@ -110,11 +150,13 @@ static void ResetWildlife(float time)
             for (int j=0;j<3;j++) { add(WildWolf,x+side*(9+j),z+5+j,group*.7f); }
         }
     }
-    for (int i=0;i<int(m.length*1.2f);i++)
+    for (int i=0;i<int(m.length*1.65f);i++)
     {
         int k=i+mountain*1000;
-        float z=startZ-19-(m.length-23)*(.5f+.5f*Hash(k,41));
-        float x=Trail(z)+Hash(k,42)*(i%5?76.f:14.f);
+        // float x=Trail(z)+Hash(k,42)*(i%5?76.f:14.f); // 唯一的栖息带改为全山取样。
+        Vector2 site=MountainSite(.5f+.5f*Hash(k,41),.5f+.5f*Hash(k,42),i%3==0);
+        float x=site.x,z=site.y;
+        if (hypotf(x,z-CampZ())<9) { continue; }
         float seed=Hash(k,43)*PI;
         if (i%19==0) { add(WildSnake,x,z,seed); }
         else if (i%7==0) { add(WildBird,x,z,seed); }
@@ -200,6 +242,11 @@ static void MoveCritter(Critter& a,Vector3 player,float distance,float dt,float 
     const float alert[WildCount]={4.7f,6.8f,2.6f,3.2f,3.4f,3.6f,7,8,6};
     const float speed[WildCount]={4.5f,6.3f,2.6f,3.2f,1.55f,2.25f,6.8f,5.9f,6.8f};
     Vector3 away={a.pos.x-player.x,0,a.pos.z-player.z};
+    if (a.rockAlarmTime>0)
+    {
+        a.rockAlarmTime=fmaxf(0,a.rockAlarmTime-dt);
+        if (distance>alert[a.kind]) { away={a.pos.x-a.rockAlarm.x,0,a.pos.z-a.rockAlarm.z}; }
+    }
     if (distance<alert[a.kind] && a.alarm<=0 && activity>.25f)
     {
         a.alarm=bird?2.5f:1.7f;
@@ -631,7 +678,10 @@ static void DrawCritter(const Critter& a,float time,float light,float activity,f
     }
 }
 
-static void DrawWildlife(Vector3 player,float dt,float time,Vector4 weather,Vector3 lamp,float daylightFactor,int& triangles)
+// 只在快门帧检查取景框内的动物；平时仍然整批绘制。
+int picturedAnimal=-1;
+void DrawWildlife(Vector3 player,float dt,float time,Vector4 weather,Vector3 lamp,float daylightFactor,int& triangles,
+                         const Camera3D* shutter)
 {
     float storm=Smooth(.26f,.76f,weather.w);
     float sunlit=Smooth(.12f,.65f,daylightFactor);
@@ -646,15 +696,33 @@ static void DrawWildlife(Vector3 player,float dt,float time,Vector4 weather,Vect
     if (dt>0)
     {
         Forage(player,time,activity);
+        const Critter* caller=nullptr;
+        float callRange=23;
         // 先更新再绘制，猎物被捕获的当帧即从画面消失，不依赖绘制顺序。
         for (auto& a:wildlife)
         {
             float d2=Vector3DistanceSqr(a.pos,player);
             if (a.returnAt>0 || d2>75*75 || activity[a.kind]<.05f) { continue; }
             MoveCritter(a,player,sqrtf(d2),dt,time,activity[a.kind]);
+            // 叫声来自附近安静的动物，转身看不到它也能听见。入夜后只留下水边蛙鸣。
+            if (time>=nextCall && storm<.28f && a.alarm<=0 && a.danger<0 && d2<callRange*callRange)
+            {
+                bool bird=a.kind==WildBird && sunlit>.4f && a.lift<.65f;
+                bool frog=a.kind==WildFrog && InWater(a.pos.x,a.pos.z,2);
+                if (bird || frog) { caller=&a; callRange=sqrtf(d2); }
+            }
         }
+        if (caller)
+        {
+            WildlifeSound(caller->kind==WildBird?4:5,callRange);
+            nextCall=time+7+2.5f*sinf(time+caller->seed);
+        }
+        else if (time>=nextCall) { nextCall=time+.55f; }
     }
     bool drawing=false;
+    picturedAnimal=-1;
+    float bestOffset=.15f;
+    GLuint sampleQuery=0;
     visibleAnimals=0;
     for (auto& a:wildlife)
     {
@@ -686,12 +754,64 @@ static void DrawWildlife(Vector3 player,float dt,float time,Vector4 weather,Vect
         float light=(.36f+.64f*daylightFactor)*(1-.15f*storm);
         light=Lerp(light,1,beam*(1-Smooth(8,32,distance)));
         Vector3 haze=Vector3Lerp({58,82,122},{187,205,229},daylightFactor)*fog;
+        if (mountain==2 || mountain==3)
+        {
+            // 谷内动物和地面共用低空沙尘、湖雾衰减。
+            float layer=(1-Smooth(14,82,fmaxf(center.y,player.y)))*Smooth(9,115,distance)*(1-fog);
+            layer*=mountain==2?.18f:.21f+.09f*weather.y;
+            Vector3 tint=mountain==2?Vector3{224,176,125}:Vector3{219,219,209};
+            haze+=tint*(layer*(.39f+.61f*daylightFactor));
+            fog+=layer;
+        }
+        if (mountain==0)
+        {
+            // 和林地材质保持相同的能见度，避免远处动物穿透竹林薄雾。
+            float humidity=.023f+.008f*weather.y+.011f*weather.z;
+            float depth=fminf(distance,85)*(1-.76f*Smooth(12,64,fmaxf(center.y,player.y)));
+            float layer=(1-Smooth(14,51,player.y))*(1-expf(-fmaxf(0,depth-3)*humidity))*(1-fog);
+            haze=Vector3Lerp(haze,Vector3Lerp({42,60,80},{137,157,142},daylightFactor),layer);
+            fog=Lerp(fog,1,layer);
+        }
+        // 先按相机中心挑候选，再用实际通过深度测试的像素排除被山体和树木遮住的目标。
+        float offset=1;
+        if (shutter && fog<.88f && Vector3DotProduct(center-player,shutter->target-player)>0)
+        {
+            const float bodyY[WildCount]={.26f,.10f,.055f,0,.09f,.05f,.64f,.83f,.56f};
+            Vector3 subject=center+Vector3{0,bodyY[a.kind],0};
+            int w=GetScreenWidth(),h=GetScreenHeight();
+            Vector2 p=GetWorldToScreenEx(subject,*shutter,w,h);
+            offset=hypotf(p.x-w*.5f,p.y-h*.5f)/std::max(1,std::min(w,h));
+        }
+        if (offset<bestOffset)
+        {
+            rlEnd();
+            rlDrawRenderBatchActive();
+            if (!sampleQuery) { glGenQueries(1,&sampleQuery); }
+            glBeginQuery(GL_SAMPLES_PASSED,sampleQuery);
+            rlBegin(RL_TRIANGLES);
+        }
         DrawCritter(a,time,light,activity[a.kind],fog,haze);
+        if (offset<bestOffset)
+        {
+            rlEnd();
+            rlDrawRenderBatchActive();
+            glEndQuery(GL_SAMPLES_PASSED);
+            GLuint pixels=0;
+            glGetQueryObjectuiv(sampleQuery,GL_QUERY_RESULT,&pixels);
+            if (pixels>=6) { picturedAnimal=int(a.kind); bestOffset=offset; }
+            rlBegin(RL_TRIANGLES);
+        }
     }
+    if (sampleQuery) { glDeleteQueries(1,&sampleQuery); }
     if (drawing)
     {
         rlEnd();
         rlDrawRenderBatchActive();
         rlEnableBackfaceCulling();
     }
+}
+
+void ClearWildlife()
+{
+    wildlife.clear();
 }

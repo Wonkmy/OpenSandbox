@@ -1,7 +1,13 @@
-#pragma once
+#include "SceneBatch.h"
+#include "Biomes.h"
 #include "Landscape.h"
 #include "RenderStats.h"
+#include "Settings.h"
+#include "raymath.h"
 #include "rlgl.h"
+#include "external/glad.h"
+#include <algorithm>
+#include <cmath>
 #include <unordered_map>
 #include <cstddef>
 
@@ -11,7 +17,7 @@ static unsigned CellKey(int x,int z)
 {
     return (unsigned(x)<<16) | (unsigned(z)&65535u);
 }
-static void IndexObstacles()
+void IndexObstacles()
 {
     obstacleCells.clear();
     for (int i=0;i<int(rocks.size());i++)
@@ -27,17 +33,53 @@ static void IndexObstacles()
     }
 }
 
+// 玩家、动物和露营点共用上方的碰撞索引。
+bool CanWalk(float x,float z)
+{
+    // 去掉路线前后及两侧的空气墙，只保留场景实体碰撞。
+    // if (z>32 || z<WorldZ(-106)-.3f || fabsf(x-Trail(z))>9) { return false; }
+    // for (const auto& r:rocks) // 只查询当前格，动物和玩家共用同一套碰撞。
+    auto cell=obstacleCells.find(CellKey(int(floorf(x/8)),int(floorf(z/8))));
+    if (cell==obstacleCells.end()) { return true; }
+    for (int i:cell->second)
+    {
+        const auto& r=rocks[i];
+        float dx=x-r.x,dz=z-r.z;
+        if (dx*dx+dz*dz<r.r*r.r) { return false; }
+    }
+    return true;
+}
+
+// 营地林下的接触阴影在上传地形时算一次，复用竹竿、树根和石块的碰撞范围。
+static float GroveShade(float x,float z)
+{
+    float s=startZ-z;
+    if (fabsf(x)>50 || s>76 || s<-16) { return 0; }
+    float shade=0;
+    for (int iz=int(floorf((z-1.1f)/8));iz<=int(floorf((z+1.1f)/8));iz++)
+    {
+        for (int ix=int(floorf((x-1.1f)/8));ix<=int(floorf((x+1.1f)/8));ix++)
+        {
+            auto cell=obstacleCells.find(CellKey(ix,iz));
+            if (cell==obstacleCells.end()) { continue; }
+            for (int index:cell->second)
+            {
+                const auto& r=rocks[index];
+                float dx=x-r.x,dz=z-r.z,d2=dx*dx+dz*dz,reach=r.r+1.1f;
+                if (d2<reach*reach) { shade=fmaxf(shade,1-Smooth(.39f*r.r*r.r,reach*reach,d2)); }
+            }
+        }
+    }
+    return shade*(1-Smooth(39,50,fabsf(x)))*(1-Smooth(63,76,s))*Smooth(-16,-9,s);
+}
+
 // 每座山一张顶点表，材质编号跟随顶点。32 位索引可跨越原来每张网格的 65535 限制。
 struct LandVertex { Vector3 position,normal; Vector2 uv; float kind; };
-static struct
-{
-    unsigned vao=0,vertices=0,indices=0;
-    int groundCount=0,count=0;
-} landscapeBatch;
+LandscapeBatch landscapeBatch;
 static unsigned meadowVao=0,meadowBuffer=0;
 static std::vector<GrassSeed> visibleGrass;
 
-static void ReleaseLandscape()
+void ReleaseLandscape()
 {
     if (meadowVao)
     {
@@ -94,7 +136,7 @@ static void AppendDistantGround(DrawPart& part,const std::vector<LandVertex>& ve
     part.farCount=int(indices.size())-part.farFirst;
 }
 
-static void UploadLandscape(std::vector<Mesh>& meshes,const std::vector<int>& kinds)
+void UploadLandscape(std::vector<Mesh>& meshes,const std::vector<int>& kinds)
 {
     std::vector<LandVertex> vertices;
     std::vector<unsigned> indices;
@@ -116,6 +158,11 @@ static void UploadLandscape(std::vector<Mesh>& meshes,const std::vector<int>& ki
             const float* p=m.vertices+3*j;
             const float* n=m.normals+3*j;
             Vector2 uv=m.texcoords?Vector2{m.texcoords[j*2],m.texcoords[j*2+1]}:Vector2{};
+            // 原 uv.y=GroveShade(p[0],p[2]) 会覆盖坡面自身的遮蔽。银脊山湖畔也保留根部接触阴影。
+            if ((mountain==0 || mountain==1 || mountain==3) && kinds[i]==0)
+            {
+                uv.y=fmaxf(uv.y,GroveShade(p[0],p[2]));
+            }
             vertices.push_back({{p[0],p[1],p[2]},{n[0],n[1],n[2]},uv,float(kinds[i])});
         }
         // 树石按相邻区域排列，减少可见片段之间的间断。地形本身已按块排列。
@@ -133,6 +180,8 @@ static void UploadLandscape(std::vector<Mesh>& meshes,const std::vector<int>& ki
         {
             int first=part.first;
             part.first=int(indices.size());
+            // 树冠、老松树干和花丛的远景都取本块的前一段，排序后要换成全局索引。
+            if (kinds[i]==11 || part.farFirst>=0) { part.farFirst=part.first; }
             for (int j=first;j<first+part.count;j++)
             {
                 indices.push_back(base+(m.indices?m.indices[j]:j));
@@ -169,7 +218,7 @@ static void UploadLandscape(std::vector<Mesh>& meshes,const std::vector<int>& ki
     rlDisableVertexBuffer();
 }
 
-static void DrawShadowBatch(Shader depth,Matrix vp,int count)
+void DrawShadowBatch(Shader depth,Matrix vp,int count)
 {
     rlEnableShader(depth.id);
     rlSetUniformMatrix(depth.locs[SHADER_LOC_MATRIX_MVP],vp);
@@ -180,7 +229,7 @@ static void DrawShadowBatch(Shader depth,Matrix vp,int count)
 }
 
 // 每束仍有五片叶，只上传视野内的根，顶点数与 land.vert 的叶片布局保持一致。
-static void DrawMeadow(Vector3 eye,int& triangles,int& vertexCount,int& meshCount)
+void DrawMeadow(Vector3 eye,int& triangles,int& vertexCount,int& meshCount)
 {
     // constexpr int verticesPerTuft=5*9; // 原先每片叶子分三面。
     constexpr int verticesPerTuft=5*3;
@@ -227,13 +276,50 @@ static void DrawMeadow(Vector3 eye,int& triangles,int& vertexCount,int& meshCoun
     rlDisableVertexArray();
     rlDisableVertexBuffer();
     int count=verticesPerTuft*int(visibleGrass.size());
-    if (drawArraysGL) { CountDraw(GL_TRIANGLES,count); }
+    CountBatchDraw(count);
     vertexCount+=count;
     meshCount++;
 }
 
+/* 旧版每个 VAO 各调用一次，多网格提交改为 SceneBatch.cpp 统一处理。
+// 静态网格均使用世界坐标。同一个 VAO 的可见片段合成一次 MultiDraw。
+static bool DrawVisible(const Mesh& mesh,const std::vector<DrawPart>& parts)
+{
+    static std::vector<GLint> starts;
+    static std::vector<GLsizei> counts;
+    static std::vector<const void*> offsets;
+    starts.clear(); counts.clear(); offsets.clear();
+    int end=-1,total=0;
+    for (const auto& part:parts)
+    {
+        if (!InFrustum(part.bounds)) { continue; }
+        if (end==part.first) { counts.back()+=part.count; }
+        else
+        {
+            counts.push_back(part.count);
+            if (mesh.indices) { offsets.push_back(reinterpret_cast<const void*>(size_t(part.first)*sizeof(unsigned short))); }
+            else { starts.push_back(part.first); }
+        }
+        end=part.first+part.count;
+        total+=part.count;
+    }
+    if (!total) { return false; }
+    rlEnableVertexArray(mesh.vaoId);
+    if (mesh.indices)
+    {
+        glMultiDrawElements(GL_TRIANGLES,counts.data(),GL_UNSIGNED_SHORT,offsets.data(),int(counts.size()));
+    }
+    else { glMultiDrawArrays(GL_TRIANGLES,starts.data(),counts.data(),int(counts.size())); }
+    rlDisableVertexArray();
+    // 面板的普通 DrawArrays / DrawElements 计数不包含 MultiDraw。
+    if (drawArraysGL) { CountDraw(GL_TRIANGLES,total); }
+    return true;
+}
+
+*/
+
 // 合并相邻可见索引，不复制顶点。优先绘制近景，让深度测试提前跳过被挡住的片元。
-static void DrawLandscape(Vector3 eye,const std::vector<Mesh>& meshes,const std::vector<int>& kinds,
+void DrawLandscape(Vector3 eye,const std::vector<Mesh>& meshes,const std::vector<int>& kinds,
                           int& triangles,int& vertexCount,int& meshCount)
 {
     struct Span { int first,count,band; };
@@ -246,7 +332,8 @@ static void DrawLandscape(Vector3 eye,const std::vector<Mesh>& meshes,const std:
     triangles+=landscapeBatch.count/3;
     for (size_t i=0;i<meshes.size();i++)
     {
-        if (kinds[i]==6 && !settings.grass) { continue; }
+        // if (kinds[i]==6 && !settings.grass) { continue; }
+        if ((kinds[i]==6 || kinds[i]==12) && !settings.grass) { continue; }
         int before=total;
         for (const auto& part:meshParts[i])
         {
@@ -254,6 +341,7 @@ static void DrawLandscape(Vector3 eye,const std::vector<Mesh>& meshes,const std:
             Vector3 delta=(part.bounds.max+part.bounds.min)*.5f-eye;
             float d2=Vector3LengthSqr(delta);
             if (kinds[i]==6 && d2>75*75) { continue; }
+            if (kinds[i]==12 && d2>48*48) { continue; }
             int band=d2<32*32?0:d2<95*95?1:d2<240*240?2:3;
             int first=part.first,count=part.count;
             if (part.farFirst>=0)
@@ -263,6 +351,7 @@ static void DrawLandscape(Vector3 eye,const std::vector<Mesh>& meshes,const std:
                 {
                     first=part.farFirst;
                     count=part.farCount;
+                    if (!count) { continue; } // 超出可见距离的小片落叶不再提交。
                 }
             }
             /* 旧版所有距离均提交完整网格。
@@ -296,5 +385,5 @@ static void DrawLandscape(Vector3 eye,const std::vector<Mesh>& meshes,const std:
     visibleRanges=int(counts.size());
     glMultiDrawElements(GL_TRIANGLES,counts.data(),GL_UNSIGNED_INT,offsets.data(),int(counts.size()));
     rlDisableVertexArray();
-    if (drawArraysGL) { CountDraw(GL_TRIANGLES,total); }
+    CountBatchDraw(total);
 }

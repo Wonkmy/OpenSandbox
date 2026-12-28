@@ -1,0 +1,402 @@
+#include "SceneRenderer.h"
+#include "BaseShop.h"
+#include "Climb.h"
+#include "ClimbHUD.h"
+#include "ClimbSession.h"
+#include "Expedition.h"
+#include "JournalUI.h"
+#include "Landscape.h"
+#include "MountainMap.h"
+#include "MountainScene.h"
+#include "RenderStats.h"
+#include "SceneBatch.h"
+#include "Settings.h"
+#include "SettingsUI.h"
+#include "Wildlife.h"
+#include "Wind.h"
+#include "Wilderness.h"
+#include "Trial.h"
+#include "Sea/SceneShader.h"
+#include <algorithm>
+#include <cmath>
+
+// 准备阶段仅绘制二维界面，不创建或提交山体。
+bool DrawMenuFrame(int& choice)
+{
+    UpdateRenderPanel(true);
+    BeginSceneStats(true);
+    BeginDrawing();
+    ClearBackground({15,32,50,255});
+    DrawRectangleGradientV(0,0,GetScreenWidth(),GetScreenHeight(),{25,48,73,255},{67,97,117,255});
+    LayoutUI();
+    bool start=false;
+    if (settingsOpen) { DrawSettings(); }
+    else if (journalOpen)
+    {
+        if (IsKeyPressed(KEY_J)) { CloseAlbum(); journalOpen=false; }
+        else if (DrawJournal(choice,false)) { journalOpen=false; }
+    }
+    else { start=DrawMenu(choice); }
+    DrawRenderPanel(GetScreenWidth(),GetScreenHeight(),0,0,0,0);
+    EndDrawing();
+    EndFrameStats();
+    return start;
+}
+
+static void ApplySceneUniforms(const ClimbSession& play,Vector3 beam,Vector4 groundArrow)
+{
+    const auto& world=play.world;
+    SetShaderValue(world.sky,GetShaderLocation(world.sky,"sun"),&play.skySun,SHADER_UNIFORM_VEC3);
+    SetShaderValue(world.sky,GetShaderLocation(world.sky,"cloudDrift"),&play.cloudDrift,SHADER_UNIFORM_FLOAT);
+    float eyeBoost=.065f*Smooth(.12f,.76f,play.daylight-play.adapted)*(1-play.climate.x)*play.daylightFactor;
+    SetShaderValue(world.land,world.exposureLoc,&eyeBoost,SHADER_UNIFORM_FLOAT);
+    for (Shader s:{world.sky,world.land})
+    {
+        SetShaderValue(s,GetShaderLocation(s,"weather"),&play.weather,SHADER_UNIFORM_VEC4);
+        SetShaderValue(s,GetShaderLocation(s,"daylightFactor"),&play.daylightFactor,SHADER_UNIFORM_FLOAT);
+    }
+    SetShaderValue(world.land,GetShaderLocation(world.land,"eye"),&play.camera.position,SHADER_UNIFORM_VEC3);
+    float grove=mountain==0?1-Smooth(14,51,play.camera.position.y):0.f;
+    SetShaderValue(world.sky,GetShaderLocation(world.sky,"grove"),&grove,SHADER_UNIFORM_FLOAT);
+    SetShaderValue(world.land,GetShaderLocation(world.land,"grove"),&grove,SHADER_UNIFORM_FLOAT);
+    Vector4 floraMotion{play.x,play.z,play.time,play.wind};
+    SetShaderValue(world.land,GetShaderLocation(world.land,"floraMotion"),&floraMotion,SHADER_UNIFORM_VEC4);
+    SetShaderValue(world.land,GetShaderLocation(world.land,"floraTrail"),&play.floraTrail,SHADER_UNIFORM_VEC2);
+    SetShaderValue(world.land,GetShaderLocation(world.land,"lampDirection"),&beam,SHADER_UNIFORM_VEC3);
+    SetShaderValue(world.land,GetShaderLocation(world.land,"groundArrow"),&groundArrow,SHADER_UNIFORM_VEC4);
+}
+
+// 这里负责绑定材质和提交场景，分块剔除与合批仍在 SceneBatch.cpp。
+static void DrawTerrainAndSky(const MountainScene& world,const Camera3D& camera,
+                              int& triangles,int& vertices,int& meshCount)
+{
+    // DrawSky(sky,meshes[0].vaoId); // 不透明物体之后绘制，跳过山体遮住的天空。
+    Matrix vp=MatrixMultiply(rlGetMatrixModelview(),rlGetMatrixProjection());
+    UpdateFrustum(vp);
+    // 此处只裁剪主相机；加载时的两张阴影图仍使用完整场景。
+    rlEnableShader(world.land.id);
+    rlSetUniformMatrix(world.land.locs[SHADER_LOC_MATRIX_MVP],vp);
+    for (int slot=0;slot<7;slot++)
+    {
+        rlActiveTextureSlot(slot);
+        rlEnableTexture(world.surface.maps[slot].texture.id);
+        rlSetUniform(world.land.locs[SHADER_LOC_MAP_DIFFUSE+slot],&slot,SHADER_UNIFORM_INT,1);
+    }
+    // if (mountain<2) // 五山共用同一组材质槽位。
+    {
+        for (int i=0;i<9;i++)
+        {
+            rlActiveTextureSlot(7+i);
+            rlEnableTexture(world.scenicMaps[i].id);
+        }
+    }
+    // int kindLoc=GetShaderLocation(land,"kind");
+    // Scene 统计全部已加载网格，Submit 只统计实际绘制的几何。
+    /* 材质编号已写进顶点，共用一次多段提交。
+    for (size_t i=0;i<meshes.size();i++)
+    {
+        triangles+=meshes[i].triangleCount;
+        if (kinds[i]==6 && !settings.grass) { continue; }
+        // 不再提交整个合批网格。
+        // SetShaderValue(land,GetShaderLocation(land,"kind"),&kinds[i],SHADER_UNIFORM_INT);
+        // DrawMesh(meshes[i],surface,MatrixIdentity());
+        rlSetUniform(kindLoc,&kinds[i],SHADER_UNIFORM_INT,1);
+        if (DrawVisible(meshes[i],meshParts[i]))
+        {
+            vertices+=meshes[i].vertexCount;
+            meshCount++;
+        }
+    }
+    */
+    DrawLandscape(camera.position,world.meshes,world.kinds,triangles,vertices,meshCount);
+    DrawMeadow(camera.position,triangles,vertices,meshCount);
+    // for (int slot=6;slot>=0;slot--)
+    for (int slot=15;slot>=0;slot--)
+    {
+        rlActiveTextureSlot(slot);
+        rlDisableTexture();
+    }
+    rlDisableShader();
+    if (world.cloudPanorama.id) { rlEnableTexture(world.cloudPanorama.id); }
+    DrawSky(world.sky,landscapeBatch.vao);
+    rlDisableTexture();
+}
+
+// 只合成一次场景颜色。按快门时沿用上一帧的虚化背景，避免外景也跟着长焦跳动。
+static void DrawHeldCamera(const ClimbSession& play,int rw,int rh,bool shoot)
+{
+    const MountainScene& world=play.world;
+    float w=float(std::max(1,GetScreenWidth())),h=float(std::max(1,GetScreenHeight()));
+    float t=play.cameraLift;
+    const auto& backdrop=world.cameraBackdrop;
+    if (!shoot || t<.15f || play.previewZoom==1)
+    {
+        int blur=1;
+        int loc=GetShaderLocation(world.display,"cameraBlur");
+        SetShaderValue(world.display,loc,&blur,SHADER_UNIFORM_INT);
+        BeginTextureMode(backdrop);
+        BeginShaderMode(world.display);
+        DrawTexturePro(world.frameTarget.texture,{0,0,float(rw),-float(rh)},
+            {0,0,float(backdrop.texture.width),float(backdrop.texture.height)},{0,0},0,WHITE);
+        EndShaderMode();
+        EndTextureMode();
+        blur=0;
+        SetShaderValue(world.display,loc,&blur,SHADER_UNIFORM_INT);
+    }
+    DrawTexturePro(backdrop.texture,{0,0,float(backdrop.texture.width),-float(backdrop.texture.height)},
+        {0,0,w,h},{0,0},0,Fade(WHITE,shoot?1.f:Smooth(.17f,.96f,t)));
+
+    // 手腕带动相机从右下方沿弧线抬起，靠近眼前时转平，再轻微回落。
+    float up=Smooth(0,.86f,t);
+    float turn=1-Smooth(.12f,1,t);
+    float settle=Smooth(.58f,.82f,t)*(1-Smooth(.82f,1,t));
+    float sway=settings.bob?up:0.f;
+    float scale=fminf(w/1740.f,h/1100.f)*Lerp(.86f,1.f,up);
+    float dx=turn*h*.23f+sway*scale*(2.7f*sinf(play.time*1.42f)+sinf(play.stride));
+    float breathing=3*sinf(play.time*1.88f)+2*cosf(play.stride*2);
+    float dy=h*(1-up)*1.06f+scale*(-17*settle+trip.flash*40+sway*breathing);
+    Camera2D wrist{};
+    wrist.target={1330,906};
+    wrist.offset={w-190*scale+dx,h-92*scale+dy};
+    wrist.rotation=-13*turn+settle*.8f;
+    wrist.zoom=scale;
+    BeginMode2D(wrist);
+    float light=.52f+.48f*play.daylightFactor;
+    Color tint=ColorLerp({102,125,165,255},WHITE,light);
+    DrawTexture(world.fieldCamera,0,0,tint);
+
+    // 原图为 1536×1024。将完整构图等比放入黑色液晶屏，超宽屏也不裁边。
+    float fit=fminf(712.f/w,424.f/h);
+    Rectangle lcd{512-w*fit*.5f,554-h*fit*.5f,w*fit,h*fit};
+    float zoom=shoot?1.f:play.previewZoom;
+    float width=rw/zoom,height=rh/zoom;
+    Rectangle crop{(rw-width)*.5f,(rh-height)*.5f,width,-height};
+    BeginShaderMode(world.display);
+    DrawTexturePro(world.frameTarget.texture,crop,lcd,{0,0},0,WHITE);
+    EndShaderMode();
+    DrawCameraReadout(lcd,play.previewZoom);
+    EndMode2D();
+}
+
+static ClimbAction DrawClimbOverlay(ClimbSession& play,float dt,bool showGroundGuide,Vector4 groundArrow)
+{
+    int sw=std::max(1,GetScreenWidth()),sh=std::max(1,GetScreenHeight());
+    LayoutUI();
+    // 原遮罩直接切换，改为从当前进度淡入淡出，快速切换也不会跳变。
+    // if (screen==Climbing && run.resting) { DrawRectangle(0,0,sw,sh,{96,96,96,45}); }
+    if (screen==Climbing)
+    {
+        play.restFade=Clamp(play.restFade+(run.resting?dt:-dt)/.35f,0.f,1.f);
+        if (play.restFade>0)
+        {
+            unsigned char alpha=(unsigned char)roundf(45.f*Smooth(0,1,play.restFade));
+            DrawRectangle(0,0,sw,sh,{96,96,96,alpha});
+        }
+    }
+    if (showGroundGuide && scaleUI>0)
+    {
+        // 从箭头中心沿镜头水平朝向取地面锚点，路线转向时文字不会绕着箭头转。
+        float tx=groundArrow.x+play.flat.x*1.75f,tz=groundArrow.y+play.flat.z*1.75f;
+        Vector3 anchor{tx,Height(tx,tz)+.07f,tz};
+        if (Vector3DotProduct(anchor-play.camera.position,play.camera.target-play.camera.position)>.1f)
+        {
+            Vector2 p=GetWorldToScreenEx(anchor,play.camera,sw,sh);
+            float px=(p.x-ox)/scaleUI,py=(p.y-oy)/scaleUI-22;
+            // 文字随箭头淡出，保留阴影以便在雪地辨认。
+            float alpha=fminf(.9f,(100-settings.transparency)*.035f);
+            Color color={(unsigned char)settings.red,(unsigned char)settings.green,(unsigned char)settings.blue,255};
+            CenterText(px+1,py+1,"峰顶方位",18,Fade(ink,alpha));
+            CenterText(px,py,"峰顶方位",18,Fade(color,alpha));
+        }
+    }
+    ClimbAction action=ClimbAction::Idle;
+    if (settingsOpen) { DrawSettings(); }
+    // else if (screen==Menu) { action=DrawMenu(choice)?1:0; } // 已由独立二维界面处理。
+    else if (screen==Journal) { if (DrawJournal(mountain,true)) { action=ClimbAction::Resume; } }
+    else if (screen==Encounter) { if (DrawEncounter()) { action=ClimbAction::Resume; } }
+    else if (screen==TrialSign) { if (DrawTrialNotice()) { action=ClimbAction::Resume; } }
+    else if (screen==RegionMap)
+    {
+        if (DrawMountainMap(mountain,&play)) { action=ClimbAction::Resume; }
+    }
+    else if (screen==Markers)
+    {
+        int index=DrawMarkers(play.x,play.z);
+        if (index==-2) { action=ClimbAction::Resume; }
+        if (index>=0)
+        {
+            play.TravelTo(index);
+            action=ClimbAction::Resume;
+        }
+    }
+    else if (screen==Backpack) { if (DrawBackpack()) { action=ClimbAction::CloseBackpack; } }
+    else if (screen==Paused) { action=DrawPause(); }
+    else if (screen==Result) { action=DrawResult(); }
+    // 地面箭头独立绘制，H 键只控制界面。
+    else if (screen==Climbing || screen==Entering)
+    {
+        const char* weatherNames[]={"晴天","阴天","大雾","暴风雪"};
+        const char* skyName=weatherNames[play.mode];
+        int weatherIcon=SunIcon+play.mode;
+        if (play.manual<0)
+        {
+            skyName=play.snowAmount>.1f?(play.wind>.53f?"暴风雪":"飘雪"):
+                (play.climate.y>.052f?"薄雾":play.climate.x>.3f?"阴天":"晴天");
+            weatherIcon=play.snowAmount>.1f?SnowIcon:
+                (play.climate.y>.052f?FogIcon:play.climate.x>.3f?CloudIcon:SunIcon);
+        }
+        // 天气信息已合并至右上角图标面板。
+        // Box(25,210,333,43,ink);
+        // Label(42,220,TextFormat("%s  /  %s    气温 %.1f C",skyName,manual<0?"自动天气":"固定天气",run.air),19);
+        // DrawClimbHUD(z,x,flat,weatherIcon,skyName,manual<0,locked,hud);
+        if (!trip.camera && play.cameraLift<.45f)
+        {
+            DrawClimbHUD(play.z,play.x,play.flat,weatherIcon,skyName,play.manual<0,play.locked,play.hud);
+        }
+        if (screen==Climbing && (trip.camera || play.cameraLift<.45f)) { DrawFieldHUD(play.hud,play.cameraLift>0,play.x,play.z); }
+        if (screen==Climbing && play.hud) { DrawHazardNotice(play.hazard); }
+        if (screen==Climbing && play.hud && !trip.camera && NearTrialSign(play.x,play.z))
+        {
+            float y=398;
+            Tile(508,y,264,42);
+            CenterText(640,y+11,"X    查看未解锁区域",18,gold);
+        }
+    }
+    /* 原场景演示面板已由攀登状态面板替代。
+    if (hud)
+    {
+        const char* names[]={"SUN BREAKS","OVERCAST","DENSE FOG","BLIZZARD"};
+        DrawRectangle(20,20,276,64,Color{11,23,37,155});
+        DrawText(TextFormat("RIDGE   /   %04d M",int(3420+Height(x,z))),34,31,20,RAYWHITE);
+        DrawText(TextFormat("%s    %s",names[mode],manual<0?"AUTO":"HOLD"),34,59,14,LIGHTGRAY);
+        if (time<12 || !locked)
+        {
+            DrawText("WASD  Walk     Shift  Run     0-4  Weather     R  Reset     H  HUD     Tab  Cursor",24,GetScreenHeight()-40,16,WHITE);
+        }
+    }
+    */
+    return action;
+}
+
+ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
+{
+    auto& world=play.world;
+    // C 键仍立即切换操作状态。反复按键时沿当前动作原路返回，不重置姿势。
+    if (screen==Climbing && IsTextureValid(world.fieldCamera) && IsRenderTextureValid(world.cameraBackdrop))
+    {
+        play.cameraLift=Clamp(play.cameraLift+(trip.camera?dt/.43f:-dt/.32f),0,1);
+        if (trip.camera) { play.previewZoom=trip.zoom; }
+    }
+    else { play.cameraLift=0; }
+    // 直接使用含俯仰的镜头方向，零向量表示关灯。
+    Vector3 beam{};
+    if (run.lampOn && screen!=Menu && screen!=Result)
+    {
+        beam=Vector3Normalize(play.camera.target-play.camera.position);
+    }
+    // 位置跟随镜头的水平朝向，箭头方向与罗盘共用山路目标。
+    Vector4 groundArrow{};
+    // 箭头和文字共用开关，休息时临时隐藏，保留玩家设置。
+    // 只有携带并主动开启引导仪时才投射箭头。
+    // bool showGroundGuide=screen==Climbing && !run.resting && settings.groundGuide && settings.transparency<100;
+    bool showGroundGuide=screen==Climbing && run.items[4] && run.guiding && !run.resting &&
+        !run.falling && !trip.camera && play.cameraLift==0 && settings.groundGuide && settings.transparency<100;
+    if (showGroundGuide)
+    {
+        Vector2 route=RouteDirection(play.x,play.z);
+        groundArrow={play.x+play.flat.x*4.3f,play.z+play.flat.z*4.3f,route.x,route.y};
+    }
+    ApplySceneUniforms(play,beam,groundArrow);
+
+    // 场景与菜单分开绘制，降低渲染比例不影响界面清晰度。
+    int sw=std::max(1,GetScreenWidth()),sh=std::max(1,GetScreenHeight());
+    float scale=settings.render*.01f;
+    if (settings.fullscreen) { scale*=fminf(1,float(widths[settings.resolution])/sw); }
+    int rw=std::max(1,int(roundf(sw*scale))),rh=std::max(1,int(roundf(sh*scale)));
+    // 原生尺寸、不需要后处理时直接绘制，省去一次全屏拷贝。
+    bool useScene=play.cameraLift>0 || settings.aa || settings.brightness!=100 || rw!=sw || rh!=sh || resolutionFactor<1;
+    if (useScene && (world.frameTarget.texture.width!=rw || world.frameTarget.texture.height!=rh))
+    {
+        if (world.frameTarget.id) { UnloadRenderTexture(world.frameTarget); }
+        world.frameTarget=LoadRenderTexture(rw,rh);
+        if (IsRenderTextureValid(world.frameTarget)) { SetTextureFilter(world.frameTarget.texture,TEXTURE_FILTER_BILINEAR); }
+    }
+    useScene=useScene && IsRenderTextureValid(world.frameTarget);
+    if (!useScene) { play.cameraLift=0; }
+    UpdateRenderPanel((screen!=Climbing && screen!=Entering) || !play.locked);
+    BeginDrawing();
+    BeginRenderTimer(screen==Climbing && IsWindowFocused());
+    if (useScene)
+    {
+        BeginTextureMode(world.frameTarget);
+        // 固定显存大小，仅改变本帧视口，避免调节比例时反复销毁纹理。
+        float factor=fmaxf(resolutionFactor,50.f/settings.render);
+        rw=std::max(1,int(roundf(rw*factor)));
+        rh=std::max(1,int(roundf(rh*factor)));
+        rlViewport(0,0,rw,rh);
+    }
+    ClearBackground({181,202,220,255});
+    BeginSceneStats();
+    bool shoot=screen==Climbing && trip.camera && play.locked && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    if (shoot && !readyToShoot) { FieldMessage("上一张照片保存中"); shoot=false; }
+    // 预览时从自然视野取中央区域。快门帧仍以原变焦视角全分辨率绘制和识别动物。
+    Camera3D view=play.camera;
+    if (play.cameraLift>0 && !shoot) { view.fovy=float(settings.fov); }
+    BeginMode3D(view);
+    int triangles=1,vertices=0,meshCount=0;
+    DrawTerrainAndSky(world,view,triangles,vertices,meshCount);
+    if (run.trial) { DrawTrialSign(triangles,play.daylightFactor); }
+    // DrawWildlife(camera.position,dt,time,weather,beam,daylightFactor,triangles);
+    DrawTent(play.daylightFactor,triangles);
+    DrawFind(play.daylightFactor,triangles);
+    DrawWildlife(play.camera.position,dt,play.time,play.weather,beam,play.daylightFactor,triangles,shoot?&play.camera:nullptr);
+    if (screen!=Menu && run.fuel>0)
+    {
+        // DrawFire(time);
+        Vector3 extent{.6f,1.1f,.6f};
+        if (InFrustum({run.fire-extent,run.fire+extent})) { DrawFire(play.time); }
+        // 一个 9 边火盆和九个 7 边火苗，每边对应两个侧面和上下盖。
+        triangles+=4*(9+9*7);
+    }
+    DrawWilderness(play,view,triangles);
+    int snowQuads=Snowfall(view,world.flake,play.time,dt,play.wind,play.weather.z,play.snowAmount,play.daylightFactor,triangles);
+    // triangles+=2*snowQuads; // 总面数按筛选前雪粒计，实际提交在 GL 调用中统计。
+    EndMode3D();
+    EndSceneStats();
+    if (useScene)
+    {
+        EndTextureMode();
+        Vector2 viewSize{float(rw),float(rh)};
+        SetShaderValue(world.display,GetShaderLocation(world.display,"viewSize"),&viewSize,SHADER_UNIFORM_VEC2);
+        // 举稳后只需合成背屏与虚化背景。快门帧始终先输出无界面的原画。
+        if (play.cameraLift<1 || shoot)
+        {
+            BeginShaderMode(world.display);
+            DrawTexturePro(world.frameTarget.texture,{0,0,float(rw),-float(rh)},{0,0,float(sw),float(sh)},{0,0},0,WHITE);
+            EndShaderMode();
+        }
+    }
+    EndRenderTimer();
+
+    // 从后处理完成的画面拍照，随后叠加操作界面和最上层调试面板。
+    if (shoot) { Photograph(play.x,play.z); }
+    if (play.cameraLift>0) { DrawHeldCamera(play,rw,rh,shoot); }
+    ClimbAction action=DrawClimbOverlay(play,dt,showGroundGuide,groundArrow);
+    // 原左上角帧率移至最后一层绘制，保证所有游戏弹窗下都可查看。
+    // if (settings.showFPS && (screen!=Climbing || hud)) { DrawFPS(10,2); }
+    if (screen==Entering)
+    {
+        world.DrawEntrance(Smooth(0,1,world.fadeRemaining/.8f));
+        world.fadeRemaining=fmaxf(0,world.fadeRemaining-dt);
+    }
+    DrawRenderPanel(useScene?rw:sw,useScene?rh:sh,triangles,vertices,meshCount,snowQuads);
+    EndDrawing();
+    EndFrameStats();
+    if (screen==Entering && world.fadeRemaining<=0)
+    {
+        UnloadRenderTexture(world.entrance);
+        world.entrance={};
+        screen=Climbing;
+    }
+    return action;
+}

@@ -1,0 +1,98 @@
+#include "Climb.h"
+#include "ClimbSession.h"
+#include "Expedition.h"
+#include "JournalUI.h"
+#include "Landscape.h"
+#include "MountainMap.h"
+#include "MountainScene.h"
+#include "MountainUI.h"
+#include "SceneRenderer.h"
+#include "Settings.h"
+#include "SettingsUI.h"
+#include "Wind.h"
+#include <algorithm>
+
+int main()
+{
+    // 原窗口 MSAA 需重建窗口才能切换，改用即时切换的场景 FXAA。
+    // SetConfigFlags(FLAG_WINDOW_RESIZABLE|FLAG_VSYNC_HINT|FLAG_MSAA_4X_HINT);
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE|FLAG_VSYNC_HINT);
+    InitWindow(1280,720,"雪境之巅  |  SnowMountain   ·   单机试玩版");
+    SetExitKey(KEY_NULL);
+    SetWindowMinSize(960,540);
+    // 切到资源目录后再加载随包字体。
+    SetTargetFPS(120);
+    SetRandomSeed(7182);
+    if (ChangeDirectory(GetApplicationDirectory())!=0 || ChangeDirectory("SnowMountain/Data")!=0)
+    {
+        TraceLog(LOG_ERROR,"SnowMountain/Data missing");
+        return 1;
+    }
+    LoadMountainFont();
+    LoadTimes();
+    LoadProgress();
+    LoadSettings();
+
+    MountainScene world;
+    ClimbSession play{world};
+    int choice=mountain;
+    // 首次点击开始攀登才生成山体，避免菜单提交几何和阴影。
+    // buildMountain("雪境之巅",20,95);
+    InitAudioDevice();
+    AudioStream sound={};
+    if (IsAudioDeviceReady())
+    {
+        SetMasterVolume(settings.master*.01f);
+        sound=LoadAudioStream(44100,32,1);
+        if (IsAudioStreamValid(sound))
+        {
+            SetAudioStreamCallback(sound,WindAudio);
+            PlayAudioStream(sound);
+        }
+    }
+    ApplySettings(world.land,world.display,true);
+
+    // showLoading("雪境之巅",100);
+    // 仅模拟启动进度，不连接服务器。持续刷新窗口，允许关闭。
+    double boot=GetTime();
+    while (!WindowShouldClose())
+    {
+        int percent=std::min(100,int((GetTime()-boot)*100));
+        world.ShowLoading("雪境之巅",percent,true);
+        if (percent==100) { break; }
+    }
+
+    while (!WindowShouldClose() && !quitDemo)
+    {
+        bool readyToShoot=PhotoReady();
+        if (!settingsOpen && IsKeyPressed(KEY_F11))
+        {
+            settings.fullscreen=!settings.fullscreen;
+            ApplySettings(world.land,world.display,true);
+            SaveSettings();
+        }
+        // 准备阶段提前结束本帧，不执行任何相机、天气、阴影或场景后处理。
+        if (screen==Menu)
+        {
+            bool start=DrawMenuFrame(choice);
+            ApplyPendingSettings(world.land,world.display);
+            if (start) { play.Start(choice); }
+            continue;
+        }
+
+        float dt=play.Update();
+        ClimbAction action=DrawClimbFrame(play,dt,readyToShoot);
+        ApplyPendingSettings(world.land,world.display);
+        play.HandleAction(action,choice);
+    }
+
+    PhotoReady(true);
+    CloseAlbum();
+    world.Release();
+    UnloadMountainMaps();
+    UnloadFont(uiFont);
+    if (IsAudioStreamValid(sound)) { UnloadAudioStream(sound); }
+    if (IsAudioDeviceReady()) { CloseAudioDevice(); }
+    CloseWindow();
+    return 0;
+}

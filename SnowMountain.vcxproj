@@ -29,7 +29,7 @@
     <ClCompile>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc11</LanguageStandard_C>
-      <AdditionalIncludeDirectories>$(ProjectDir);vendor\raylib\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)SnowMountain\include;$(ProjectDir);vendor\raylib\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalOptions>/utf-8 /bigobj %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
@@ -40,20 +40,55 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="SnowMountain\main.cpp" />
+    <ClCompile Include="SnowMountain\src\BaseShop.cpp" />
+    <ClCompile Include="SnowMountain\src\Biomes.cpp" />
+    <ClCompile Include="SnowMountain\src\Climb.cpp" />
+    <ClCompile Include="SnowMountain\src\ClimbHUD.cpp" />
+    <ClCompile Include="SnowMountain\src\ClimbSession.cpp" />
+    <ClCompile Include="SnowMountain\src\Expedition.cpp" />
+    <ClCompile Include="SnowMountain\src\JournalUI.cpp" />
+    <ClCompile Include="SnowMountain\src\Landscape.cpp" />
+    <ClCompile Include="SnowMountain\src\main.cpp" />
+    <ClCompile Include="SnowMountain\src\MountainMap.cpp" />
+    <ClCompile Include="SnowMountain\src\MountainScene.cpp" />
+    <ClCompile Include="SnowMountain\src\MountainUI.cpp" />
+    <ClCompile Include="SnowMountain\src\RenderStats.cpp" />
+    <ClCompile Include="SnowMountain\src\SceneBatch.cpp" />
+    <ClCompile Include="SnowMountain\src\SceneRenderer.cpp" />
+    <ClCompile Include="SnowMountain\src\Settings.cpp" />
+    <ClCompile Include="SnowMountain\src\SettingsUI.cpp" />
+    <ClCompile Include="SnowMountain\src\Wildlife.cpp" />
+    <ClCompile Include="SnowMountain\src\Wind.cpp" />
+    <ClCompile Include="SnowMountain\src\Wilderness.cpp" />
+    <ClCompile Include="SnowMountain\src\Trial.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="SnowMountain\include\BaseShop.h" />
+    <ClInclude Include="SnowMountain\include\Biomes.h" />
+    <ClInclude Include="SnowMountain\include\Climb.h" />
+    <ClInclude Include="SnowMountain\include\ClimbHUD.h" />
+    <ClInclude Include="SnowMountain\include\ClimbSession.h" />
+    <ClInclude Include="SnowMountain\include\Expedition.h" />
+    <ClInclude Include="SnowMountain\include\JournalUI.h" />
+    <ClInclude Include="SnowMountain\include\Landscape.h" />
+    <ClInclude Include="SnowMountain\include\MountainMap.h" />
+    <ClInclude Include="SnowMountain\include\MountainScene.h" />
+    <ClInclude Include="SnowMountain\include\MountainUI.h" />
+    <ClInclude Include="SnowMountain\include\RenderStats.h" />
+    <ClInclude Include="SnowMountain\include\SceneBatch.h" />
+    <ClInclude Include="SnowMountain\include\SceneRenderer.h" />
+    <ClInclude Include="SnowMountain\include\Settings.h" />
+    <ClInclude Include="SnowMountain\include\SettingsUI.h" />
+    <ClInclude Include="SnowMountain\include\Wildlife.h" />
+    <ClInclude Include="SnowMountain\include\Wind.h" />
+    <ClInclude Include="SnowMountain\include\Wilderness.h" />
+    <ClInclude Include="SnowMountain\include\Trial.h" />
+  </ItemGroup>
+  <ItemGroup>
     <ResourceCompile Include="SnowMountain\Summit.rc">
       <AdditionalIncludeDirectories>$(ProjectDir)SnowMountain;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ResourceCompile>
     <Image Include="SnowMountain\Summit.ico" />
-    <ClInclude Include="SnowMountain\Landscape.h" />
-    <ClInclude Include="SnowMountain\SceneBatch.h" />
-    <ClInclude Include="SnowMountain\Wildlife.h" />
-    <ClInclude Include="SnowMountain\Wind.h" />
-    <ClInclude Include="SnowMountain\Climb.h" />
-    <ClInclude Include="SnowMountain\MountainUI.h" />
-    <ClInclude Include="SnowMountain\RenderStats.h" />
-    <ClInclude Include="SnowMountain\Settings.h" />
-    <ClInclude Include="SnowMountain\SettingsUI.h" />
     <!-- 项目引用保留构建依赖，链接顺序由上方显式指定。 -->
     <ProjectReference Include="raylib.vcxproj">
       <Project>{B2E34A9D-277B-45CA-81B2-CEBF3BD11DB6}</Project>

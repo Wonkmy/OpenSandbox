@@ -3,6 +3,7 @@ in vec2 fragTexCoord;
 uniform sampler2D texture0;
 uniform float brightness;
 uniform int fxaa;
+uniform int cameraBlur;
 uniform vec2 viewSize;
 out vec4 finalColor;
 
@@ -18,6 +19,20 @@ float luma(vec2 uv){
 void main(){
     vec2 uv=fragTexCoord;
     vec3 c=sceneColor(uv);
+    // 只对相机外的低分辨率背景柔焦。背屏和照片仍用下方原有的后处理。
+    if(cameraBlur!=0){
+        vec2 stepUV=.005*min(viewSize.x,viewSize.y)/vec2(textureSize(texture0,0));
+        vec3 sum=vec3(0.);
+        for(int y=-2;y<=2;y++){
+            for(int x=-2;x<=2;x++){
+                float weight=float((3-abs(x))*(3-abs(y)));
+                sum+=weight*sceneColor(uv+vec2(x,y)*stepUV);
+            }
+        }
+        c=pow(max(sum/81.,vec3(0.)),vec3(1./brightness));
+        finalColor=vec4(c*vec3(.80,.83,.87),1.);
+        return;
+    }
     // FXAA 只处理场景的高反差边缘，HUD 在后续单独绘制。
     if(fxaa!=0){
         vec2 px=1./vec2(textureSize(texture0,0));

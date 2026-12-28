@@ -1,40 +1,28 @@
-#pragma once
-#include "raylib.h"
+#include "Settings.h"
 #include <algorithm>
 #include <fstream>
 #include <string>
 
-// 正在使用的配置与设置页草稿分开，应用后才同步到游戏。
-struct GameSettings
-{
-    int fullscreen=0,resolution=1,vsync=1,fps=3,brightness=100;
-    int mountainHaze=35;
-    int render=100,aa=1,shadows=2,particles=100,grass=1;
-    int autoRender=1;
-    int master=68,wind=100,steps=100,breath=100,click=100;
-    int sensitivity=100,invert=0,fov=67,bob=100;
-    int hudScale=100,map=1,compass=1,tips=1,showFPS=1;
-    int groundGuide=1,transparency=78,red=255,green=255,blue=255;
-    // E 固定打开背包，原来的 E/Q/F 改为四个物资快捷键。
-    // int keys[9]={KEY_W,KEY_S,KEY_A,KEY_D,KEY_LEFT_SHIFT,KEY_SPACE,KEY_E,KEY_Q,KEY_F};
-    int keys[10]={KEY_W,KEY_S,KEY_A,KEY_D,KEY_LEFT_SHIFT,KEY_SPACE,KEY_ONE,KEY_TWO,KEY_THREE,KEY_FOUR};
-};
-static GameSettings settings,draft;
-static bool settingsOpen=false,applyPending=false;
-static int settingsPage=0,binding=-1;
-static const char* settingsNote="";
-static constexpr int widths[]={960,1280,1600,1920,2560,3840};
-static constexpr int frameLimits[]={30,60,90,120,144,165,240,0};
+GameSettings settings,draft;
+bool settingsOpen=false,applyPending=false;
+int settingsPage=0,binding=-1;
+const char* settingsNote="";
 
-static bool CanBind(int k)
+static bool FieldKey(int k)
 {
+    return k==KEY_J || k==KEY_T || k==KEY_C || k==KEY_B || k==KEY_X;
+}
+
+bool CanBind(int k)
+{
+    if (FieldKey(k)) { return false; }
     return (k>=KEY_ZERO && k<=KEY_NINE) ||
         (k>=KEY_A && k<=KEY_Z && k!=KEY_E && k!=KEY_M && k!=KEY_R && k!=KEY_H &&
             k!=KEY_F && k!=KEY_G && k!=KEY_V && k!=KEY_L) ||
         k==KEY_SPACE || k==KEY_LEFT_SHIFT || k==KEY_LEFT_CONTROL || k==KEY_LEFT_ALT;
 }
 
-static const char* KeyLabel(int key)
+const char* KeyLabel(int key)
 {
     static const char* digits[]={"0","1","2","3","4","5","6","7","8","9"};
     if (key>=KEY_ZERO && key<=KEY_NINE) { return digits[key-KEY_ZERO]; }
@@ -47,7 +35,7 @@ static const char* KeyLabel(int key)
     return letters[key-KEY_A];
 }
 
-static bool SaveSettings()
+bool SaveSettings()
 {
     const auto& s=settings;
     std::ofstream file("../../settings.ini");
@@ -64,7 +52,7 @@ static bool SaveSettings()
     return !file.fail();
 }
 
-static void LoadSettings()
+void LoadSettings()
 {
     std::ifstream file("../../settings.ini");
     GameSettings s;
@@ -83,7 +71,9 @@ static void LoadSettings()
         // if (!(file>>s.keys[i]) || (!CanBind(s.keys[i]) && !(legacy && s.keys[i]==KEY_E))) { return; }
         if (!(file>>s.keys[i])) { return; }
         int k=s.keys[i];
-        if (!CanBind(k) && !(legacy && k==KEY_E) && k!=KEY_F && k!=KEY_G && k!=KEY_V && k!=KEY_L) { return; }
+        // 旧配置占用探险键时沿用下方的空闲键迁移，保留其他设置。
+        // if (!CanBind(k) && !(legacy && k==KEY_E) && k!=KEY_F && k!=KEY_G && k!=KEY_V && k!=KEY_L) { return; }
+        if (!CanBind(k) && !FieldKey(k) && !(legacy && k==KEY_E) && k!=KEY_F && k!=KEY_G && k!=KEY_V && k!=KEY_L) { return; }
         for (int j=0;j<i;j++) { if (s.keys[i]==s.keys[j]) { return; } }
     }
     // if (legacy)
@@ -127,7 +117,7 @@ static void LoadSettings()
     settings=s;
 }
 
-static void OpenSettings()
+void OpenSettings()
 {
     settingsOpen=true;
     draft=settings;

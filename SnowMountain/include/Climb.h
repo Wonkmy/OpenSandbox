@@ -1,0 +1,70 @@
+#pragma once
+#include "raylib.h"
+#include <vector>
+
+struct Mountain { const char* name; int peak; const char* note; };
+extern const Mountain routes[5];
+extern const char* supplies[6];
+extern const float kg[6];
+extern const int limit[6];
+extern int pack[6];
+inline constexpr int guidePrice=20,lampPrice=10,lampSeconds=180,summitReward=30;
+// 取消按局租赁，商店一次购买，装备可重复使用。
+// static int GearCost() { return pack[4]*guidePrice+pack[5]*lampPrice; }
+inline constexpr int price[]={4,6,8,24,guidePrice,lampPrice};
+extern int coins,departureWeather;
+inline constexpr float loadCost=.044f,loadSlow=.015f;
+
+enum ScreenState { Menu,Climbing,Backpack,Paused,Result,Markers,Entering,Journal,Encounter,TrialSign,RegionMap };
+struct Climb
+{
+    int items[6]={};
+    bool lampOn=false;
+    float battery=0; // 剩余照明秒数
+    bool guiding=false,teleported=false,falling=false;
+    float drop=0;
+    Vector2 slide{};
+    // 放回背包只取消快捷使用，不减少库存或负重。
+    bool equipped[4]={},coatOn=false;
+    float energy=100,temp=36.8f,seconds=0,best=0,alt=0,air=16;
+    float pace=1,cost=0,recovery=0,cooling=0;
+    bool resting=false,warm=false;
+    bool camping=false,returned=false;
+    bool trial=false; // 单次试玩资格不写入存档。
+    int jobsDone=0,jobGold=0;
+    bool bestEnding=false;
+    int unlockedMountain=-1; // 只在本局首次解锁下一座山时显示提示。
+    float fuel=0;
+    Vector3 fire{};
+    const char* outcome=nullptr;
+    float distance=0,noticeTime=0;
+    int stage=0;
+    const char* notice=nullptr;
+    bool newBest=false;
+};
+
+extern ScreenState screen;
+extern Climb run;
+extern int bestTimes[5];
+extern bool reached[5],recordSaved;
+extern bool hasBestEnd[5];
+bool MountainUnlocked(int id);
+
+// 每座山独立保存落脚点。海拔以实际地面高度换算，不再投影到主脊。
+struct Marker { float x,z,yaw; };
+extern std::vector<Marker> marks[5];
+std::vector<Marker>& CurrentMarks();
+extern int markPage;
+
+float Weight(const int* items);
+float GameHour();
+float AltitudeAt(float x,float z);
+float TravelCost(float x,float z,Marker p);
+bool SaveProgress();
+void LoadProgress();
+void LoadTimes();
+void NotifyClimb(const char* text);
+void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
+                         float wind,float snow,Vector3 climate,float night);
+void UpdateClimb(float x,float z,float moved,float dt);
+void DrawFire(float time);

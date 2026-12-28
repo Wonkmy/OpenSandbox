@@ -1,24 +1,36 @@
-#pragma once
-#include <atomic>
+#include "Wind.h"
+#include "Landscape.h"
 #include "Settings.h"
+#include "raymath.h"
 #include "rlgl.h"
+#include <algorithm>
+#include <cmath>
+#include <vector>
 
-static std::atomic<float> windLevel{.1f},walking{0};
-static std::atomic<float> brookGain{0};
-static std::atomic<bool> splash{false};
-static std::atomic<int> footstep{0};
-static std::atomic<bool> uiClick{false};
+std::atomic<float> windLevel{.1f},walking{0};
+std::atomic<float> brookGain{0};
+std::atomic<bool> splash{false};
+std::atomic<int> footstep{0};
+std::atomic<bool> uiClick{false};
 // 草叶、振翅、奔逃、蝶翼共用环境音通道，回调只接收距离衰减后的强度。
-static std::atomic<float> natureCue[4]{};
-static void WildlifeSound(int type,float distance)
+static std::atomic<float> natureCue[6]{};
+static std::atomic<float> flyLevel{0},gnatLevel{0},rockLevel{0},gustLevel{0};
+void WildernessSound(float flies,float gnats,float rocks,float gust)
 {
-    natureCue[type].store(1-Smooth(.8f,9.f,distance));
+    flyLevel.store(flies);
+    gnatLevel.store(gnats);
+    rockLevel.store(rocks);
+    gustLevel.store(gust);
+}
+void WildlifeSound(int type,float distance)
+{
+    natureCue[type].store(1-Smooth(.8f,type>=4?24.f:9.f,distance));
 }
 // 回调线程只读各声道的原子音量，避免应用设置时读取到修改中的结构体。
-static std::atomic<float> windGain{1},stepGain{1},breathGain{1},clickGain{1};
+std::atomic<float> windGain{1},stepGain{1},breathGain{1},clickGain{1};
 
 // 用不同频段的噪声模拟阵风、踏雪和呼吸，回调只读取主线程的强度参数。
-static void WindAudio(void *data,unsigned frames)
+void WindAudio(void *data,unsigned frames)
 {
     static unsigned seed=87;
     static float bass=0,air=0,hiss=0,step=0,phase=0,volume=0;
@@ -34,6 +46,19 @@ static void WindAudio(void *data,unsigned frames)
     static float beat=0;
     static float brook=0,waterStep=0;
     float nearby=brookGain.load();
+    // 只在音频块开始时读取主线程的距离衰减。缓慢追随响度，进出水岸和暂停时不爆音。
+    float fly=flyLevel.load(),gnat=gnatLevel.load(),rock=rockLevel.load(),gust=gustLevel.load();
+    static float callTime=1,callPhase=0,callVol=0;
+    static bool birdCall=false;
+    float chirp=natureCue[4].exchange(0),croak=natureCue[5].exchange(0);
+    if (chirp+croak>0)
+    {
+        birdCall=chirp>croak;
+        callVol=fmaxf(chirp,croak);
+        callTime=callPhase=0;
+    }
+    static float flyVol=0,gnatVol=0,rockVol=0,gustVol=0,low=0;
+    static float flyPhase=0,gnatPhase=0,waver=0;
     if (splash.exchange(false)) { waterStep=1; }
     if (uiClick.exchange(false)) { click=1; }
     float *out=(float*)data;
@@ -66,16 +91,51 @@ static void WindAudio(void *data,unsigned frames)
         // 水岸的高频细流和涉水声随距离渐变，沿用环境与脚步音量。
         brook+=(nearby-brook)*.00032f;
         float stream=(air-bass)*brook*(.18f+.085f*pulse)+.018f*(hiss-air)*brook;
+        flyVol+=(fly-flyVol)*.00053f;
+        gnatVol+=(gnat-gnatVol)*.00061f;
+        rockVol+=(rock-rockVol)*.0014f;
+        gustVol+=(gust-gustVol)*.00036f;
+        float buzz=0;
+        if (flyVol+gnatVol>.0001f)
+        {
+            // 低频振翅叠一层泛音，细蚊声有轻微变调，两种飞虫各自间歇掠过。
+            constexpr float tick=2*PI/44100.f;
+            waver+=tick*3.16f;
+            if (waver>=2*PI) { waver-=2*PI; }
+            float flutterPitch=sinf(waver+.62f*sinf(beat));
+            flyPhase+=tick*(173+16*flutterPitch+8*pulse);
+            gnatPhase+=tick*(468+37*sinf(beat)+16*flutterPitch);
+            if (flyPhase>=2*PI) { flyPhase-=2*PI; }
+            if (gnatPhase>=2*PI) { gnatPhase-=2*PI; }
+            buzz=(sinf(flyPhase)+.44f*sinf(2*flyPhase+.13f))*flyVol*(.023f+.009f*pulse);
+            buzz+=sinf(gnatPhase)*gnatVol*(.013f+.004f*flutterPitch);
+        }
+        low+=(n-low)*.0052f;
+        float surge=rockVol*(low*2.3f+(hiss-air)*.18f*pulse)+gustVol*((air-bass)*.28f+hiss*.047f);
+        // 林鸟短促滑音，水蛙低沉颤音。空闲时跳过合成。
+        if (callTime<.47f)
+        {
+            float t=callTime;
+            float f=birdCall?2020+810*sinf(18*t)+104*sinf(99*t):287+33*sinf(17*t)+9*n;
+            callPhase+=f*(2*PI/44100.f);
+            if (callPhase>2*PI) { callPhase-=2*PI; }
+            float envelope=Smooth(0,.022f,t)*(1-Smooth(.29f,.47f,t));
+            if (birdCall) { envelope*=1-Smooth(.071f,.098f,t)+.62f*Smooth(.19f,.217f,t); }
+            else { envelope*=.52f+.46f*sinf(157*t); }
+            float voice=sinf(callPhase)+(birdCall?.09f:.72f)*sinf(2*callPhase);
+            buzz+=voice*envelope*callVol*(birdCall?.025f:.041f);
+            callTime+=1/44100.f;
+        }
         float splatter=(air+.21f*hiss)*waterStep;
         waterStep*=.99964f;
         rustle*=.99969f; flutter*=.99988f; scurry*=.99986f; wings*=.99953f;
         out[i]=Clamp((bass*1.65f+air*.24f)*volume*env+crunch*feet+tap*buttons+
-            (leaves+flap+scramble+stream)*env+splatter*feet+
+            (leaves+flap+scramble+stream+buzz+surge)*env+splatter*feet+
             (hiss-air)*breath*breath*(.026f+.12f*move)*breathing,-.97f,.97f);
     }
 }
 
-static Texture2D FlakeTexture()
+Texture2D FlakeTexture()
 {
     Image im=GenImageColor(64,64,BLANK);
     for (int y=0;y<64;y++)
@@ -93,7 +153,7 @@ static Texture2D FlakeTexture()
 }
 
 // 返回实际提交的风雪四边形数，包含低空雪烟和通过视野筛选的雪粒。
-static int Snowfall(Camera3D cam,Texture2D tex,float time,float dt,float wind,float fog,float amount,float daylight,int& sceneTriangles)
+int Snowfall(Camera3D cam,Texture2D tex,float time,float dt,float wind,float fog,float amount,float daylight,int& sceneTriangles)
 {
     amount*=settings.particles*.01f;
     if (amount<=0) { return 0; }
@@ -126,11 +186,17 @@ static int Snowfall(Camera3D cam,Texture2D tex,float time,float dt,float wind,fl
             float age=fmodf(time*.43f+1+Hash(row,i/26),1.f);
             // 侧坡也有吹雪，按相邻的地面区块生成。
             // float x=Trail(z)-10+age*20+Hash(row,i/26)*4;
-            float x=center.x-10+age*20+Hash(row,i/26)*4;
+            // 原来横移镜头会拖着整片雪烟走。现在风决定位置，镜头只选最近的重复区块。
+            // float x=center.x-10+age*20+Hash(row,i/26)*4;
+            float x=age*20+Hash(row,i/26)*4;
+            x+=24*floorf((center.x-x)/24+.5f);
             float opacity=amount*wind*.19f*sinf(age*PI)*(1-Smooth(18,29,fabsf(z-center.z)));
+            opacity*=1-Smooth(8,12,fabsf(x-center.x));
+            if (opacity<=0) { continue; }
             Vector3 spot{x,Height(x,z)+age*.64f,z};
             Vector3 extent{3.75f,3.75f,3.75f};
-            if (opacity<=0 || !InFrustum({spot-extent,spot+extent})) { continue; }
+            // if (opacity<=0 || !InFrustum({spot-extent,spot+extent})) { continue; } // 已在采样地形前排除透明雪烟。
+            if (!InFrustum({spot-extent,spot+extent})) { continue; }
             quads++;
             DrawBillboardPro(cam,tex,{0,0,64,64},spot,cam.up,{7,1.15f+age},
                              {3.5f,.575f+age*.5f},0,Fade({229,241,252,255},opacity*(.32f+.68f*daylight)));

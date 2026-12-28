@@ -1,4 +1,73 @@
-#pragma once
+#include "SettingsUI.h"
+#include "Climb.h"
+#include "MountainUI.h"
+#include "RenderStats.h"
+#include "Settings.h"
+#include "Wind.h"
+#include "raymath.h"
+#include <algorithm>
+#include <cmath>
+
+// 启动、切换全屏和设置页共用同一套应用逻辑。
+// 窗口尺寸只在显示模式或分辨率变化时调整，其他设置不打断用户手动缩放。
+void ApplySettings(Shader land,Shader display,bool resize)
+{
+    if (resize)
+    {
+        if (IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE)!=bool(settings.fullscreen))
+        {
+            ToggleBorderlessWindowed();
+        }
+        if (!settings.fullscreen)
+        {
+            int monitor=GetCurrentMonitor();
+            int w=GetMonitorWidth(monitor),h=GetMonitorHeight(monitor);
+            Vector2 origin=GetMonitorPosition(monitor);
+            int width=std::max(960,std::min({widths[settings.resolution],w-20,(h-80)*16/9}));
+            int height=width*9/16;
+            SetWindowSize(width,height);
+            SetWindowPosition(int(origin.x)+(w-width)/2,int(origin.y)+(h-height)/2);
+        }
+    }
+    if (settings.vsync) { SetWindowState(FLAG_VSYNC_HINT); }
+    else { ClearWindowState(FLAG_VSYNC_HINT); }
+    SetTargetFPS(frameLimits[settings.fps]);
+    if (IsAudioDeviceReady()) { SetMasterVolume(settings.master*.01f); }
+    windGain.store(settings.wind*.01f);
+    stepGain.store(settings.steps*.01f);
+    breathGain.store(settings.breath*.01f);
+    clickGain.store(settings.click*.01f);
+    if (!land.id || !display.id) { return; } // 选山时尚未加载场景着色器。
+    float brightness=settings.brightness*.01f;
+    SetShaderValue(display,GetShaderLocation(display,"brightness"),&brightness,SHADER_UNIFORM_FLOAT);
+    SetShaderValue(display,GetShaderLocation(display,"fxaa"),&settings.aa,SHADER_UNIFORM_INT);
+    SetShaderValue(land,GetShaderLocation(land,"shadowQuality"),&settings.shadows,SHADER_UNIFORM_INT);
+    float mountainHaze=settings.mountainHaze*.01f;
+    SetShaderValue(land,GetShaderLocation(land,"mountainHaze"),&mountainHaze,SHADER_UNIFORM_FLOAT);
+    Vector4 tint{settings.red/255.f,settings.green/255.f,settings.blue/255.f,1.f-settings.transparency*.01f};
+    SetShaderValue(land,GetShaderLocation(land,"guideTint"),&tint,SHADER_UNIFORM_VEC4);
+}
+
+void ApplyPendingSettings(Shader land,Shader display)
+{
+    // 帧结束后切换窗口，避免同一帧内鼠标坐标与绘制尺寸不一致。
+    if (applyPending)
+    {
+        bool resize=settings.fullscreen!=draft.fullscreen || settings.resolution!=draft.resolution;
+        if (resize || settings.render!=draft.render || settings.autoRender!=draft.autoRender)
+        {
+            resolutionFactor=1;
+            gpuMs=0;
+            lastScaleTime=GetTime();
+        }
+        settings=draft;
+        if (!settings.groundGuide || settings.transparency==100) { run.guiding=false; }
+        ApplySettings(land,display,resize);
+        settingsNote=SaveSettings()?"已应用并保存":"已应用，无法保存，请检查目录写入权限。";
+        applyPending=false;
+    }
+}
+
 // 与主界面复用按钮、卡片及缩放坐标。
 static int activeSlider=-1;
 static void SettingRow(float y,const char* title)
@@ -47,7 +116,7 @@ static void SliderRow(float y,const char* title,int& value,int low=0,int high=10
     CenterText(1027,y+13,TextFormat("%d%s",value,suffix),19,paper);
 }
 
-static void DrawSettings()
+void DrawSettings()
 {
     bool capturing=binding>=0;
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) { settingsNote=""; }
@@ -107,7 +176,7 @@ static void DrawSettings()
         SwitchRow(271,"自动渲染比例   60 FPS",s.autoRender);
         SwitchRow(322,"抗锯齿  FXAA",s.aa);
         ChoiceRow(373,"阴影质量",s.shadows,shadows,3);
-        SliderRow(424,"风雪粒子密度",s.particles);
+        SliderRow(424,"风雪与环境粒子",s.particles);
         SwitchRow(475,"地表草丛",s.grass);
         hint="画质只影响显示效果，不改变实际风力、气温与体力消耗。";
         if (s.autoRender) { hint="目标 60 FPS，自动调节场景渲染比例。界面保持清晰。"; }
@@ -115,7 +184,7 @@ static void DrawSettings()
     else if (settingsPage==2)
     {
         SliderRow(169,"总音量",s.master);
-        SliderRow(228,"环境风声",s.wind);
+        SliderRow(228,"风声与自然环境",s.wind);
         SliderRow(287,"脚步声",s.steps);
         SliderRow(346,"呼吸声",s.breath);
         SliderRow(405,"界面音效",s.click);
@@ -157,7 +226,8 @@ static void DrawSettings()
                 settingsNote="";
             }
         }
-        Label(421,483,"固定键   F 标记   G 传送   V 引导仪   L 头灯   E 背包   H 隐藏   M / R 暂停",16,muted);
+        Label(421,483,"固定键   F 标记   G 传送   M 地图   V 引导仪   L 头灯   E 背包   H 隐藏   R 暂停",16,muted);
+        Label(421,508,"探险键   J 手记   T 收起委托   C 相机   B 露营   X 长按搜寻或调查奇遇",16,teal);
         hint="点击按键后输入新键，占用时互换。Esc 取消改键。";
     }
     else if (settingsPage==5)

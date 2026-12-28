@@ -65,6 +65,23 @@ void main(){
     marsh=vertexTexCoord.y;
     plantMaterial=0;
     if(kind==9){meadowBlade();}
+    if(kind==11 || kind==12){
+        // UV 的高位是叶尖权重。枝基不动，采样坐标不随风摆变化。
+        float tip=floor(across)*.5;
+        across-=2.*tip;
+        if(floraMotion.z>0. || floraMotion.w>0.){
+            float t=floraMotion.z;
+            float gust=sin(dot(pos.xz,vec2(.47,.25))-t*1.87)+.38*sin(pos.y*1.61+t*3.4);
+            pos.xz+=vec2(.81,.4)*gust*tip*(.043+.10*clamp(floraMotion.w,0.,1.));
+            if(kind==12){
+                float range=distance(eye,pos);
+                vec2 delta=pos.xz-mix(floraMotion.xy,floraTrail,.48);
+                float push=(1.-smoothstep(.28,1.58,length(delta)))*(1.-smoothstep(2.6,4.,range));
+                pos.xz+=delta*inversesqrt(dot(delta,delta)+.05)*.52*tip*push;
+                pos.y-=.27*tip*push+smoothstep(39.,47.,range)*1.9;
+            }
+        }
+    }
     if(kind==6){
         plantMaterial=int(vertexTexCoord.y+.5);
         // 静态阴影阶段不传场景时间，植物保持原位。

@@ -24,7 +24,11 @@ try {
     $objects=Get-ChildItem -Filter *.obj | Select-Object -ExpandProperty FullName
     & rc.exe /nologo "/I$PSScriptRoot" /fo Summit.res "$PSScriptRoot\Summit.rc"
     if ($LASTEXITCODE) { throw '图标编译失败' }
-    & cl.exe @flags Summit.res /std:c++20 /EHsc "/I$root" "$PSScriptRoot\main.cpp" @objects "/Fe:$bin\SnowMountain.exe" /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup /OPT:REF /OPT:ICF opengl32.lib winmm.lib gdi32.lib user32.lib shell32.lib
+    # 原来仅编译 main.cpp。拆分后直接沿用 VS 工程的源文件清单，避免遗漏模块。
+    # & cl.exe @flags Summit.res /std:c++20 /EHsc "/I$root" "$PSScriptRoot\main.cpp" @objects "/Fe:$bin\SnowMountain.exe" /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup /OPT:REF /OPT:ICF opengl32.lib winmm.lib gdi32.lib user32.lib shell32.lib
+    [xml]$project=Get-Content -LiteralPath "$root\SnowMountain.vcxproj" -Raw -Encoding UTF8
+    $gameSources=$project.Project.ItemGroup.ClCompile | Where-Object { $_.Include } | ForEach-Object { Join-Path $root $_.Include }
+    & cl.exe @flags Summit.res /std:c++20 /EHsc "/I$root" "/I$PSScriptRoot\include" @gameSources @objects "/Fe:$bin\SnowMountain.exe" /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup /OPT:REF /OPT:ICF opengl32.lib winmm.lib gdi32.lib user32.lib shell32.lib
     if ($LASTEXITCODE) { throw 'SnowMountain 编译失败' }
     Copy-Item -LiteralPath "$PSScriptRoot\Data" -Destination "$bin\SnowMountain" -Recurse
     Copy-Item -LiteralPath "$PSScriptRoot\试玩说明.txt","$PSScriptRoot\CREDITS.md" -Destination $bin

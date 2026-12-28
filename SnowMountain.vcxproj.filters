@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="源文件">
+      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
+      <Extensions>cpp;c;cc;cxx</Extensions>
+    </Filter>
+    <Filter Include="头文件">
+      <UniqueIdentifier>{93995380-89BD-4B04-88EB-625FBE52EBFB}</UniqueIdentifier>
+      <Extensions>h;hpp;inl</Extensions>
+    </Filter>
+    <Filter Include="资源文件">
+      <UniqueIdentifier>{67DA6AB6-F800-4C08-8B7A-83BB121AAD01}</UniqueIdentifier>
+      <Extensions>rc;ico</Extensions>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="SnowMountain\src\BaseShop.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="SnowMountain\src\Biomes.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="SnowMountain\src\Climb.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="SnowMountain\src\ClimbHUD.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="SnowMountain\src\ClimbSession.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="SnowMountain\src\Expedition.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="SnowMountain\src\JournalUI.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="SnowMountain\src\Landscape.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="SnowMountain\src\main.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="SnowMountain\src\MountainMap.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="SnowMountain\src\MountainScene.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="SnowMountain\src\MountainUI.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="SnowMountain\src\RenderStats.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="SnowMountain\src\SceneBatch.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="SnowMountain\src\SceneRenderer.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="SnowMountain\src\Settings.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="SnowMountain\src\SettingsUI.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="SnowMountain\src\Wildlife.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="SnowMountain\src\Wind.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="SnowMountain\src\Wilderness.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="SnowMountain\src\Trial.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="SnowMountain\include\BaseShop.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="SnowMountain\include\Biomes.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="SnowMountain\include\Climb.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="SnowMountain\include\ClimbHUD.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="SnowMountain\include\ClimbSession.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="SnowMountain\include\Expedition.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="SnowMountain\include\JournalUI.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="SnowMountain\include\Landscape.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="SnowMountain\include\MountainMap.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="SnowMountain\include\MountainScene.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="SnowMountain\include\MountainUI.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="SnowMountain\include\RenderStats.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="SnowMountain\include\SceneBatch.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="SnowMountain\include\SceneRenderer.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="SnowMountain\include\Settings.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="SnowMountain\include\SettingsUI.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="SnowMountain\include\Wildlife.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="SnowMountain\include\Wind.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="SnowMountain\include\Wilderness.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="SnowMountain\include\Trial.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="SnowMountain\Summit.rc">
+      <Filter>资源文件</Filter>
+    </ResourceCompile>
+    <Image Include="SnowMountain\Summit.ico">
+      <Filter>资源文件</Filter>
+    </Image>
+  </ItemGroup>
+</Project>
