@@ -4,22 +4,28 @@
 
 namespace snow::net
 {
-void RoomClient::Disconnect()
+// 原房间失效时只清本局身份，保留已经重新连上的大厅和服务器下发的目录。
+void RoomClient::ClearRoom()
 {
-    network.Close();
-    state=State::Offline;
-    rooms={};
     mountain=lobby;
     room=lobby;
     self=0;
     ticket={};
-    serverIp.clear();
-    serverPort=0;
     attempts=0;
     dialing=resumeSent=false;
     members.clear();
     movements.clear();
     world={};
+}
+
+void RoomClient::Disconnect()
+{
+    network.Close();
+    state=State::Offline;
+    rooms={};
+    ClearRoom();
+    serverIp.clear();
+    serverPort=0;
     error.clear();
 }
 
@@ -187,8 +193,15 @@ bool RoomClient::Receive(const Bytes& bytes)
         if (state==State::Reconnecting)
         {
             // 新连接会先收到目录。只能用旧凭据恢复，绝不能把同号新房当作原房。
-            if (room>=msg.rooms[mountain].size()) { return Fail("原房间已关闭，请重新选房"); }
             rooms=std::move(msg.rooms);
+            if (room>=rooms[mountain].size())
+            {
+                // 旧版 Fail 会关闭整个连接，房号被移除时仍可浏览其余房间。
+                ClearRoom();
+                state=State::Lobby;
+                error="原房间已关闭，请重新选房";
+                return true;
+            }
             if (resumeSent) { return true; }
             Message resume{Op::Resume};
             resume.self=self;
@@ -204,17 +217,18 @@ bool RoomClient::Receive(const Bytes& bytes)
         rooms=std::move(msg.rooms);
         if (state!=State::Joining)
         {
+            if (state!=State::Lobby) { ClearRoom(); }
             state=State::Lobby;
-            mountain=lobby;
-            room=lobby;
-            members.clear();
-            self=0;
         }
         return true;
     }
     if (msg.op==Op::Rejected && state==State::Reconnecting)
     {
-        return Fail("原房间已失效，请重新选房");
+        // 原 return Fail(...) 会连同可用的大厅一起断开。服务端拒绝续接后仍保留大厅连接。
+        ClearRoom();
+        state=State::Lobby;
+        error="原房间已失效，请重新选房";
+        return true;
     }
     if (msg.op==Op::Rejected && state==State::Joining)
     {

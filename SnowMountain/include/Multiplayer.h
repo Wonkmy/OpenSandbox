@@ -28,6 +28,7 @@ void ShutdownMultiplayer();
 bool PickingOnlineMountain();
 void EditServer();
 void BrowseRooms();
+void DrawRoomEntry(int choice);
 const char* MountainPopulation(int id);
 bool DrawOnlineMenu(int& choice);
 ClimbAction DrawRoomPanel(bool result);

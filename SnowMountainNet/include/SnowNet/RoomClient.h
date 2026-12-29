@@ -56,6 +56,7 @@ private:
     int attempts=0;
     bool dialing=false,resumeSent=false;
     std::chrono::steady_clock::time_point retryAt{},attemptEnd{};
+    void ClearRoom();
     void ConnectionLost();
     void UpdateReconnect();
     std::chrono::steady_clock::time_point deadline{},clockAnchor{};
