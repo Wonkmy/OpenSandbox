@@ -380,6 +380,7 @@ bool DrawMountainMap(int id,const ClimbSession* play)
     const auto& route=routes[id];
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{4,12,22,192});
     Box(183,69,914,582,ink);
+    DrawBanner(Banner::Survey,713,88,360,120,.11f);
     Rectangle frame=RectUI(207,93,490,534);
     DrawRectangleRec(frame,mapBackground);
     DrawRectangleLinesEx(frame,scaleUI,Fade(muted,.35f));

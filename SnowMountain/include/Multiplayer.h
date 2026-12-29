@@ -11,7 +11,7 @@ int OnlineSpawnSlot();
 void UpdateRoomPlayers(const ClimbSession& play);
 Font RoomNameFont();
 
-// 进入多人选山时才联网。单机背包和联机配装从不互相覆盖。
+// 进入多人大厅时才探测配置中的服务器。单机背包和联机配装互相独立。
 extern bool multiplayer;
 extern int onlinePack[6];
 extern const char* onlineEffects[6];
@@ -26,9 +26,10 @@ void LeaveOnlineRoom(bool loadFailed=false);
 void ShutdownMultiplayer();
 
 bool PickingOnlineMountain();
-bool DrawRealmSwitch(float x,bool active);
+bool LobbyBlocked();
+bool BeginOfflineCards();
 void BrowseRooms();
-void DrawRoomEntry(int choice);
+void DrawLobbyControls(int& choice);
 const char* MountainPopulation(int id);
 bool DrawOnlineMenu(int& choice);
 ClimbAction DrawRoomPanel(bool result);

@@ -9,9 +9,18 @@
 | [SnowMountainNet](../SnowMountainNet/) | 公用网络静态库。Transport 封装 ENet，RoomProtocol 定义数据格式，RoomClient 管理客户端状态。 |
 | SnowMountainRoomConsole | 手动联机工具，可查看山脉、房间列表或加入指定房间。不随单机版分发。 |
 
+## 配置客户端环境
+
+开发者编辑 [SnowMountain/Data/servers.ini](../SnowMountain/Data/servers.ini)，每行写 `环境标识=显示名称,IPv4:端口`。标识和名称各自唯一，标识不能含空格，显示名最多 12 字。地址留空显示「未开放」。省略端口使用 UDP 27850。注释整行可隐藏一个环境。
+
+- 随项目只配置了本地服 `127.0.0.1:27850`。正式服、测试服地址留空。局域网联调时将本地服地址改为服务器电脑实际的 IPv4，所有客户端使用同一份配置。
+- 每个独立环境对应一个服务端进程。同机运行多个环境时，分配不同端口。例如，另开 `SnowMountainServer.exe 27851`，将测试服配置为 `test=测试服,127.0.0.1:27851`。同一程序目录共用房间规格，若需各自配置，分别使用不同目录下的程序及 `rooms.ini`。
+- Debug 构建复制配置到客户端的 `SnowMountain/Data`。调试时可修改输出目录中的副本，退出并重新进入多人模式即可重读。正式版只读取 PAK 中的配置，变更环境地址后需要重新发布。客户端不提供手动填写地址的入口。
+- 初次优先使用配置顺序中第一个地址有效的环境和其中编号最小的游戏服。之后只在 `multiplayer-choice.ini` 记录上次确认的环境标识和服号。旧版 `multiplayer-servers.ini` 不再读取。上次选择失效时，其他环境或游戏服须由玩家手选。
+
 ## 开启游戏服
 
-启动一次 `SnowMountainServer.exe` 即可开启所有配置的游戏服，共用一个 UDP 端口，默认 27850。客户端先选择游戏服，再选山、房间，无需账号。
+启动一次 `SnowMountainServer.exe` 即可开启该环境中配置的全部游戏服，共用一个 UDP 端口，默认 27850。玩家无需账号。
 
 修改程序旁 [rooms.ini](rooms.ini) 的 `[realms]` 区段。默认启用两服，要开第三服就取消示例最后一行的注释并重启服务。
 
@@ -47,8 +56,8 @@ room.8=4      ; 可选，只有 08 号房最多 4 人
 1. 在 VS 2022 打开 `RaylibDemo.sln`，选择 `Debug | x64`，用「生成解决方案」一起生成客户端和服务器。只生成 SnowMountain 项目时不会生成服务器。
    - 联合调试时，在启动项中选择「SnowMountain 本机联调」并按 F5，依次启动服务器和一个客户端。若没有该选项，可在解决方案属性中选择「多个启动项目」，依次把 SnowMountainServer 和 SnowMountain 设为「启动」。详见 [Visual Studio 多项目启动配置](https://learn.microsoft.com/zh-cn/visualstudio/ide/how-to-set-multiple-startup-projects?view=vs-2022)。
    - 手动运行时，在仓库的 `build\raylib-dev\Debug` 下启动 `SnowMountainServer\SnowMountainServer.exe` 和 `SnowMountain\SnowMountain.exe`。验证同房名单时再开一个客户端，服务器只需启动一次。
-2. 选择「多人模式」，填写昵称和造型，点「下一步 / 选择游戏服」。同机默认使用本机地址，局域网其他电脑先点「连接设置」，输入服务器电脑的 IPv4 地址（例如 `192.168.1.20` 或 `192.168.1.20:27850`），点「使用此地址」。该设置只指定从哪台电脑获取游戏服列表。
-   - 选服页按服号显示服务器返回的名称，选中后只获取该服的房间。选山页右上方显示当前服名，点击「换服」可切换。最近成功连接的 3 个自定义地址保存在 `multiplayer-servers.ini`，路径与造型文件相同。
+2. 选择「多人模式」直接进入五山大厅，在左下角输入昵称，点头像可修改造型。右上角显示环境和游戏服，点「换服」可切换环境与服号。
+   - 也可先不启动服务端，确认检测结束后五座山灰显、地图和选房不可点，中央显示「当前无可用服务器」。启动服务端，等自动检测或点「重新连接」，确认大厅恢复。若仅有其他环境可用，应提示手动选服。
 3. 两个客户端使用不同昵称和造型，均选 01 服的雾杉峰 08 号房。停在配装页时不占名额。点「准备好并加入」后进入场景，按 Esc 查看名单，应有两人。
    - 先加入的玩家回头看营地。让另一人左右横移、后退、跑步急停、原地转过正北，再上坡和下坡。观察步伐和转向是否连贯，昵称是否正对观察者。
    - 让一人按 F 标记，走远后按 G 传送回来。观察者应看到人物在原处淡出，在目标处淡入。切换窗口或打开背包时，同伴的动作应继续更新。
@@ -126,7 +135,7 @@ cmake --build build/snow-server --target SnowMountainServer -j
 
 ## 接入约定
 
-1. 多人确认造型后调用 `snow::net::RoomClient::Connect(ip, port)`。收到 `State::RealmList` 时从 `Realms()` 读取可用编号和名称。调用 `SelectRealm(id)` 后等待 `State::Lobby`，选服前不下发任何房间数据。主循环持续调用非阻塞的 `Update()`，使用真实时间，暂停时继续收包。
+1. 进入大厅时 `ServerDirectory` 对已配置的环境分别调用 `RoomClient::Connect(ip, port)`，收到 `State::RealmList` 时从 `Realms()` 读取可用编号和名称。首次探测最多等待 3 秒。无服时每 10 秒重新检查。选服后只保留所选环境的连接，收到 `State::Lobby` 后显示房间统计。主循环持续调用非阻塞的 `Update()`，暂停时继续收包。
 2. `Status()==State::Lobby` 时用 `Population()` 显示各山总人数，选山后用 `Rooms()[mountain]` 列出该山每间房的在线人数 `players`、保留席位 `held` 和容量 `capacity`，用 `Full()` 判断是否可加入。列表由服务器下发，浏览和准备期间不占位。程序中山脉和房间下标均从 0 开始，界面、配置和命令行从 1 开始。
 3. 点击准备后调用 `Join(mountain, room, nickname, look)`。昵称为 1～12 个 UTF-8 字符，可重名。调用成功只表示申请已发送，收到包含自己 ID 的名单后才进入 `State::InRoom`。拒绝时读取 `Error()`。用 `RealmId()`、`Mountain()` 和 `Room()` 一起识别所在房间。
 4. `Players()` 返回本房完整名单及外观，`Self()` 标识本次入房，每次重新加入分配新 ID。离开房间调用 `Leave()`，收到最新人数后回到同服选山。退出多人模式调用 `Disconnect()`。房内临时掉线进入 `State::Reconnecting`，主循环继续调用 `Update()`。客户端在 30 秒内以原房间、玩家 ID 和本次入房的专属凭据尝试续接，恢复成功沿用原 ID。凭据不写入磁盘。关服通知、原服或房间失效、拒绝续接、放弃以及超时均结束会话，网络状态回到 `State::Offline`，游戏回主界面。

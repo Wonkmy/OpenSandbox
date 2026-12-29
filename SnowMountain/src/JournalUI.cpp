@@ -295,7 +295,7 @@ static void DrawResearch(int selected)
 bool DrawJournal(int id,bool active)
 {
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{4,13,23,164});
-    Tile(128,65,1024,592);
+    MenuPanel(128,65,1024,592,multiplayer || albumTab?Banner::Summit:Banner::Survey,79,.13f);
     if (multiplayer)
     {
         Label(165,95,"多人相册",32,paper);
@@ -333,7 +333,7 @@ bool DrawEncounter()
     const char* accept[]={"撬开箱盖    -8 体力   /   生火包","拉回背包    -12 体力   /   +8 金币","留下能量棒    -1 根   /   +10 金币"};
     const char* other[]={"取侧袋热饮    -4 体力","只拿外袋的能量棒","就地避风    体温 +0.5°C"};
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{5,15,25,152});
-    Tile(310,132,660,456);
+    MenuPanel(310,132,660,456,Banner::Camp,126);
     Label(352,166,"途中奇遇",18,teal);
     Label(351,204,encounterNames[e],32,gold);
     Label(352,266,encounterStory[e],19,paper);

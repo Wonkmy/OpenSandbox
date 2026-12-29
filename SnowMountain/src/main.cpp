@@ -54,6 +54,7 @@ int main()
     }
 #endif
     LoadMountainFont();
+    LoadMenuArt();
     LoadTimes();
     LoadProgress();
     LoadSettings();
@@ -138,6 +139,7 @@ int main()
     CloseAlbum(true);
     world.Release();
     UnloadMountainMaps();
+    UnloadMenuArt();
     UnloadFont(uiFont);
     if (IsAudioStreamValid(sound)) { UnloadAudioStream(sound); }
     if (IsAudioDeviceReady()) { CloseAudioDevice(); }

@@ -14,7 +14,7 @@
 int DrawMarkers(float x,float z)
 {
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{4,13,23,160});
-    Tile(233,91,814,538);
+    MenuPanel(233,91,814,538,Banner::Survey,89);
     auto& list=CurrentMarks();
     int count=int(list.size());
     int pages=std::max(1,(count+4)/5);

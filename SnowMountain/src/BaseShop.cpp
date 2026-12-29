@@ -61,7 +61,7 @@ static bool DrawWorkshop(bool trial)
         "穿上后生效，可减缓风雪和湖面寒潮引起的失温。","每次出发充满电，仅开灯时耗电。"};
     const Color tint[]={teal,gold,accents[1],accents[5]};
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{4,13,23,192});
-    Tile(196,82,888,556);
+    MenuPanel(196,82,888,556,Banner::Camp,80,.13f);
     Label(234,108,"装备升级",33,paper);
     Label(433,121,TextFormat("完成不同委托    %d / 20",TotalJobs()),18,teal);
     GoldCoin(850,132,12);
@@ -92,6 +92,7 @@ static bool DrawWorkshop(bool trial)
     bool missing=(slot==CoatLining && !pack[3]) || (slot==LampCell && !pack[5]);
     const char* unit=slot==LampCell?" 秒":"%";
     Box(525,186,517,346,{11,26,40,255});
+    DrawBanner(Banner::Survey,525,186,517,90);
     Label(556,209,names[slot],29,paper);
     Label(940,218,TextFormat("LV %d",level),19,tint[slot]);
     Label(556,261,stats[slot],19,muted);
@@ -150,6 +151,7 @@ bool DrawBaseShop(int choice)
     const char* tips[]={"体力不足时食用，体力已满时不消耗。","低温时饮用，每瓶可用一次。","点燃后留在火堆附近，休息时也能取暖。",
         "穿上后持续保暖，可重复穿戴。","仅指示方位，遇到断崖请绕行。","每次出发充满电，可连续照明 3 分钟。"};
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{6,17,29,213});
+    DrawBanner(Banner::Camp,0,-34,1280,204,.12f);
     // Esc 优先关闭最上层弹窗。
     if (shopButton(55,31,132,44,"返回选山") || (!bagOpen && !confirming && !workshop && IsKeyPressed(KEY_ESCAPE)))
     {
@@ -245,6 +247,7 @@ bool DrawBaseShop(int choice)
     // }
     int i=selected;
     Box(772,184,451,384,{12,29,44,250});
+    DrawBanner(Banner::Summit,774,189,447,100,.09f);
     ShopIcon(i,795,205,56,accents[i]);
     Label(871,200,supplies[i],29,paper);
     // 原名称旁的数量移到说明行右侧，明确标示背包持有量。
@@ -434,7 +437,7 @@ bool DrawBackpack(bool shop)
     static char saleNote[128]={};
     const int* items=shop?pack:run.items;
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{4,13,23,158});
-    Tile(254,158,772,404);
+    MenuPanel(254,158,772,404,Banner::Camp,82);
     SymbolUI(BagIcon,290,192,34,gold);
     Label(336,193,"登山背包",28);
     if (shop)
@@ -500,7 +503,7 @@ bool DrawBackpack(bool shop)
     }
 
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{4,13,23,176});
-    Tile(401,210,478,300);
+    MenuPanel(401,210,478,300,Banner::Survey,79);
     int i=bagItem;
     ShopIcon(i,437,242,41,accents[i]);
     Label(495,248,supplies[i],25);

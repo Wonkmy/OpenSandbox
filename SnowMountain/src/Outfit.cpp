@@ -147,7 +147,7 @@ void DrawOutfit(snow::net::Appearance& look,const snow::net::Appearance& saved)
         {"直筒","工装","束脚","护膝","宽松"},
         {"越野鞋","短靴","高帮靴","雪地靴","徒步鞋"}
     };
-    Tile(67,115,424,542);
+    MenuPanel(67,115,424,542,Banner::Summit,113);
     if (Button(91,582,180,52,"一键随机"))
     {
         for (int i=0;i<4;i++)

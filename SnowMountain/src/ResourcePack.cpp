@@ -196,7 +196,9 @@ bool BeginResourcePack(const wchar_t* output)
     {
         if (!file.is_regular_file()) { continue; }
         auto ext=file.path().extension();
-        if (ext!=".png" && ext!=".frag" && ext!=".vert" && ext!=".ttf") { continue; }
+        // 只额外打包开发者配置的环境入口，不收录其他 ini 或玩家数据。
+        if (ext!=".png" && ext!=".frag" && ext!=".vert" && ext!=".ttf" &&
+            file.path().filename()!="servers.ini") { continue; }
         if (file.path().filename()=="depth.frag") { continue; }
         Bytes data(file.file_size());
         std::ifstream input(file.path(),std::ios::binary);

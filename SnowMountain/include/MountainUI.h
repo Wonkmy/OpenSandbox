@@ -20,6 +20,13 @@ void Box(float x,float y,float w,float h,Color c);
 void Label(float x,float y,const char* s,float size=21,Color c=paper);
 void CenterText(float x,float y,const char* text,float size,Color c);
 void Tile(float x,float y,float w,float h);
+// 横幅只用在菜单和弹窗，独立于场景和照片。
+enum class Banner { Summit, Camp, Survey, Signal };
+void LoadMenuArt();
+void UnloadMenuArt();
+void DrawBanner(Banner art,float x,float y,float w,float h,float opacity=.10f);
+void MenuPanel(float x,float y,float w,float h,Banner art,float header,float opacity=.10f);
+void DrawSignalIcon(float x,float y,float radius,bool connecting);
 bool UIHit(Rectangle rect);
 bool Button(float x,float y,float w,float h,const char* s,bool accent=false,bool enabled=true,bool interactive=true);
 void Meter(float x,float y,float w,float value,Color c);

@@ -78,7 +78,13 @@
     <ClCompile Include="SnowMountain\src\Multiplayer.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
+    <ClCompile Include="SnowMountain\src\ServerDirectory.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
     <ClCompile Include="SnowMountain\src\MountainUI.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="SnowMountain\src\MenuArt.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
     <ClCompile Include="SnowMountain\src\RenderStats.cpp">
@@ -164,6 +170,9 @@
     <ClInclude Include="SnowMountain\include\Multiplayer.h">
       <Filter>头文件</Filter>
     </ClInclude>
+    <ClInclude Include="SnowMountain\include\ServerDirectory.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
     <ClInclude Include="SnowMountain\include\MountainUI.h">
       <Filter>头文件</Filter>
     </ClInclude>
@@ -202,5 +211,8 @@
     <Image Include="SnowMountain\Summit.ico">
       <Filter>资源文件</Filter>
     </Image>
+    <None Include="SnowMountain\Data\servers.ini">
+      <Filter>资源文件</Filter>
+    </None>
   </ItemGroup>
 </Project>

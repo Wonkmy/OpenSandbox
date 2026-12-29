@@ -122,7 +122,7 @@ void DrawSettings()
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) { settingsNote=""; }
     if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) { activeSlider=-1; }
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{4,13,24,147});
-    Tile(168,50,944,620);
+    MenuPanel(168,50,944,620,Banner::Survey,84,.14f);
     Label(202,81,"游戏设置",32,paper);
     Label(924,92,"S E T T I N G S",15,muted);
     Box(196,140,888,1,Fade(muted,.3f));

@@ -91,6 +91,7 @@ void MountainScene::ShowLoading(const char* name,int percent,bool startup)
     float progress=percent*.01f;
     if (startup)
     {
+        DrawBanner(Banner::Summit,0,168,1280,256,.12f);
         Postcard(mountain,546,199);
         CenterText(640,410,name,32,paper);
         Label(460,466,"正在准备补给站",18,teal);

@@ -73,7 +73,9 @@
     <ClCompile Include="SnowMountain\src\MountainMap.cpp" />
     <ClCompile Include="SnowMountain\src\MountainScene.cpp" />
     <ClCompile Include="SnowMountain\src\MountainUI.cpp" />
+    <ClCompile Include="SnowMountain\src\MenuArt.cpp" />
     <ClCompile Include="SnowMountain\src\Multiplayer.cpp" />
+    <ClCompile Include="SnowMountain\src\ServerDirectory.cpp" />
     <ClCompile Include="SnowMountain\src\Climbers.cpp" />
     <ClCompile Include="SnowMountain\src\ClimberModel.cpp" />
     <ClCompile Include="SnowMountain\src\Outfit.cpp" />
@@ -105,6 +107,7 @@
     <ClInclude Include="SnowMountain\include\MountainScene.h" />
     <ClInclude Include="SnowMountain\include\MountainUI.h" />
     <ClInclude Include="SnowMountain\include\Multiplayer.h" />
+    <ClInclude Include="SnowMountain\include\ServerDirectory.h" />
     <ClInclude Include="SnowMountain\include\Climbers.h" />
     <ClInclude Include="SnowMountain\include\Outfit.h" />
     <ClInclude Include="SnowMountain\include\GroupPhoto.h" />
@@ -123,6 +126,7 @@
       <AdditionalIncludeDirectories>$(ProjectDir)SnowMountain;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ResourceCompile>
     <Image Include="SnowMountain\Summit.ico" />
+    <None Include="SnowMountain\Data\servers.ini" />
     <!-- 项目引用保留构建依赖，链接顺序由上方显式指定。 -->
     <ProjectReference Include="raylib.vcxproj" Condition="'$(SnowTerrainBaker)'!='true'">
       <Project>{B2E34A9D-277B-45CA-81B2-CEBF3BD11DB6}</Project>

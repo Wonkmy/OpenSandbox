@@ -21,7 +21,7 @@ bool DrawTrialConfirm(int id,bool& open)
 {
     const auto& area=trialAreas[id];
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{4,13,23,187});
-    Tile(338,151,604,418);
+    MenuPanel(338,151,604,418,Banner::Summit,90,.12f);
     SymbolUI(PeakIcon,377,188,35,gold);
     Label(429,188,TextFormat("%s    /    单次试玩",routes[id].name),30,paper);
     Label(378,249,area.view,20,teal);
@@ -166,7 +166,7 @@ void ReleaseTrialSign()
 bool DrawTrialNotice()
 {
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{4,13,23,157});
-    Tile(365,199,550,322);
+    MenuPanel(365,199,550,322,Banner::Survey,96,.11f);
     SymbolUI(LockIcon,412,240,40,gold);
     Label(468,241,trialAreas[mountain].name,30,paper);
     Label(412,309,"场景暂未解锁，试玩期间无法进入此区域。",20,paper);
