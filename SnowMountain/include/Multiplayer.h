@@ -20,6 +20,7 @@ void EditOnlineProfile();
 Font MakeNicknameFont(const std::string& names);
 void ExitMultiplayer(int& choice);
 bool UpdateMultiplayer();
+bool DrawReconnectFrame();
 bool LoadOnlineMountain(MountainScene& world,int choice);
 void LeaveOnlineRoom(bool loadFailed=false);
 void ShutdownMultiplayer();

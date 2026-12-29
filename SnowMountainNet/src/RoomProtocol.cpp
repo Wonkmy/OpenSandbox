@@ -13,7 +13,8 @@ namespace snow::net
 // static constexpr std::uint8_t version=3;
 // static constexpr std::uint8_t version=4;
 // static constexpr std::uint8_t version=5; // v6 不再传定时快门时间。
-static constexpr std::uint8_t version=6;
+// static constexpr std::uint8_t version=6; // v7 名单附带本人的重连凭据。
+static constexpr std::uint8_t version=7;
 
 // 普通移动包 39 字节，三脚架只附加位置和朝向共 20 字节。
 static constexpr std::size_t motionBytes=39;
@@ -145,8 +146,15 @@ Bytes Encode(const Message& msg)
             {
                 data.push_back(room.players);
                 data.push_back(room.capacity);
+                data.push_back(room.held);
             }
         }
+        break;
+    case Op::Resume:
+        data.push_back(msg.mountain);
+        data.push_back(msg.room);
+        putId(msg.self);
+        for (auto part:msg.ticket) { putId(part); }
         break;
     case Op::Join:
         data.push_back(msg.mountain);
@@ -166,6 +174,7 @@ Bytes Encode(const Message& msg)
         data.push_back(msg.world.site);
         if (msg.op==Op::World) { break; }
         putId(msg.self);
+        for (auto part:msg.ticket) { putId(part); }
         for (const auto& member:msg.members)
         {
             putId(member.id);
@@ -185,6 +194,13 @@ bool Decode(const Bytes& data,Message& msg)
 {
     if (data.size()<4 || data[0]!='S' || data[1]!='M' || data[2]!=version) { return false; }
     msg=Message{static_cast<Op>(data[3])};
+    std::size_t pos=6;
+    auto getId=[&]()
+    {
+        std::uint32_t id=0;
+        for (int i=0;i<4;++i) { id=(id<<8)|data[pos++]; }
+        return id;
+    };
     auto readLook=[&](std::size_t index,Appearance& look)
     {
         if (index+8>data.size()) { return false; }
@@ -201,22 +217,30 @@ bool Decode(const Bytes& data,Message& msg)
         std::copy(data.begin()+4,data.end(),msg.counts.begin());
         return *std::max_element(msg.counts.begin(),msg.counts.end())<=roomCapacity;
         */
-        std::size_t pos=4;
+        pos=4;
         for (auto& list:msg.rooms)
         {
             if (pos>=data.size()) { return false; }
             std::size_t count=data[pos++];
-            if (!count || count*2>data.size()-pos) { return false; }
+            if (!count || count*3>data.size()-pos) { return false; }
             list.resize(count);
             for (auto& room:list)
             {
                 room.players=data[pos++];
                 room.capacity=data[pos++];
-                if (!room.capacity || room.players>room.capacity) { return false; }
+                room.held=data[pos++];
+                if (!room.capacity || room.players+room.held>room.capacity) { return false; }
             }
         }
         return pos==data.size();
     }
+    case Op::Resume:
+        if (data.size()!=26 || data[4]>=mountainCount || data[5]==lobby) { return false; }
+        msg.mountain=data[4];
+        msg.room=data[5];
+        msg.self=getId();
+        for (auto& part:msg.ticket) { part=getId(); }
+        return msg.self && msg.ticket!=ResumeTicket{};
     case Op::Join:
         // 旧布局 msg.room=data[4]，昵称从第 5 字节偏移开始。
         if (data.size()<14 || data.size()>14+48 || !readLook(6,msg.look)) { return false; }
@@ -227,7 +251,7 @@ bool Decode(const Bytes& data,Message& msg)
         return true; // 具体房间号和昵称由服务器判断，便于返回拒绝原因。
     case Op::Leave: return data.size()==4;
     case Op::Rejected:
-        if (data.size()!=5 || data[4]<1 || data[4]>static_cast<std::uint8_t>(Rejection::BadName)) { return false; }
+        if (data.size()!=5 || data[4]<1 || data[4]>static_cast<std::uint8_t>(Rejection::Expired)) { return false; }
         msg.reason=static_cast<Rejection>(data[4]);
         return true;
     case Op::World:
@@ -239,13 +263,6 @@ bool Decode(const Bytes& data,Message& msg)
     if (data.size()<23 || data[4]>=mountainCount || data[5]==lobby) { return false; }
     msg.mountain=data[4];
     msg.room=data[5];
-    std::size_t pos=6;
-    auto getId=[&]()
-    {
-        std::uint32_t id=0;
-        for (int i=0;i<4;++i) { id=(id<<8)|data[pos++]; }
-        return id;
-    };
     auto& world=msg.world;
     world.ms=getId();
     world.hazardMs=getId();
@@ -256,8 +273,10 @@ bool Decode(const Bytes& data,Message& msg)
         world.site>10 || (world.site && (!hazardDurationMs[msg.mountain] || world.hazardMs>world.ms ||
         (msg.mountain!=2 && world.site!=1)))) { return false; }
     if (msg.op==Op::World) { return pos==data.size(); }
-    if (data.size()-pos<4) { return false; }
+    if (data.size()-pos<20) { return false; }
     msg.self=getId();
+    for (auto& part:msg.ticket) { part=getId(); }
+    if (!msg.self || msg.ticket==ResumeTicket{}) { return false; }
     bool foundSelf=false;
     while (pos<data.size())
     {

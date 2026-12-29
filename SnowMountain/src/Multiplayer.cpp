@@ -28,6 +28,8 @@ snow::net::Appearance savedLook,draftLook;
 std::string draftName;
 std::string address="127.0.0.1:27850",nickname,notice;
 constexpr int roomsPerPage=20,membersPerPage=6;
+bool reconnectPanel=false,relockMouse=false;
+double restoredUntil=0;
 
 // 随包字体是单机文案的子集。仅在联机时加载系统字库，原字体保留到切回单机。
 Font soloFont{};
@@ -54,7 +56,7 @@ void LoadOnlineFont()
     if (!fontBytes) { return; }
     std::vector<int> chars;
     for (int i=0;i<uiFont.glyphCount;++i) { chars.push_back(uiFont.glyphs[i].value); }
-    for (char32_t ch:U"房号闲彼名免好务器址端昵称符粘者己申其他据联致同步岸阵雨登山者造型头部冲锋衣裤子鞋短发侧分髻卷络腮胡轻量拼色连帽绗缝长款直筒工装束脚护膝宽松越野靴高帮雪地徒步一键随机恢复上次独立选择和颜眉须五官成套切换拖动旋转身全细节填写仅限保存继续取消修改确认无法写入三脚架定时合影进入镜头站位剩余秒原图带导出显示隐藏自己失败成功本机没有标签照昵称本次键使用镜头队友正在请走入画幅内外定时合影文件夹份到人部多请确认拍摄我的机位附近合影已在画幅内架设收回预览创建")
+    for (char32_t ch:U"房号闲彼名免好务器址端昵称符粘者己申其他据联致同步岸阵雨登山者造型头部冲锋衣裤子鞋短发侧分髻卷络腮胡轻量拼色连帽绗缝长款直筒工装束脚护膝宽松越野靴高帮雪地徒步一键随机恢复上次独立选择和颜眉须五官成套切换拖动旋转身全细节填写仅限保存继续取消修改确认无法写入三脚架定时合影进入镜头站位剩余秒原图带导出显示隐藏自己失败成功本机没有标签照昵称本次键使用镜头队友正在请走入画幅内外定时合影文件夹份到人部多请确认拍摄我的机位附近合影已在画幅内架设收回预览创建网络连接中断恢复等待原地保留席位尝试次立即重试放弃重连退出本局剩余秒正在高延迟稳定失效关闭超时重新选房异常稍后服务器数据无效或版本致响应可用名额已满离开断线位置背包地图标记不变当前进度自动第将较有为与检查场景加载请选择山脉存在更换有效字符作为")
     {
         if (ch && std::find(chars.begin(),chars.end(),int(ch))==chars.end()) { chars.push_back(int(ch)); }
     }
@@ -150,7 +152,7 @@ void ReadInput(std::string& value,bool server)
 bool Full(int choice)
 {
     const auto& list=client.Rooms()[choice];
-    return room>=int(list.size()) || list[room].players>=list[room].capacity;
+    return room>=int(list.size()) || list[room].Full();
 }
 
 void DrawRooms(int choice)
@@ -170,7 +172,7 @@ void DrawRooms(int choice)
     for (int i=0;i<roomsPerPage && first+i<int(list.size());++i)
     {
         const auto info=list[first+i];
-        bool full=info.players>=info.capacity;
+        bool full=info.Full();
         float x=70.f+289*(i%4),y=181.f+84*(i/4);
         Rectangle card=RectUI(x,y,273,72);
         bool hover=!full && UIHit(card);
@@ -178,9 +180,12 @@ void DrawRooms(int choice)
         Tile(x,y,273,72);
         if (hover) { DrawRectangleRoundedLinesEx(card,.12f,8,2*scaleUI,paper); }
         Label(x+16,y+10,TextFormat("%02d 号房",first+i+1),23,full?muted:paper);
-        Label(x+16,y+40,full?"已满":info.players?"攀登中":"空闲",16,tint);
+        const char* status=full?"已满":info.players?"攀登中":"空闲";
+        if (info.held) { status=TextFormat(full?"已满  保留 %d":"保留 %d 席",info.held); }
+        Label(x+16,y+40,status,16,tint);
         CenterText(x+205,y+14,TextFormat("%d / %d",info.players,info.capacity),21,tint);
         Box(x+156,y+47,98,4,panel);
+        if (info.held) { Box(x+156,y+47,98.f*(info.players+info.held)/info.capacity,4,Fade(gold,.48f)); }
         if (info.players) { Box(x+156,y+47,98.f*info.players/info.capacity,4,tint); }
         if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
         {
@@ -203,6 +208,13 @@ void DrawRooms(int choice)
 
 void DrawKit(int choice)
 {
+    // 准备期间收到新目录时，先核对原房号，再读取人数和容量。
+    if (room>=int(client.Rooms()[choice].size()))
+    {
+        notice="原房间已关闭，请重新选房";
+        page=Page::Rooms;
+        return;
+    }
     if (Button(70,54,148,48,"返回房间") || IsKeyPressed(KEY_ESCAPE)) { page=Page::Rooms; return; }
     Label(252,37,"出发背包",40);
     Label(255,88,TextFormat("%s    /    %02d 号房",routes[choice].name,room+1),20,teal);
@@ -232,7 +244,8 @@ void DrawKit(int choice)
     if (Button(70,600,157,51,"全部携带")) { std::copy_n(limit,6,onlinePack); }
     if (Button(241,600,128,51,"清空")) { std::fill_n(onlinePack,6,0); }
     bool full=Full(choice);
-    CenterText(640,550,full?"房间已满，请更换房间":"本局不消耗单机物资，不记录单机进度",18,full?gold:muted);
+    const char* fullTip=info.held?"房间已满，有席位为断线玩家保留":"房间已满，请更换房间";
+    CenterText(640,550,full?fullTip:"本局不消耗单机物资，不记录单机进度",18,full?gold:muted);
     if (Button(466,590,348,68,full?"更换房间":"准备好并加入",true))
     {
         if (full) { page=Page::Rooms; }
@@ -285,10 +298,14 @@ void UpdateRoomPlayers(const ClimbSession& play)
 {
     if (client.Status()!=State::InRoom) { return; }
     // 全房成员共用一张昵称字图，只有名单变化才重建，翻页也不用替换纹理。
-    static std::string names;
-    names.clear();
-    for (const auto& member:client.Players()) { names+=member.name; }
-    PrepareNames(names);
+    static unsigned prepared=0;
+    if (prepared!=client.RosterRevision())
+    {
+        prepared=client.RosterRevision();
+        std::string names;
+        for (const auto& member:client.Players()) { names+=member.name; }
+        PrepareNames(names);
+    }
     SyncClimbers(client,play);
 }
 
@@ -318,6 +335,14 @@ bool UpdateMultiplayer()
     auto before=client.Status();
     client.Update();
     if (before==State::Connecting && client.Status()==State::Lobby) { page=Page::Mountains; }
+    if (before==State::Reconnecting && client.Status()==State::InRoom)
+    {
+        // 场景和本地玩家仍在原地，只丢弃断线前的插值样本，立即发一次当前姿态。
+        ClearClimbers();
+        restoredUntil=GetTime()+3;
+        if (reconnectPanel && relockMouse) { DisableCursor(); }
+        reconnectPanel=false;
+    }
     // 只在拒绝回包到达时退回列表。下次选房仍可使用原来的配装。
     if (before==State::Joining && client.Status()==State::Lobby)
     {
@@ -329,7 +354,51 @@ bool UpdateMultiplayer()
         notice=client.Error();
         page=Page::Server;
     }
-    return screen==Menu || client.Status()==State::InRoom;
+    // 旧版只允许 InRoom，瞬断会直接进入 ReturnToMenu 并清空本局。
+    return screen==Menu || client.Status()==State::InRoom || client.Status()==State::Reconnecting;
+}
+
+bool DrawReconnectFrame()
+{
+    if (client.Status()!=State::Reconnecting) { return false; }
+    if (!reconnectPanel)
+    {
+        reconnectPanel=true;
+        relockMouse=IsCursorHidden();
+        if (relockMouse) { EnableCursor(); }
+        walking.store(0);
+        windLevel.store(0);
+        brookGain.store(0);
+        WildernessSound(0,0,0,0);
+    }
+    // 保持原画面状态与本局数据，不重新加载山体。只绘制恢复面板，网络仍由主循环轮询。
+    BeginDrawing();
+    ClearBackground({11,26,40,255});
+    DrawRectangleGradientV(0,0,GetScreenWidth(),GetScreenHeight(),{23,44,65,255},{8,19,32,255});
+    LayoutUI();
+    UpdateRenderPanel(false);
+    Tile(360,167,560,386);
+    SymbolUI(PeakIcon,615,189,50,gold);
+    CenterText(640,256,"连接中断，正在重连",30,paper);
+    CenterText(640,306,TextFormat("%s   /   %02d 号房     第 %d 次尝试",routes[client.Mountain()].name,
+        client.Room()+1,std::max(1,client.Attempts())),19,teal);
+    int left=client.SecondsLeft();
+    CenterText(640,354,TextFormat("本局进度保留中     剩余 %d 秒",left),17,muted);
+    Box(414,397,452,5,panel);
+    Box(414,397,452.f*left/snow::net::reconnectSeconds,5,teal);
+    bool retry=Button(414,442,210,55,"R   立即重试",true,client.WaitingToRetry()) || IsKeyPressed(KEY_R);
+    bool cancel=Button(643,442,223,55,"Esc   放弃重连") || IsKeyPressed(KEY_ESCAPE);
+    CenterText(640,514,"放弃重连将退出本局",15,muted);
+    EndDrawing();
+    if (cancel)
+    {
+        client.Disconnect();
+        page=Page::Server;
+        notice="已放弃重连";
+        reconnectPanel=false;
+    }
+    else if (retry) { client.RetryNow(); }
+    return true;
 }
 
 bool LoadOnlineMountain(MountainScene& world,int choice)
@@ -348,17 +417,21 @@ bool LoadOnlineMountain(MountainScene& world,int choice)
         });
         loaded=world.Load(choice);
     }
-    return loaded && client.Status()==State::InRoom;
+    return loaded && (client.Status()==State::InRoom || client.Status()==State::Reconnecting);
 }
 
 void LeaveOnlineRoom(bool loadFailed)
 {
     ClearClimbers();
+    reconnectPanel=false;
+    restoredUntil=0;
     if (client.Status()==State::InRoom) { client.Leave(); }
+    if (client.Status()==State::Reconnecting) { client.Disconnect(); }
     if (client.Status()==State::Offline)
     {
         page=Page::Server;
-        notice=client.Error();
+        if (!client.Error().empty()) { notice=client.Error(); }
+        else if (loadFailed) { notice="场景加载失败，已退出房间"; }
         return;
     }
     page=Page::Rooms;
@@ -519,7 +592,14 @@ void DrawRoomStatus(float x,float y)
     Tile(x,y,274,66);
     Label(x+15,y+9,TextFormat("%02d 号房     %d / %d 人",client.Room()+1,int(client.Players().size()),
         client.Rooms()[client.Mountain()][client.Room()].capacity),19,teal);
-    Label(x+15,y+37,"Esc  同房名单      J  相册",16,paper);
+    unsigned ping=client.PingMs();
+    bool waiting=client.SyncAge()>2.4;
+    bool slow=ping>250;
+    CenterText(x+220,y+10,ping?TextFormat("%u ms",ping):"-- ms",15,waiting || slow?gold:muted);
+    if (waiting) { Label(x+15,y+37,"网络异常，等待服务器响应",16,gold); }
+    else if (GetTime()<restoredUntil) { Label(x+15,y+37,"已恢复连接",16,teal); }
+    else if (slow) { Label(x+15,y+37,"网络延迟较高",16,gold); }
+    else { Label(x+15,y+37,"Esc  同房名单      J  相册",16,paper); }
 }
 
 ClimbAction DrawRoomPanel(bool result)

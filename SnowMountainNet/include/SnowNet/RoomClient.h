@@ -4,7 +4,7 @@
 
 namespace snow::net
 {
-enum class State { Offline, Connecting, Lobby, Joining, InRoom, Leaving };
+enum class State { Offline, Connecting, Lobby, Joining, InRoom, Leaving, Reconnecting };
 
 // 游戏和命令行共用。每帧调用 Update，不等待服务器回包。
 class RoomClient
@@ -21,6 +21,13 @@ public:
     double WorldSeconds() const;
     void Update();
     void Disconnect();
+    void RetryNow();
+    int SecondsLeft() const;
+    int Attempts() const { return attempts; }
+    bool WaitingToRetry() const { return state==State::Reconnecting && !dialing; }
+    std::uint32_t PingMs() const { return network.RoundTripMs(); }
+    double SyncAge() const;
+    unsigned RosterRevision() const { return rosterRevision; }
 
     State Status() const { return state; }
     Counts Population() const;
@@ -42,6 +49,15 @@ private:
     std::vector<Member> members;
     std::vector<Motion> movements;
     std::string error;
+    std::string serverIp;
+    std::uint16_t serverPort=0;
+    ResumeTicket ticket{};
+    unsigned rosterRevision=0;
+    int attempts=0;
+    bool dialing=false,resumeSent=false;
+    std::chrono::steady_clock::time_point retryAt{},attemptEnd{};
+    void ConnectionLost();
+    void UpdateReconnect();
     std::chrono::steady_clock::time_point deadline{},clockAnchor{};
     RoomWorld world{};
     double anchorSeconds=0,correction=0;

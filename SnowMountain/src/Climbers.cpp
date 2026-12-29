@@ -29,6 +29,7 @@ struct Remote
     snow::net::Tripod stand;
     std::vector<Sample> samples;
     ClimberPose pose;
+    Vector3 floorPoint{},floorSlope{}; // 静止时复用同一落脚点的地面采样。
     double received=0;
     bool relocate=false;
     std::uint8_t shutter=0;
@@ -37,6 +38,8 @@ std::vector<Remote> others;
 Remote photographer; // 第一人称不画自己，三脚架取景与拍摄时绘制。
 double nextSend=0,lastFrame=0,nextSiteCheck=0;
 std::uint8_t lastSegment=0;
+Motion sentPose{};
+unsigned knownRoster=0;
 
 Vector3 Position(const Motion& p) { return {p.x,p.y,p.z}; }
 
@@ -66,8 +69,21 @@ void PushSample(Remote& player,const Motion& motion,double now)
         else
         {
             // 用发送端实时间隔还原一组连到的包。小幅校准播放时钟，避免把到包抖动变成速度变化。
-            double expected=previous.time+elapsed*.001;
-            time=expected+std::clamp((time-expected)*.04,-.002,.002);
+            // 静止心跳间隔较长，起步和转向仍只用一个动作周期衔接，避免突然慢半拍。
+            if (elapsed>100 && previous.motion.gait==Gait::Idle)
+            {
+                // 补一个停留点，不改之前的时间，否则急停后会把最后一步倒放。
+                time=std::max(time,previous.time+.001);
+                if (previous.time<time-sendInterval && samples.size()<11)
+                {
+                    samples.push_back({previous.motion,time-sendInterval});
+                }
+            }
+            else
+            {
+                double expected=previous.time+elapsed*.001;
+                time=expected+std::clamp((time-expected)*.04,-.002,.002);
+            }
         }
     }
     else
@@ -161,6 +177,8 @@ void ClearClimbers()
     others.clear();
     photographer={};
     nextSend=lastFrame=nextSiteCheck=0;
+    sentPose={};
+    knownRoster=0;
 }
 
 void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play)
@@ -175,7 +193,7 @@ void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play)
         if (nextSend<=now || play.segment!=lastSegment) { nextSend=now+sendInterval; }
         lastSegment=play.segment;
         Motion pose{};
-        pose.ms=static_cast<std::uint32_t>(static_cast<std::uint64_t>(now*1000));
+        // 时间戳放到比较姿态之后写入，避免每次都判定为动作变化。
         pose.segment=play.segment;
         pose.x=play.x; pose.y=run.footY; pose.z=play.z;
         pose.yaw=std::remainder(play.yaw,2*PI);
@@ -185,17 +203,22 @@ void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play)
         pose.shutter=play.shutter;
         pose.stand=LocalTripod();
         pose.zoom=static_cast<std::uint8_t>((trip.zoom-1)*85.f+.5f);
-        // 岩壁搜索比普通位置同步慢一些即可，避免每包重复查询周围地形。
-        if (now>=nextSiteCheck)
-        {
-            nextSiteCheck=now+.25;
-            pose.site=static_cast<std::uint8_t>(HazardSite(play));
-        }
         if (screen==Climbing && !IsWindowMinimized() && play.moving)
         {
             pose.gait=run.falling?Gait::Slide:run.sprint>.5f?Gait::Run:Gait::Walk;
         }
-        client.SendMotion(pose);
+        // 旧版无条件 client.SendMotion(pose)。动作有变化仍走 20 Hz，静止时只随灾害采样保活。
+        if (pose.gait!=Gait::Idle || pose!=sentPose || now>=nextSiteCheck)
+        {
+            sentPose=pose;
+            pose.ms=static_cast<std::uint32_t>(static_cast<std::uint64_t>(now*1000));
+            if (now>=nextSiteCheck)
+            {
+                nextSiteCheck=now+.25;
+                pose.site=static_cast<std::uint8_t>(HazardSite(play));
+            }
+            client.SendMotion(pose);
+        }
     }
 
     const auto& members=client.Players();
@@ -220,10 +243,14 @@ void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play)
         self.grounded=FloorAt(play.x,play.z,run.footY+.35f,self.ground,self.slope) && fabsf(self.ground-run.footY)<.35f;
         if (!self.grounded) { self.slope={}; }
     }
-    std::erase_if(others,[&](const Remote& p)
+    if (knownRoster!=client.RosterRevision())
     {
-        return std::none_of(members.begin(),members.end(),[&](const Member& m){ return m.id==p.member.id; });
-    });
+        knownRoster=client.RosterRevision();
+        std::erase_if(others,[&](const Remote& p)
+        {
+            return std::none_of(members.begin(),members.end(),[&](const Member& m){ return m.id==p.member.id; });
+        });
+    }
     for (const auto& motion:client.Movements())
     {
         auto found=std::find_if(others.begin(),others.end(),[&](const Remote& p){ return p.member.id==motion.id; });
@@ -243,11 +270,18 @@ void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play)
         p.pose.look=p.member.look;
         // 在脚下这一层采样，平滑相邻三角面之间的坡度变化，避免膝盖突然弹起。
         auto& pose=p.pose;
-        Vector3 slope{};
         const Vector3 foot=pose.feet;
-        pose.grounded=pose.slide<.5f && Vector3DistanceSqr(foot,play.camera.position)<47*47 &&
-            FloorAt(foot.x,foot.z,foot.y+.35f,pose.ground,slope) && fabsf(pose.ground-foot.y)<.35f;
-        pose.slope=Vector3Lerp(pose.slope,pose.grounded?Vector3ClampValue(slope,0,1.65f):Vector3{},1-expf(-dt*16));
+        if (pose.slide>=.5f || pose.alpha<=0 || Vector3DistanceSqr(foot,play.camera.position)>=47*47)
+        {
+            pose.grounded=false;
+        }
+        else if (!pose.grounded || Vector3DistanceSqr(foot,p.floorPoint)>.0001f)
+        {
+            p.floorPoint=foot;
+            pose.grounded=FloorAt(foot.x,foot.z,foot.y+.35f,pose.ground,p.floorSlope) && fabsf(pose.ground-foot.y)<.35f;
+            if (pose.grounded) { p.floorSlope=Vector3ClampValue(p.floorSlope,0,1.65f); }
+        }
+        pose.slope=Vector3Lerp(pose.slope,pose.grounded?p.floorSlope:Vector3{},1-expf(-dt*16));
     }
 }
 

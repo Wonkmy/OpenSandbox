@@ -6,6 +6,7 @@
 namespace snow::net
 {
 static_assert(maxConnections==ENET_PROTOCOL_MAXIMUM_PEER_ID);
+static constexpr enet_uint32 voluntaryExit=1; // 超时事件的 data 为 0。
 
 std::uint16_t ParsePort(std::string_view text)
 {
@@ -33,7 +34,7 @@ bool Transport::Open(std::uint16_t listenPort,std::size_t capacity)
         enet_deinitialize();
         return false;
     }
-    // v5 名单上限 27 + 255 * (4 + 1 + 8 + 1 + 48) 字节，仍在 16 KiB 内。
+    // v7 名单上限 43 + 255 * (4 + 1 + 8 + 1 + 48) 字节，仍在 16 KiB 内。
     // host->maximumPacketSize=512;
     // host->maximumWaitingData=16*1024;
     host->maximumPacketSize=16*1024;
@@ -87,6 +88,7 @@ Event Transport::Poll(std::uint32_t waitMs)
         break;
     case ENET_EVENT_TYPE_DISCONNECT:
         result.type=Event::Disconnected;
+        result.intentional=event.data==voluntaryExit;
         break;
     default: break;
     }
@@ -107,6 +109,19 @@ bool Transport::Send(Peer peer,const Bytes& bytes,bool realtime)
     return true;
 }
 
+// 同房接收者共享 ENet 的引用计数包，六人房每份移动样本只复制一次。
+void Transport::RelayMotion(const std::vector<Peer>& recipients,Peer sender,const Bytes& bytes)
+{
+    if (!host || recipients.size()<2 || bytes.empty() || bytes.size()>host->maximumPacketSize) { return; }
+    auto* packet=enet_packet_create(bytes.data(),bytes.size(),0);
+    if (!packet) { return; }
+    for (Peer other:recipients)
+    {
+        if (other!=sender && other<host->peerCount) { enet_peer_send(&host->peers[other],1,packet); }
+    }
+    if (!packet->referenceCount) { enet_packet_destroy(packet); }
+}
+
 std::uint32_t Transport::RoundTripMs() const
 {
     // 只有客户端调用。尚未收到确认包时不用 ENet 的默认延时。
@@ -124,12 +139,16 @@ void Transport::Drop(Peer peer)
     if (host && peer<host->peerCount) { enet_peer_disconnect_now(&host->peers[peer],0); }
 }
 
-void Transport::Close()
+void Transport::Close(bool keepSeat)
 {
     if (!host) { return; }
     for (std::size_t i=0;i<host->peerCount;++i)
     {
-        if (host->peers[i].state==ENET_PEER_STATE_CONNECTED) { Drop(static_cast<Peer>(i)); }
+        // 旧版 Drop 一律发送 0，无法区分主动关游戏和网络异常。
+        if (host->peers[i].state==ENET_PEER_STATE_CONNECTED)
+        {
+            enet_peer_disconnect_now(&host->peers[i],keepSeat?0:voluntaryExit);
+        }
     }
     enet_host_destroy(host);
     host=nullptr;

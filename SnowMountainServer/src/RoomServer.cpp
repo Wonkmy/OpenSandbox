@@ -1,6 +1,8 @@
 #include "RoomServer.h"
 #include <algorithm>
 #include <cstdio>
+#include <random>
+#include <thread>
 
 namespace snow::net
 {
@@ -40,7 +42,9 @@ RoomDirectory RoomServer::Occupancy() const
         result[i].reserve(rooms[i].size());
         for (const auto& room:rooms[i])
         {
-            result[i].push_back({static_cast<std::uint8_t>(room.peers.size()),room.capacity});
+            // 给重连者留位，但不把他们计入在线人数。
+            result[i].push_back({static_cast<std::uint8_t>(room.peers.size()),room.capacity,
+                                 static_cast<std::uint8_t>(room.held.size())});
         }
     }
     return result;
@@ -61,12 +65,56 @@ void RoomServer::Leave(Peer peer)
     refreshLobby=true;
 }
 
-void RoomServer::Remove(Peer peer)
+void RoomServer::Remove(Peer peer,bool keepSeat)
 {
-    // 正常退出、网络超时和无效消息都走这里，名额只释放一次。
+    auto& session=sessions[peer];
+    if (keepSeat && session.connected && session.room!=lobby)
+    {
+        auto& room=rooms[session.mountain][session.room];
+        room.held.push_back({session.player,session.ticket,
+            std::chrono::steady_clock::now()+std::chrono::seconds(reconnectSeconds)});
+    }
     Leave(peer);
     sessions[peer]={};
     network.Drop(peer);
+}
+
+bool RoomServer::Resume(Peer peer,const Message& request)
+{
+    if (request.mountain>=mountainCount || request.room>=rooms[request.mountain].size()) { return false; }
+    auto& room=rooms[request.mountain][request.room];
+    auto& session=sessions[peer];
+    const auto now=std::chrono::steady_clock::now();
+    // 昵称可以重复，必须同时匹配原房间、玩家 ID 和仅发给本人的凭据。
+    auto seat=std::find_if(room.held.begin(),room.held.end(),[&](const HeldSeat& s)
+    {
+        return s.player.id==request.self && s.ticket==request.ticket && now<s.expires;
+    });
+    if (seat!=room.held.end())
+    {
+        session.player=seat->player;
+        room.held.erase(seat);
+        room.peers.push_back(peer);
+    }
+    else
+    {
+        // 客户端可能先判定超时，原连接还在。直接替换原槽，不能重复占位或重置房间时间。
+        auto old=std::find_if(room.peers.begin(),room.peers.end(),[&](Peer p)
+        {
+            return sessions[p].player.id==request.self && sessions[p].ticket==request.ticket;
+        });
+        if (old==room.peers.end()) { return false; }
+        session.player=sessions[*old].player;
+        sessions[*old]={};
+        network.Drop(*old);
+        *old=peer;
+    }
+    session.ticket=request.ticket;
+    session.mountain=request.mountain;
+    session.room=request.room;
+    room.changed=refreshLobby=true;
+    std::printf("[~] %s %02d 号房   #%u 已重连\n",mountains[session.mountain],session.room+1,session.player.id);
+    return true;
 }
 
 std::uint32_t RoomServer::Room::ElapsedMs() const
@@ -106,10 +154,8 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
                 room.lastSync=0;
             }
         }
-        for (Peer other:room.peers)
-        {
-            if (other!=peer) { network.Send(other,data,true); }
-        }
+        // 旧版逐个 network.Send(other,data,true)，每位接收者都要重新复制。
+        network.RelayMotion(room.peers,peer,data);
         return;
     }
     Message request{};
@@ -121,6 +167,16 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
     if (request.op==Op::Leave && session.room!=lobby)
     {
         Leave(peer);
+        return;
+    }
+    if (request.op==Op::Resume && session.room==lobby)
+    {
+        if (!Resume(peer,request))
+        {
+            Message expired{Op::Rejected};
+            expired.reason=Rejection::Expired;
+            if (!network.Send(peer,Encode(expired))) { Remove(peer); }
+        }
         return;
     }
     if (request.op!=Op::Join || session.room!=lobby)
@@ -137,7 +193,7 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
     else
     {
         auto& room=rooms[request.mountain][request.room];
-        if (room.peers.size()<room.capacity)
+        if (room.peers.size()+room.held.size()<room.capacity)
         {
             session.mountain=request.mountain;
             session.room=request.room;
@@ -147,11 +203,14 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
             // 只分配站位号，具体落脚点由客户端在地形加载后计算。
             std::array<bool,255> used{};
             for (Peer occupant:room.peers) { used[sessions[occupant].player.slot]=true; }
+            for (const auto& seat:room.held) { used[seat.player.slot]=true; }
             session.player.slot=static_cast<std::uint8_t>(std::find(used.begin(),used.end(),false)-used.begin());
             session.player.name=request.name;
             session.player.look=request.look;
+            static std::random_device random;
+            do { for (auto& part:session.ticket) { part=random(); } } while (session.ticket==ResumeTicket{});
             // 空房重新开局才重置时间。后来者、重试和更换首位玩家都不重置。
-            if (room.peers.empty())
+            if (room.peers.empty() && room.held.empty())
             {
                 room.started=now;
                 room.world={};
@@ -221,7 +280,9 @@ void RoomServer::Publish()
             for (Peer peer:recipients)
             {
                 roster.self=sessions[peer].player.id;
-                if (!network.Send(peer,Encode(roster))) { Remove(peer); }
+                roster.ticket=sessions[peer].ticket; // 不放进公共成员列表。
+                // 已经收到过名单的玩家仍有原凭据，发包失败时走与意外掉线相同的处理。
+                if (!network.Send(peer,Encode(roster))) { Remove(peer,true); }
             }
         }
     }
@@ -240,6 +301,10 @@ void RoomServer::PublishWorlds()
         for (std::size_t j=0;j<rooms[i].size();++j)
         {
             auto& room=rooms[i][j];
+            if (!room.held.empty() && std::erase_if(room.held,[&](const HeldSeat& s){ return now>=s.expires; }))
+            {
+                refreshLobby=true;
+            }
             if (room.peers.empty()) { continue; }
             auto ms=room.ElapsedMs();
             if (ms-room.lastSync<1000) { continue; }
@@ -263,8 +328,16 @@ bool RoomServer::Update()
     for (int i=0;i<128;++i)
     {
         auto event=network.Poll(i==0?20:0);
-        if (event.type==Event::None) { break; }
-        if (event.type==Event::Error) { return false; }
+        if (event.type==Event::None) { consecutiveErrors=0; break; }
+        // 旧版单次收包错误就 return false，短时网卡异常不应让所有房间退出。
+        if (event.type==Event::Error)
+        {
+            if (++consecutiveErrors==1) { std::fprintf(stderr,"收包异常，正在恢复网络服务。\n"); }
+            if (consecutiveErrors>reconnectSeconds*10) { return false; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            break;
+        }
+        consecutiveErrors=0;
         auto peer=event.peer;
         if (event.type==Event::Connected)
         {
@@ -277,7 +350,7 @@ bool RoomServer::Update()
             counts.rooms=Occupancy();
             if (!network.Send(peer,Encode(counts))) { Remove(peer); }
         }
-        else if (event.type==Event::Disconnected) { Remove(peer); }
+        else if (event.type==Event::Disconnected) { Remove(peer,!event.intentional); }
         else if (event.type==Event::Received) { Handle(peer,event.bytes,event.realtime); }
     }
     Publish();

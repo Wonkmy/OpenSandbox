@@ -18,7 +18,7 @@ struct Event
 {
     enum Type { None, Connected, Received, Disconnected, Error } type=None;
     Peer peer=0;
-    bool realtime=false;
+    bool realtime=false,intentional=false;
     Bytes bytes;
 };
 
@@ -35,10 +35,11 @@ public:
     bool Connect(const char* ip,std::uint16_t port);
     Event Poll(std::uint32_t waitMs=0);
     bool Send(Peer peer,const Bytes& bytes,bool realtime=false);
+    void RelayMotion(const std::vector<Peer>& recipients,Peer sender,const Bytes& bytes);
     std::uint32_t RoundTripMs() const;
     void Flush();
     void Drop(Peer peer);
-    void Close();
+    void Close(bool keepSeat=false);
 
 private:
     _ENetHost* host=nullptr;

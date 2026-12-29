@@ -89,7 +89,7 @@ int main()
 
     while (!WindowShouldClose() && !quitDemo)
     {
-        // 暂停、背包、相册和设置界面也持续收包，掉线统一释放本局资源。
+        // 暂停、背包、相册和设置界面也持续收包。仅重连失败或主动退出时释放本局。
         if (!UpdateMultiplayer())
         {
             CloseAlbum(true);
@@ -105,6 +105,7 @@ int main()
             PollInputEvents();
             continue;
         }
+        if (multiplayer && DrawReconnectFrame()) { continue; }
         bool readyToShoot=PhotoReady();
         if (!settingsOpen && IsKeyPressed(KEY_F11))
         {

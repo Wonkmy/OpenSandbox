@@ -11,12 +11,15 @@ inline constexpr std::uint16_t defaultPort=27850;
 // inline constexpr std::uint8_t roomCount=5,roomCapacity=6;
 inline constexpr std::uint8_t mountainCount=5;
 inline constexpr std::uint8_t lobby=255;
+inline constexpr int reconnectSeconds=30;
+using ResumeTicket=std::array<std::uint32_t,4>; // 只在本人连接中传输，不写入存档。
 // 山脉下标仍对应单机 routes，房间号在每座山内单独从 0 开始。
 inline constexpr std::array<const char*,mountainCount> mountains={"雾杉峰","银脊山","星落峰","沉月岭","天穹峰"};
 
 struct RoomInfo
 {
-    std::uint8_t players=0,capacity=0;
+    std::uint8_t players=0,capacity=0,held=0;
+    bool Full() const { return players+held>=capacity; }
     bool operator==(const RoomInfo&) const=default;
 };
 using RoomList=std::vector<RoomInfo>;
@@ -47,8 +50,8 @@ struct RoomWorld
 };
 inline constexpr std::uint32_t warningMs=4000;
 inline constexpr std::array<std::uint32_t,mountainCount> hazardDurationMs={0,0,3800,10000,13000};
-enum class Op : std::uint8_t { Counts=1, Join, Roster, Leave, Rejected, World };
-enum class Rejection : std::uint8_t { Full=1, BadRoom, BadName };
+enum class Op : std::uint8_t { Counts=1, Join, Roster, Leave, Rejected, World, Resume };
+enum class Rejection : std::uint8_t { Full=1, BadRoom, BadName, Expired };
 // 单座山总人数可能超过 255。
 using Counts=std::array<std::uint16_t,mountainCount>;
 
@@ -61,6 +64,7 @@ struct Message
     std::uint8_t room=lobby;
     std::string name;
     std::uint32_t self=0;
+    ResumeTicket ticket{};
     std::vector<Member> members;
     Rejection reason=Rejection::Full;
     RoomWorld world;
@@ -75,6 +79,7 @@ struct Tripod
     // std::uint32_t untilMs=0; // 手动快门无到期时间。
     bool placed=false;
     float x=0,y=0,z=0,yaw=0,pitch=0;
+    bool operator==(const Tripod&) const=default;
 };
 
 // 脚底世界坐标独立于相机摇晃。每次传送/重开递增段号，丢包后仍能识别换位。
@@ -87,6 +92,7 @@ struct Motion
     bool lamp=false;
     std::uint8_t camera=0,shutter=0,site=0,zoom=0; // 举机进度、快门序号、候选灾害、镜头伸出比例
     Tripod stand;
+    bool operator==(const Motion&) const=default;
 };
 
 Bytes EncodeMotion(const Motion& pose);

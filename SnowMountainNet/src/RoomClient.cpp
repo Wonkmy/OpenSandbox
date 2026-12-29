@@ -12,6 +12,11 @@ void RoomClient::Disconnect()
     mountain=lobby;
     room=lobby;
     self=0;
+    ticket={};
+    serverIp.clear();
+    serverPort=0;
+    attempts=0;
+    dialing=resumeSent=false;
     members.clear();
     movements.clear();
     world={};
@@ -37,8 +42,66 @@ bool RoomClient::Connect(const char* ip,std::uint16_t port)
 {
     Disconnect();
     if (!network.Connect(ip,port)) { return Fail("无法建立连接，请检查服务器 IPv4 地址和端口"); }
+    serverIp=ip;
+    serverPort=port;
     WaitForReply(State::Connecting);
     return true;
+}
+
+// 只恢复已经确认入房的会话。主动退房、初次连接失败或错误协议都不自动占新席位。
+void RoomClient::ConnectionLost()
+{
+    const auto now=std::chrono::steady_clock::now();
+    if (state==State::InRoom)
+    {
+        state=State::Reconnecting;
+        deadline=now+std::chrono::seconds(reconnectSeconds);
+        attempts=0;
+        movements.clear();
+        error.clear();
+    }
+    else if (state!=State::Reconnecting)
+    {
+        Fail("与服务器的连接已断开");
+        return;
+    }
+    network.Close(true);
+    dialing=resumeSent=false;
+    // 首次立即尝试，后续间隔 1、2、4 秒，失败不会延长整个重连窗口。
+    int delay=attempts==0?0:attempts==1?1:attempts==2?2:4;
+    retryAt=now+std::chrono::seconds(delay);
+}
+
+void RoomClient::RetryNow()
+{
+    if (WaitingToRetry()) { retryAt=std::chrono::steady_clock::now(); }
+}
+
+int RoomClient::SecondsLeft() const
+{
+    if (state!=State::Reconnecting) { return 0; }
+    return std::max(0,int(std::chrono::ceil<std::chrono::seconds>(deadline-std::chrono::steady_clock::now()).count()));
+}
+
+double RoomClient::SyncAge() const
+{
+    return std::chrono::duration<double>(std::chrono::steady_clock::now()-clockAnchor).count();
+}
+
+void RoomClient::UpdateReconnect()
+{
+    const auto now=std::chrono::steady_clock::now();
+    if (now>=deadline) { Fail("重连超时，请重新选择房间"); return; }
+    if (dialing)
+    {
+        if (now>=attemptEnd) { ConnectionLost(); }
+        return;
+    }
+    if (now<retryAt) { return; }
+    ++attempts;
+    dialing=network.Connect(serverIp.c_str(),serverPort);
+    if (!dialing) { ConnectionLost(); return; }
+    attemptEnd=now+std::chrono::seconds(4);
 }
 
 Counts RoomClient::Population() const
@@ -91,7 +154,7 @@ bool RoomClient::Leave()
 
 double RoomClient::WorldSeconds() const
 {
-    if (state!=State::InRoom) { return 0; }
+    if (state!=State::InRoom && state!=State::Reconnecting) { return 0; }
     double elapsed=std::chrono::duration<double>(std::chrono::steady_clock::now()-clockAnchor).count();
     return anchorSeconds+elapsed+correction*std::min(1.,elapsed);
 }
@@ -103,7 +166,7 @@ void RoomClient::SyncWorld(const RoomWorld& sample)
     double current=WorldSeconds();
     clockAnchor=std::chrono::steady_clock::now();
     world=sample;
-    if (state==State::Joining || estimate>current+.75)
+    if (state==State::Joining || state==State::Reconnecting || estimate>current+.75)
     {
         anchorSeconds=estimate;
         correction=0;
@@ -121,6 +184,22 @@ bool RoomClient::Receive(const Bytes& bytes)
     {
         // 申请尚未确认时可能先收到旧的大厅人数，不能把它误认为进房成功。
         if (state==State::InRoom) { return false; }
+        if (state==State::Reconnecting)
+        {
+            // 新连接会先收到目录。只能用旧凭据恢复，绝不能把同号新房当作原房。
+            if (room>=msg.rooms[mountain].size()) { return Fail("原房间已关闭，请重新选房"); }
+            rooms=std::move(msg.rooms);
+            if (resumeSent) { return true; }
+            Message resume{Op::Resume};
+            resume.self=self;
+            resume.ticket=ticket;
+            resume.mountain=mountain;
+            resume.room=room;
+            if (!network.Send(0,Encode(resume))) { ConnectionLost(); return true; }
+            network.Flush();
+            resumeSent=true;
+            return true;
+        }
         if (state==State::Joining && room>=msg.rooms[mountain].size()) { return false; }
         rooms=std::move(msg.rooms);
         if (state!=State::Joining)
@@ -132,6 +211,10 @@ bool RoomClient::Receive(const Bytes& bytes)
             self=0;
         }
         return true;
+    }
+    if (msg.op==Op::Rejected && state==State::Reconnecting)
+    {
+        return Fail("原房间已失效，请重新选房");
     }
     if (msg.op==Op::Rejected && state==State::Joining)
     {
@@ -157,11 +240,17 @@ bool RoomClient::Receive(const Bytes& bytes)
         if (member.slot>=rooms[mountain][room].capacity) { return false; }
     }
     if (state==State::Leaving) { return true; }
-    if (state!=State::Joining && state!=State::InRoom) { return false; }
+    if (state!=State::Joining && state!=State::InRoom && state!=State::Reconnecting) { return false; }
+    if (state==State::Reconnecting && !resumeSent) { return false; }
+    if (self && ticket!=msg.ticket) { return false; }
     SyncWorld(msg.world);
     self=msg.self;
+    ticket=msg.ticket;
+    dialing=resumeSent=false;
+    ++rosterRevision;
     members=std::move(msg.members);
     rooms[mountain][room].players=static_cast<std::uint8_t>(members.size());
+    rooms[mountain][room].held=0; // 房内只使用在线名单，离房时由新目录刷新。
     state=State::InRoom;
     return true;
 }
@@ -171,14 +260,23 @@ void RoomClient::Update()
     // 只保留这一轮的样本，加载画面期间也不会积压几秒钟的旧位置。
     movements.clear();
     if (state==State::Offline) { return; }
-    for (int i=0;i<512;++i)
+    if (state==State::Reconnecting)
+    {
+        UpdateReconnect();
+        if (!dialing) { return; }
+    }
+    // 大量延迟包集中到达时限制单帧处理量，正常 6 人房每帧只需处理数个包。
+    // for (int i=0;i<512;++i)
+    bool drained=false;
+    for (int i=0;i<128;++i)
     {
         auto event=network.Poll();
-        if (event.type==Event::None) { break; }
+        if (event.type==Event::None) { drained=true; break; }
         if (event.type==Event::Connected) { continue; }
         if (event.type==Event::Disconnected || event.type==Event::Error)
         {
-            Fail("与服务器的连接已断开");
+            // 旧版 Fail("与服务器的连接已断开") 会立即清空当前会话。
+            ConnectionLost();
             return;
         }
         if (event.realtime)
@@ -194,10 +292,13 @@ void RoomClient::Update()
         }
         if (!Receive(event.bytes))
         {
-            Fail("服务器数据无效或联机版本不一致");
+            if (state!=State::Offline) { Fail("服务器数据无效或联机版本不一致"); }
             return;
         }
     }
+    // 正常时约每秒收到一次可靠校时。先排空本帧已有消息，再判定单向失联。
+    // 达到单帧上限时，校时包可能还在队列中，下一帧接着处理。
+    if (drained && state==State::InRoom && SyncAge()>4.5) { ConnectionLost(); return; }
     if ((state==State::Connecting || state==State::Joining || state==State::Leaving) &&
         std::chrono::steady_clock::now()>=deadline)
     {

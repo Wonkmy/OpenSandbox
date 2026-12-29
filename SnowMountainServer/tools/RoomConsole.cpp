@@ -58,8 +58,10 @@ static int Run(const std::vector<std::string>& args)
             for (std::size_t i=0;i<list.size();++i)
             {
                 const auto& info=list[i];
-                const char* status=info.players==info.capacity?"已满":info.players?"可加入":"空闲";
-                std::printf("  %02zu 号房  %d/%d  %s\n",i+1,info.players,info.capacity,status);
+                const char* status=info.Full()?"已满":info.held?"有保留席位":info.players?"可加入":"空闲";
+                std::printf("  %02zu 号房  %d/%d  %s",i+1,info.players,info.capacity,status);
+                if (info.held) { std::printf("  保留 %d 席",info.held); }
+                std::printf("\n");
             }
             // 旧版 client.Join(room-1,args[4]) 仅传山脉编号。
             if (args.size()>=5 && !client.Join(mountain-1,room-1,args.back()))
@@ -68,6 +70,8 @@ static int Run(const std::vector<std::string>& args)
                 return 1;
             }
         }
+        if (state==State::Reconnecting && previous!=state) { std::printf("连接中断，正在恢复原房间。\n"); }
+        if (state==State::InRoom && previous==State::Reconnecting) { std::printf("已恢复连接。\n"); }
         if (state==State::InRoom && members!=client.Players())
         {
             members=client.Players();
