@@ -11,8 +11,16 @@
 using namespace snow::net;
 static volatile std::sig_atomic_t stopping=0;
 
-static int Run(const std::vector<std::string>& args)
+static int Run(std::vector<std::string> args)
 {
+    // 旧命令默认选配置中的第一个服。加 --realm 编号 可指定游戏服。
+    int realm=0;
+    if (args.size()>1 && args[1]=="--realm")
+    {
+        realm=args.size()>2?ParsePort(args[2]):0;
+        if (realm<1 || realm>255) { std::fprintf(stderr,"请指定 1~255 的游戏服编号。\n"); return 1; }
+        args.erase(args.begin()+1,args.begin()+3);
+    }
     const char* ip=args.size()>1?args[1].c_str():"127.0.0.1";
     auto port=args.size()>2?ParsePort(args[2]):defaultPort;
     // 旧格式“山脉 昵称”仍进入 01 号房。只指定山脉时持续查看该山的房间列表。
@@ -21,7 +29,7 @@ static int Run(const std::vector<std::string>& args)
     int room=args.size()==6?ParsePort(args[4]):1;
     if (!port || args.size()>6 || (args.size()>=4 && (mountain<1 || mountain>mountainCount)) || !room)
     {
-        std::fprintf(stderr,"用法：SnowMountainRoomConsole [IPv4] [端口] [山脉编号 1-5] [房间编号 昵称]\n");
+        std::fprintf(stderr,"用法：SnowMountainRoomConsole [--realm 服号] [IPv4] [端口] [山脉编号 1-5] [房间编号 昵称]\n");
         return 1;
     }
     std::signal(SIGINT,[](int){ stopping=1; });
@@ -38,6 +46,19 @@ static int Run(const std::vector<std::string>& args)
         client.Update();
         if (!client.Error().empty()) { std::fprintf(stderr,"%s\n",client.Error().c_str()); return 1; }
         auto state=client.Status();
+        if (state==State::RealmList)
+        {
+            if (!realm) { realm=client.Realms().front().id; }
+            for (const auto& info:client.Realms())
+            {
+                std::printf("%s %02d 服  %s\n",info.id==realm?">":" ",info.id,info.name.c_str());
+            }
+            if (!client.SelectRealm(static_cast<std::uint8_t>(realm)))
+            {
+                std::fprintf(stderr,"%s\n",client.Error().c_str());
+                return 1;
+            }
+        }
         if (state==State::Lobby && !mountain && (previous!=state || counts!=client.Population()))
         {
             counts=client.Population();

@@ -3,13 +3,17 @@
 #include "Climb.h"
 #include "Climbers.h"
 #include "Outfit.h"
+#include "ResourcePack.h"
 #include "MountainScene.h"
 #include "Settings.h"
 #include "Wind.h"
 #include "SnowNet/RoomClient.h"
 #include <algorithm>
+#include <charconv>
 #include <chrono>
+#include <fstream>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -21,12 +25,19 @@ namespace
 {
 using snow::net::State;
 snow::net::RoomClient client;
-enum class Page { Server, Mountains, Rooms, Name, Kit };
+enum class Page { Server, Realms, Mountains, Rooms, Name, Kit };
 Page page=Page::Server;
 int singleChoice=0,room=0,roomPage=0,memberPage=0;
 snow::net::Appearance savedLook,draftLook;
 std::string draftName;
-std::string address="127.0.0.1:27850",nickname,notice;
+// 本机只作为快捷选项。地址输入与已连上的服务器分开，取消切换不会改变重连目标。
+const std::string localAddress="127.0.0.1:"+std::to_string(snow::net::defaultPort);
+std::string address=localAddress,serverInput,nickname,notice;
+Page serverBack=Page::Name;
+int realmPage=0;
+snow::net::RealmInfo lastRealm; // 离线占位和恢复目录只认最后确认的游戏服。
+constexpr char recentPath[]=SNOW_SAVE("multiplayer-servers.ini");
+std::vector<std::string> recentServers;
 constexpr int roomsPerPage=20,membersPerPage=6;
 bool reconnectPanel=false,relockMouse=false;
 double restoredUntil=0;
@@ -56,7 +67,7 @@ void LoadOnlineFont()
     if (!fontBytes) { return; }
     std::vector<int> chars;
     for (int i=0;i<uiFont.glyphCount;++i) { chars.push_back(uiFont.glyphs[i].value); }
-    for (char32_t ch:U"房号闲彼名免好务器址端昵称符粘者己申其他据联致同步岸阵雨登山者造型头部冲锋衣裤子鞋短发侧分髻卷络腮胡轻量拼色连帽绗缝长款直筒工装束脚护膝宽松越野靴高帮雪地徒步一键随机恢复上次独立选择和颜眉须五官成套切换拖动旋转身全细节填写仅限保存继续取消修改确认无法写入三脚架定时合影进入镜头站位剩余秒原图带导出显示隐藏自己失败成功本机没有标签照昵称本次键使用镜头队友正在请走入画幅内外定时合影文件夹份到人部多请确认拍摄我的机位附近合影已在画幅内架设收回预览创建网络连接中断恢复等待原地保留席位尝试次立即重试放弃重连退出本局剩余秒正在高延迟稳定失效关闭超时重新选房异常稍后服务器数据无效或版本致响应可用名额已满离开断线位置背包地图标记不变当前进度自动第将较有为与检查场景加载请选择山脉存在更换有效字符作为")
+    for (char32_t ch:U"房号闲彼名免好务器址端昵称符粘者己申其他据联致同步岸阵雨登山者造型头部冲锋衣裤子鞋短发侧分髻卷络腮胡轻量拼色连帽绗缝长款直筒工装束脚护膝宽松越野靴高帮雪地徒步一键随机恢复上次独立选择和颜眉须五官成套切换拖动旋转身全细节填写仅限保存继续取消修改确认无法写入三脚架定时合影进入镜头站位剩余秒原图带导出显示隐藏自己失败成功本机没有标签照昵称本次键使用镜头队友正在请走入画幅内外定时合影文件夹份到人部多请确认拍摄我的机位附近合影已在画幅内架设收回预览创建网络连接中断恢复等待原地保留席位尝试次立即重试放弃重连退出本局剩余秒正在高延迟稳定失效关闭超时重新选房异常稍后服务器数据无效或版本致响应可用名额已满离开断线位置背包地图标记不变当前进度自动第将较有为与检查场景加载请选择山脉存在更换有效字符作为局域网自定义最近暂无记录同一台电脑填省略默认用例如服务器的（）。：游戏服获取列表原请重新选启该与队友相同再和连接设置换当前请选择未开启选服请求发送失败正在进入此地址换服断开关闭")
     {
         if (ch && std::find(chars.begin(),chars.end(),int(ch))==chars.end()) { chars.push_back(int(ch)); }
     }
@@ -103,30 +114,87 @@ void DrawName(float x,float y,const std::string& name,float size)
     DrawTextEx(nameFont.texture.id?nameFont:uiFont,name.c_str(),UIPos(x,y),size*scaleUI,scaleUI,paper);
 }
 
-void Connect()
+// 提交前检查完整的 IPv4 和可选端口，避免错误地址导致当前大厅被断开。
+bool ParseServer(std::string_view input,std::string& ip,std::uint16_t& port)
 {
-    auto split=address.find(':');
-    auto port=split==std::string::npos?snow::net::defaultPort:snow::net::ParsePort(address.substr(split+1));
-    page=Page::Server;
+    auto split=input.find(':');
+    port=split==std::string_view::npos?snow::net::defaultPort:snow::net::ParsePort(input.substr(split+1));
+    if (!port || input.size()>21) { return false; }
+    ip=input.substr(0,split);
+    if (ip=="0.0.0.0" || ip=="255.255.255.255") { return false; }
+    const char* start=ip.data();
+    const char* end=start+ip.size();
+    for (int i=0;i<4;++i)
+    {
+        unsigned value=0;
+        auto [next,err]=std::from_chars(start,end,value);
+        if (err!=std::errc{} || value>255 || (next-start>1 && *start=='0')) { return false; }
+        if (i==3) { return next==end; }
+        if (next==end || *next!='.') { return false; }
+        start=next+1;
+    }
+    return false;
+}
+
+void RememberServer()
+{
+    // 收到游戏服列表后才记住地址，不保存失败的尝试或任何会话凭据。
+    address=serverInput;
+    if (address==localAddress || (!recentServers.empty() && recentServers.front()==address)) { return; }
+    std::erase(recentServers,address);
+    recentServers.insert(recentServers.begin(),address);
+    if (recentServers.size()>3) { recentServers.pop_back(); }
+    std::ofstream file(recentPath);
+    for (const auto& entry:recentServers) { file<<entry<<"\n"; }
+}
+
+void Connect(bool configureOnly=false)
+{
     notice.clear();
-    if (!client.Connect(address.substr(0,split).c_str(),port)) { notice=client.Error(); }
+    std::string ip;
+    std::uint16_t port;
+    if (!ParseServer(serverInput,ip,port))
+    {
+        notice="请检查 IPv4 地址和端口（1 到 65535）";
+        return;
+    }
+    serverInput=ip+":"+std::to_string(port);
+    if (configureOnly)
+    {
+        // 在造型页改地址不触发联网，也不重置正在编辑的昵称和配色。
+        if (address!=serverInput) { client.Disconnect(); }
+        address=serverInput;
+        page=Page::Name;
+        return;
+    }
+    page=Page::Realms;
+    if ((client.Status()==State::Lobby || client.Status()==State::RealmList) && address==serverInput) { return; }
+    // 旧版直接取 address，现在在玩家确认后才连接所选地址。
+    if (!client.Connect(ip.c_str(),port)) { notice=client.Error(); }
 }
 
 // 单行输入，退格按 UTF-8 字符删除。中文昵称也可以直接从输入法粘贴。
 void ReadInput(std::string& value,bool server)
 {
     bool ctrl=IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
-    if (IsKeyPressed(KEY_DELETE)) { value.clear(); }
+    if (IsKeyPressed(KEY_DELETE)) { value.clear(); if (server) { notice.clear(); } }
     if (!value.empty() && (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)))
     {
         size_t last=value.size()-1;
         while (last && (value[last]&0xc0)==0x80) { --last; }
         value.resize(last);
+        if (server) { notice.clear(); }
     }
     auto append=[&](int ch)
     {
         if (ch<32 || ch==127 || ch>0x10ffff) { return; }
-        if (server && (value.size()>=21 || !((ch>='0' && ch<='9') || ch=='.' || ch==':'))) { return; }
+        if (server)
+        {
+            if (!((ch>='0' && ch<='9') || ch=='.' || ch==':')) { return; }
+            notice.clear();
+            if (value==localAddress) { value.clear(); }
+            if (value.size()>=21) { return; }
+        }
         if (!server && GetCodepointCount(value.c_str())>=12) { return; }
         int length=0;
         const char* bytes=CodepointToUTF8(ch,&length);
@@ -138,6 +206,22 @@ void ReadInput(std::string& value,bool server)
         if (p && *p)
         {
             value.clear();
+            if (server)
+            {
+                // 地址整段粘贴，只去掉两端空白。旧版逐字符过滤可能把错误内容拼成别的 IP。
+                std::string_view pasted(p);
+                auto first=pasted.find_first_not_of(" \t\r\n");
+                if (first==std::string_view::npos) { return; }
+                pasted=pasted.substr(first,pasted.find_last_not_of(" \t\r\n")-first+1);
+                if (pasted.size()>21 || pasted.find_first_not_of("0123456789.:")!=std::string_view::npos)
+                {
+                    notice="请粘贴 IPv4 地址或 IPv4:端口";
+                    return;
+                }
+                value=pasted;
+                notice.clear();
+                return;
+            }
             for (int i=0;*p && i<64;i++)
             {
                 int bytes=0;
@@ -167,7 +251,7 @@ void DrawRooms(int choice)
         return;
     }
     Label(255,37,routes[choice].name,42);
-    Label(258,92,TextFormat("多人模式    /    %s",MountainPopulation(choice)),20,teal);
+    Label(258,92,TextFormat("%02d 服    /    %s",client.RealmId(),MountainPopulation(choice)),20,teal);
     Label(70,138,notice.empty()?"选择房间，准备完成后加入":notice.c_str(),20,notice.empty()?paper:gold);
     const int first=roomPage*roomsPerPage;
     for (int i=0;i<roomsPerPage && first+i<int(list.size());++i)
@@ -264,6 +348,14 @@ void OpenMultiplayer(int choice)
     std::copy_n(limit,6,onlinePack);
     // 原来直接 Connect()。先在本地选择外观，确认后再连接服务器。
     savedLook=LoadOutfit();
+    recentServers.clear();
+    std::ifstream servers(recentPath);
+    std::string entry,ip;
+    std::uint16_t port;
+    while (recentServers.size()<3 && servers>>entry)
+    {
+        if (entry!=localAddress && ParseServer(entry,ip,port)) { recentServers.push_back(entry); }
+    }
     EditOnlineProfile();
 }
 
@@ -336,8 +428,29 @@ bool UpdateMultiplayer()
     }
     auto before=client.Status();
     client.Update();
-    // 初次连接进入选山。离线选山后重新连上则直接显示刚选中的山的房间列表。
-    if (before==State::Connecting && client.Status()==State::Lobby && page!=Page::Rooms) { page=Page::Mountains; }
+    // 原来连上直接进选山。现在先获取服名，只有玩家选中后才订阅该服的五座山。
+    if (before==State::Connecting && client.Status()==State::RealmList)
+    {
+        RememberServer();
+        realmPage=0;
+        if (page==Page::Rooms && !client.SelectRealm(lastRealm.id))
+        {
+            page=Page::Realms;
+            notice=client.Error();
+        }
+    }
+    if (client.Status()==State::Lobby && before!=State::Lobby)
+    {
+        // 重启后同一编号可能已改名，使用本次目录里的显示名称。
+        for (const auto& info:client.Realms()) { if (info.id==client.RealmId()) { lastRealm=info; break; } }
+    }
+    if (before==State::Selecting && client.Status()==State::Lobby)
+    {
+        room=roomPage=memberPage=0;
+        notice.clear();
+        if (page!=Page::Rooms) { page=Page::Mountains; }
+    }
+    if (client.Status()==State::Offline && before!=State::Offline) { notice=client.Error(); }
     if (before==State::Reconnecting && client.Status()==State::InRoom)
     {
         // 场景和本地玩家仍在原地，只丢弃断线前的插值样本，立即发一次当前姿态。
@@ -352,7 +465,7 @@ bool UpdateMultiplayer()
         notice=client.Error();
         page=Page::Rooms;
     }
-    if (client.Status()==State::Offline && page!=Page::Server && page!=Page::Name &&
+    if (client.Status()==State::Offline && page!=Page::Realms && page!=Page::Server && page!=Page::Name &&
         (page!=Page::Mountains || before!=State::Offline))
     {
         notice=client.Error();
@@ -432,6 +545,14 @@ void LeaveOnlineRoom(bool loadFailed)
     restoredUntil=0;
     if (client.Status()==State::InRoom) { client.Leave(); }
     if (client.Status()==State::Reconnecting) { client.Disconnect(); }
+    if (client.Status()==State::RealmList)
+    {
+        // 重启后原游戏服被移除，不能在其他服沿用旧房间。
+        page=Page::Realms;
+        realmPage=0;
+        notice=client.Error();
+        return;
+    }
     // 服务器重启后可能已连回大厅，也可能仍离线。两种情况均在选山页结束本局。
     if (client.Status()==State::Offline || client.Status()==State::Lobby)
     {
@@ -446,11 +567,24 @@ void LeaveOnlineRoom(bool loadFailed)
 
 bool PickingOnlineMountain() { return page==Page::Mountains; }
 
-void EditServer()
+static void EditServer()
 {
-    client.Disconnect();
+    // 连接设置与选服分开。只查看地址不离开已连接的大厅。
+    serverBack=page==Page::Name?Page::Name:Page::Realms;
+    if (serverBack==Page::Name || client.Status()!=State::Offline || serverInput.empty()) { serverInput=address; }
     page=Page::Server;
     notice.clear();
+}
+
+static void BrowseRealms()
+{
+    page=Page::Realms;
+    notice.clear();
+    if (client.Status()==State::Offline)
+    {
+        serverInput=address;
+        Connect();
+    }
 }
 
 void BrowseRooms()
@@ -460,6 +594,7 @@ void BrowseRooms()
     // 断线后沿用上次地址和昵称，只获取新目录，不自动加入原房。
     if (client.Status()==State::Offline)
     {
+        serverInput=address;
         Connect();
         if (client.Status()==State::Offline) { page=Page::Mountains; return; }
     }
@@ -487,6 +622,7 @@ static void DrawProfile(int& choice)
     ReadInput(draftName,false);
     PrepareNames(draftName);
     Label(69,39,"登山者造型",38);
+    if (Button(531,37,181,48,"连接设置")) { EditServer(); return; }
     if (Button(737,37,170,48,"多人相册")) { journalOpen=true; }
     Label(299,54,"MULTIPLAYER    /    01",17,teal);
     Tile(516,115,696,542);
@@ -511,7 +647,8 @@ static void DrawProfile(int& choice)
         else { ExitMultiplayer(choice); }
         return;
     }
-    if (Button(724,587,457,49,"确认并选山",true,valid) || (valid && IsKeyPressed(KEY_ENTER)))
+    const char* next=client.Status()==State::Lobby?"确认并选山":"下一步    /    选择游戏服";
+    if (Button(724,587,457,49,next,true,valid) || (valid && IsKeyPressed(KEY_ENTER)))
     {
         // 初次使用默认造型也保存，后续可直接复用。保存失败时允许再次确认，仅用于本次。
         if (!SaveOutfit(draftLook) && notice.empty())
@@ -523,7 +660,147 @@ static void DrawProfile(int& choice)
         savedLook=draftLook;
         notice.clear();
         if (client.Status()==State::Lobby) { page=Page::Mountains; }
-        else { Connect(); }
+        // 原 else { Connect(); } 直接进选山，现在先获取可选的游戏服列表。
+        else { BrowseRealms(); }
+    }
+}
+
+static void DrawServerPicker()
+{
+    ReadInput(serverInput,true);
+    Tile(192,94,896,532);
+    Label(232,127,"连接设置",35);
+    Label(803,142,"MULTIPLAYER    /    02",17,teal);
+    Box(232,181,816,1,Fade(muted,.35f));
+    bool local=serverInput==localAddress;
+    if (Button(232,206,305,52,"本机服务器",local)) { serverInput=localAddress; notice.clear(); }
+    if (Button(232,269,305,52,"局域网    /    自定义",!local))
+    {
+        if (local) { serverInput.clear(); }
+        notice.clear();
+    }
+    Label(233,348,"最近连接",18,teal);
+    if (recentServers.empty()) { Label(233,389,"暂无连接记录",17,muted); }
+    for (int i=0;i<int(recentServers.size());++i)
+    {
+        const auto& entry=recentServers[i];
+        if (Button(232,380.f+i*52,305,43,entry.c_str(),entry==serverInput))
+        {
+            serverInput=entry;
+            notice.clear();
+        }
+    }
+    Box(562,207,1,320,Fade(muted,.28f));
+    Label(588,209,"IPv4 地址和端口",20,teal);
+    Label(901,212,"Ctrl + V 粘贴",16,muted);
+    Box(588,250,460,63,panel);
+    if (serverInput.empty()) { Label(605,269,"例如 192.168.1.20:27850",21,muted); }
+    else { Label(605,269,serverInput.c_str(),22); }
+    if (!serverInput.empty() && int(GetTime()*2)%2==0)
+    {
+        Box(608+MeasureTextEx(uiFont,serverInput.c_str(),22,1).x,268,2,26,teal);
+    }
+    if (Button(958,259,80,45,"清空")) { serverInput.clear(); notice.clear(); }
+    Label(588,335,"同一台电脑选本机，其他电脑填服务器的局域网 IP。",17,muted);
+    Label(588,364,TextFormat("省略端口时使用 UDP %u",unsigned(snow::net::defaultPort)),17,muted);
+    if (!notice.empty()) { Label(588,413,notice.c_str(),17,gold); }
+    if (Button(232,550,186,52,serverBack==Page::Name?"返回造型":"返回选服") || IsKeyPressed(KEY_ESCAPE))
+    {
+        notice.clear();
+        serverInput=address;
+        page=serverBack;
+        return;
+    }
+    bool config=serverBack==Page::Name;
+    if (Button(588,463,460,64,config?"使用此地址":"获取游戏服列表",true,!serverInput.empty()) ||
+        (!serverInput.empty() && IsKeyPressed(KEY_ENTER))) { Connect(config); }
+}
+
+// 服名来自配置，和昵称一样按需生成字形，避免自定义汉字显示成问号。
+static void DrawRealmName(const std::string& name,float x,float centerY,float width,float size,Color tint)
+{
+    Font font=RoomNameFont();
+    float measured=MeasureTextEx(font,name.c_str(),size,1).x;
+    if (measured>width) { size*=width/measured; }
+    DrawTextEx(font,name.c_str(),UIPos(x,centerY-size*.5f),size*scaleUI,scaleUI,tint);
+}
+
+bool DrawRealmSwitch(float x,bool active)
+{
+    PrepareNames(nickname+lastRealm.name);
+    bool pressed=Button(x,56,240,55,"",false,true,active);
+    Label(x+12,74,TextFormat("%02d服",lastRealm.id),16,teal);
+    DrawRealmName(lastRealm.name,x+64,83,111,20,paper);
+    Label(x+190,74,"换服",16,gold);
+    if (pressed) { BrowseRealms(); }
+    return pressed;
+}
+
+static void DrawRealms()
+{
+    bool inLobby=client.Status()==State::Lobby;
+    if (Button(70,52,152,50,inLobby?"返回选山":"返回造型") || IsKeyPressed(KEY_ESCAPE))
+    {
+        notice.clear();
+        if (inLobby) { page=Page::Mountains; }
+        else { EditOnlineProfile(); }
+        return;
+    }
+    Label(249,41,"选择游戏服",38);
+    Label(253,97,"MULTIPLAYER    /    02",16,teal);
+    if (Button(748,52,171,50,"连接设置")) { EditServer(); return; }
+    if (client.Status()==State::Offline)
+    {
+        CenterText(640,289,notice.empty()?"未连接服务器":notice.c_str(),23,gold);
+        CenterText(640,332,"可在连接设置中更换地址",18,muted);
+        if (Button(491,392,298,58,"重新连接",true)) { Connect(); }
+        return;
+    }
+
+    const auto& list=client.Realms();
+    constexpr int pageSize=16;
+    int pages=std::max(1,(int(list.size())+pageSize-1)/pageSize);
+    realmPage=std::clamp(realmPage-int(GetMouseWheelMove()),0,pages-1);
+    int begin=realmPage*pageSize,count=std::min(pageSize,int(list.size())-begin);
+    std::string glyphs=nickname;
+    for (int i=0;i<count;++i) { glyphs+=list[begin+i].name; }
+    PrepareNames(glyphs);
+    CenterText(640,156,notice.empty()?"选择与队友相同的游戏服，再选择山脉和房间":notice.c_str(),19,notice.empty()?paper:gold);
+
+    // 少量服居中排列，多服四列分页。绿色圆点表示本次服务器配置已开启该服。
+    int columns=std::min(4,std::max(1,count)),rows=(count+columns-1)/columns;
+    float width=count<=2?356.f:270.f;
+    float left=640-(columns*(width+18)-18)*.5f;
+    for (int i=0;i<count;++i)
+    {
+        const auto& info=list[begin+i];
+        float x=left+(i%columns)*(width+18),y=352.f-(rows-1)*52.f+i/columns*104.f;
+        Rectangle card=RectUI(x,y,width,84);
+        bool hover=UIHit(card),current=inLobby && client.RealmId()==info.id;
+        Tile(x,y,width,84);
+        Box(x+2,y+2,width-4,80,hover?Color{28,74,85,255}:Color{17,47,62,255});
+        DrawTriangle(UIPos(x+width-144,y+81),UIPos(x+width-4,y+81),UIPos(x+width-56,y+14),Fade(teal,.09f));
+        DrawTriangle(UIPos(x+width-172,y+81),UIPos(x+width-57,y+81),UIPos(x+width-112,y+42),Fade(teal,.08f));
+        DrawRectangleRoundedLinesEx(card,.12f,8,(hover || current?2.f:1.f)*scaleUI,hover?gold:current?teal:Fade(teal,.42f));
+        DrawCircleV(UIPos(x+27,y+42),11*scaleUI,ink);
+        DrawCircleV(UIPos(x+27,y+42),5*scaleUI,{86,233,158,255});
+        Label(x+51,y+11,TextFormat("%02d 服",info.id),16,teal);
+        if (current) { Label(x+width-59,y+11,"当前",16,teal); }
+        DrawRealmName(info.name,x+50,y+53,width-68,25,hover?paper:gold);
+        if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+        {
+            uiClick.store(true);
+            notice.clear();
+            if (!client.SelectRealm(info.id)) { notice=client.Error(); }
+            else if (client.Status()==State::Lobby) { page=Page::Mountains; }
+            return;
+        }
+    }
+    if (pages>1)
+    {
+        if (Button(416,626,128,46,"上一页",false,realmPage>0)) { --realmPage; }
+        CenterText(640,636,TextFormat("%d / %d",realmPage+1,pages),22,paper);
+        if (Button(736,626,128,46,"下一页",false,realmPage+1<pages)) { ++realmPage; }
     }
 }
 
@@ -531,20 +808,19 @@ bool DrawOnlineMenu(int& choice)
 {
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{7,19,31,115});
     auto state=client.Status();
-    if (state==State::Joining || state==State::Leaving || state==State::Connecting)
+    if (state==State::Joining || state==State::Leaving || state==State::Connecting || state==State::Selecting)
     {
         Tile(376,232,528,220);
-        CenterText(640,278,state==State::Connecting?"正在连接服务器":state==State::Joining?"正在加入房间":"正在离开房间",30,paper);
-        CenterText(640,328,address.c_str(),19,teal);
-        bool fromMountain=state==State::Connecting && page==Page::Rooms;
-        if (Button(531,373,218,49,state==State::Connecting && !fromMountain?"更换服务器":"取消连接") || IsKeyPressed(KEY_ESCAPE))
+        const char* title=state==State::Connecting?"正在获取游戏服列表":state==State::Selecting?"正在进入游戏服":
+                          state==State::Joining?"正在加入房间":"正在离开房间";
+        CenterText(640,278,title,30,paper);
+        CenterText(640,328,state==State::Connecting?serverInput.c_str():TextFormat("%02d 服",client.RealmId()),19,teal);
+        bool configuring=state==State::Connecting && page==Page::Realms;
+        if (Button(531,373,218,49,configuring?"连接设置":"取消连接") || IsKeyPressed(KEY_ESCAPE))
         {
-            if (fromMountain)
-            {
-                client.Disconnect();
-                page=Page::Mountains;
-            }
-            else { EditServer(); }
+            client.Disconnect();
+            if (configuring) { EditServer(); }
+            else if (page!=Page::Realms) { page=Page::Mountains; }
         }
         return false;
     }
@@ -562,6 +838,7 @@ bool DrawOnlineMenu(int& choice)
         if (!multiplayer || page!=Page::Name) { UnloadOutfitPreview(); }
         return false;
     }
+    if (page==Page::Realms) { DrawRealms(); return false; }
     if (page==Page::Rooms) { DrawRooms(choice); return false; }
     if (page==Page::Kit) { DrawKit(choice); return false; }
 
@@ -600,6 +877,7 @@ bool DrawOnlineMenu(int& choice)
         else { page=Page::Kit; }
     }
     */
+    /* 旧版地址框直接修改当前的服务器地址，已改用 DrawServerPicker。
     ReadInput(address,true);
     Tile(333,156,614,395);
     Label(378,194,"多人服务器",32);
@@ -619,14 +897,16 @@ bool DrawOnlineMenu(int& choice)
         return false;
     }
     if (Button(568,443,329,55,"连接服务器",true,!address.empty()) || (!address.empty() && IsKeyPressed(KEY_ENTER))) { Connect(); }
+    */
+    DrawServerPicker();
     return false;
 }
 
 void DrawRoomStatus(float x,float y)
 {
     Tile(x,y,274,66);
-    Label(x+15,y+9,TextFormat("%02d 号房     %d / %d 人",client.Room()+1,int(client.Players().size()),
-        client.Rooms()[client.Mountain()][client.Room()].capacity),19,teal);
+    Label(x+12,y+10,TextFormat("%02d服  %02d房   %d/%d",client.RealmId(),client.Room()+1,int(client.Players().size()),
+        client.Rooms()[client.Mountain()][client.Room()].capacity),17,teal);
     unsigned ping=client.PingMs();
     bool waiting=client.SyncAge()>2.4;
     bool slow=ping>250;
@@ -644,7 +924,7 @@ ClimbAction DrawRoomPanel(bool result)
     memberPage=std::clamp(memberPage,0,pages-1);
     Tile(338,78,604,556);
     CenterText(640,108,result?run.outcome:"同房登山者",33,gold);
-    CenterText(640,163,TextFormat("%s   /   %02d 号房   /   %d 人在线",routes[client.Mountain()].name,
+    CenterText(640,163,TextFormat("%02d 服   /   %s   /   %02d 号房   /   %d 人在线",client.RealmId(),routes[client.Mountain()].name,
         client.Room()+1,int(members.size())),21,teal);
     CenterText(640,201,TextFormat("海拔 %.0f m     用时 %02d:%02d",run.alt,int(run.seconds)/60,int(run.seconds)%60),17,muted);
     int first=memberPage*membersPerPage,end=std::min(first+membersPerPage,int(members.size()));

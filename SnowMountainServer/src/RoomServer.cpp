@@ -14,6 +14,16 @@ bool RoomServer::Start(std::uint16_t port,const std::filesystem::path& config)
         std::fprintf(stderr,"无法监听 UDP %d，请检查端口是否被占用。\n",port);
         return false;
     }
+    Message list{Op::Realms};
+    for (const auto& [id,realm]:realms)
+    {
+        list.realms.push_back({id,realm.name});
+        std::printf("[%02d 服] %s\n",id,realm.name.c_str());
+    }
+    realmList=Encode(list);
+    if (realmList.empty()) { return false; }
+    // 房间规格共享同一份配置，启动时只打印一次。
+    const auto& rooms=realms.begin()->second.rooms;
     for (int i=0;i<mountainCount;++i)
     {
         unsigned seats=0;
@@ -34,9 +44,11 @@ Counts RoomServer::Occupancy() const
     return counts;
 }
 */
-RoomDirectory RoomServer::Occupancy() const
+Bytes RoomServer::Occupancy(std::uint8_t id) const
 {
-    RoomDirectory result;
+    const auto& rooms=realms.at(id).rooms;
+    Message msg{Op::Counts,id};
+    auto& result=msg.rooms;
     for (int i=0;i<mountainCount;++i)
     {
         result[i].reserve(rooms[i].size());
@@ -47,22 +59,25 @@ RoomDirectory RoomServer::Occupancy() const
                                  static_cast<std::uint8_t>(room.held.size())});
         }
     }
-    return result;
+    return Encode(msg);
 }
 
 void RoomServer::Leave(Peer peer)
 {
     auto& session=sessions[peer];
     if (session.room==lobby) { return; }
-    std::printf("[-] %s %02d 号房   #%u %s\n",mountains[session.mountain],session.room+1,session.player.id,session.player.name.c_str());
+    std::printf("[-] %02d 服 %s %02d 号房   #%u %s\n",session.realm,mountains[session.mountain],session.room+1,session.player.id,session.player.name.c_str());
     // 原 changed[session.room]=true 会把不同山脉的同号房混在一起。
-    auto& room=rooms[session.mountain][session.room];
+    auto& realm=realms.at(session.realm);
+    auto& room=realm.rooms[session.mountain][session.room];
     std::erase(room.peers,peer);
     room.changed=true;
     session.mountain=lobby;
     session.room=lobby;
-    session.player.name.clear();
-    refreshLobby=true;
+    // 原 session.player.name.clear() 只清昵称。退房后清掉旧服身份，掉线保留的信息已存入原房间。
+    session.player={};
+    session.ticket={};
+    realm.refreshLobby=true;
 }
 
 void RoomServer::Remove(Peer peer,bool keepSeat)
@@ -70,7 +85,7 @@ void RoomServer::Remove(Peer peer,bool keepSeat)
     auto& session=sessions[peer];
     if (keepSeat && session.connected && session.room!=lobby)
     {
-        auto& room=rooms[session.mountain][session.room];
+        auto& room=realms.at(session.realm).rooms[session.mountain][session.room];
         room.held.push_back({session.player,session.ticket,
             std::chrono::steady_clock::now()+std::chrono::seconds(reconnectSeconds)});
     }
@@ -81,6 +96,8 @@ void RoomServer::Remove(Peer peer,bool keepSeat)
 
 bool RoomServer::Resume(Peer peer,const Message& request)
 {
+    auto& realm=realms.at(request.realm);
+    auto& rooms=realm.rooms;
     if (request.mountain>=mountainCount || request.room>=rooms[request.mountain].size()) { return false; }
     auto& room=rooms[request.mountain][request.room];
     auto& session=sessions[peer];
@@ -112,8 +129,8 @@ bool RoomServer::Resume(Peer peer,const Message& request)
     session.ticket=request.ticket;
     session.mountain=request.mountain;
     session.room=request.room;
-    room.changed=refreshLobby=true;
-    std::printf("[~] %s %02d 号房   #%u 已重连\n",mountains[session.mountain],session.room+1,session.player.id);
+    room.changed=realm.refreshLobby=true;
+    std::printf("[~] %02d 服 %s %02d 号房   #%u 已重连\n",session.realm,mountains[session.mountain],session.room+1,session.player.id);
     return true;
 }
 
@@ -138,7 +155,8 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
         // 和每秒 8 次的进退房请求分开限流。服务器只认当前连接占用的房间及 ID。
         Motion pose;
         if (session.room==lobby || ++session.updates>40 || !DecodeMotion(data,pose) || pose.id!=session.player.id) { return; }
-        auto& room=rooms[session.mountain][session.room];
+        // 移动通道只由服务端绑定的游戏服和房间决定转发对象，不信任客户端传入的路由。
+        auto& room=realms.at(session.realm).rooms[session.mountain][session.room];
         // 手动快门没有时间限制。机位和快门序号随该玩家的动作转发。
         // if (pose.stand.untilMs && pose.stand.untilMs>room.ElapsedMs()+12000) { return; }
         // 服务器不读取地形。只从符合条件的玩家脚下选一个事件，落点取本次同步的位置。
@@ -164,6 +182,15 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
         Remove(peer);
         return;
     }
+    if (request.op==Op::SelectRealm)
+    {
+        // 必须先退房才能换服；同一连接只订阅所选游戏服的目录。
+        if (session.room!=lobby || !realms.contains(request.realm)) { Remove(peer); return; }
+        session.realm=request.realm;
+        if (!network.Send(peer,Occupancy(session.realm))) { Remove(peer); }
+        return;
+    }
+    if (!session.realm || request.realm!=session.realm) { Remove(peer); return; }
     if (request.op==Op::Leave && session.room!=lobby)
     {
         Leave(peer);
@@ -173,7 +200,7 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
     {
         if (!Resume(peer,request))
         {
-            Message expired{Op::Rejected};
+            Message expired{Op::Rejected,session.realm};
             expired.reason=Rejection::Expired;
             if (!network.Send(peer,Encode(expired))) { Remove(peer); }
         }
@@ -186,7 +213,9 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
     }
 
     // 以服务端实际收到申请的顺序占位，不能依赖选山时看到的剩余人数。
-    Message reject{Op::Rejected};
+    auto& realm=realms.at(session.realm);
+    auto& rooms=realm.rooms;
+    Message reject{Op::Rejected,session.realm};
     if (request.mountain>=mountainCount || request.room>=rooms[request.mountain].size()) { reject.reason=Rejection::BadRoom; }
     else if (!ValidNickname(request.name)) { reject.reason=Rejection::BadName; }
     // 旧版固定上限：else if (Occupancy()[request.room]>=roomCapacity) { reject.reason=Rejection::Full; }
@@ -198,8 +227,9 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
             session.mountain=request.mountain;
             session.room=request.room;
             // 同一条连接重新入房也分配新 ID，防止旧房间在途的位置包串入新房间。
-            session.player.id=nextId++;
-            if (!nextId) { ++nextId; }
+            // 旧版 session.player.id=nextId++ 会让其他服的进房影响本服序号。
+            // 低 8 位保留服号，让换服前滞留的位置包不会匹配到新服的玩家。
+            session.player.id=(realm.nextId++ << 8) | session.realm;
             // 只分配站位号，具体落脚点由客户端在地形加载后计算。
             std::array<bool,255> used{};
             for (Peer occupant:room.peers) { used[sessions[occupant].player.slot]=true; }
@@ -219,8 +249,8 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
             }
             room.peers.push_back(peer);
             room.changed=true;
-            refreshLobby=true;
-            std::printf("[+] %s %02d 号房   #%u %s\n",mountains[session.mountain],session.room+1,session.player.id,session.player.name.c_str());
+            realm.refreshLobby=true;
+            std::printf("[+] %02d 服 %s %02d 号房   #%u %s\n",session.realm,mountains[session.mountain],session.room+1,session.player.id,session.player.name.c_str());
             return;
         }
         reject.reason=Rejection::Full;
@@ -228,19 +258,17 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
     if (!network.Send(peer,Encode(reject))) { Remove(peer); }
 }
 
-void RoomServer::Publish()
+void RoomServer::Publish(std::uint8_t id,Realm& realm)
 {
-    if (!refreshLobby) { return; }
-    // 同一轮内多次进出只广播一次。发送失败引起的退出留到下一轮处理。
-    // 旧版 const auto dirty=changed; changed.fill(false); 现在由各房间单独标记。
-    refreshLobby=false;
-    Message counts{Op::Counts};
-    counts.rooms=Occupancy();
-    auto lobbyData=Encode(counts);
+    if (!realm.refreshLobby) { return; }
+    // 原先 Occupancy() 广播全局房间，现在只更新发生变化的游戏服。
+    realm.refreshLobby=false;
+    auto& rooms=realm.rooms;
+    auto lobbyData=Occupancy(id);
     for (Peer peer=0;peer<sessions.size();++peer)
     {
         auto& session=sessions[peer];
-        if (!session.connected) { continue; }
+        if (!session.connected || session.realm!=id) { continue; }
         if (session.room==lobby)
         {
             if (!network.Send(peer,lobbyData)) { Remove(peer); }
@@ -271,7 +299,7 @@ void RoomServer::Publish()
             if (room.peers.empty()) { continue; }
             // Remove 会改动房间成员，使用快照保证遍历安全。
             const auto recipients=room.peers;
-            Message roster{Op::Roster};
+            Message roster{Op::Roster,id};
             roster.mountain=static_cast<std::uint8_t>(i);
             roster.room=static_cast<std::uint8_t>(index);
             room.world.ms=room.ElapsedMs();
@@ -296,28 +324,32 @@ void RoomServer::PublishWorlds()
     auto now=std::chrono::steady_clock::now();
     if (now<nextWorldCheck) { return; }
     nextWorldCheck=now+std::chrono::milliseconds(100);
-    for (int i=0;i<mountainCount;++i)
+    for (auto& [id,realm]:realms)
     {
-        for (std::size_t j=0;j<rooms[i].size();++j)
+        auto& rooms=realm.rooms;
+        for (int i=0;i<mountainCount;++i)
         {
-            auto& room=rooms[i][j];
-            if (!room.held.empty() && std::erase_if(room.held,[&](const HeldSeat& s){ return now>=s.expires; }))
+            for (std::size_t j=0;j<rooms[i].size();++j)
             {
-                refreshLobby=true;
+                auto& room=rooms[i][j];
+                if (!room.held.empty() && std::erase_if(room.held,[&](const HeldSeat& s){ return now>=s.expires; }))
+                {
+                    realm.refreshLobby=true;
+                }
+                if (room.peers.empty()) { continue; }
+                auto ms=room.ElapsedMs();
+                if (ms-room.lastSync<1000) { continue; }
+                room.lastSync=ms;
+                auto& world=room.world;
+                if (world.site && ms-world.hazardMs>=warningMs+hazardDurationMs[i]) { world={}; }
+                world.ms=ms;
+                Message msg{Op::World,id};
+                msg.mountain=static_cast<std::uint8_t>(i);
+                msg.room=static_cast<std::uint8_t>(j);
+                msg.world=world;
+                auto data=Encode(msg);
+                for (Peer peer:room.peers) { network.Send(peer,data); }
             }
-            if (room.peers.empty()) { continue; }
-            auto ms=room.ElapsedMs();
-            if (ms-room.lastSync<1000) { continue; }
-            room.lastSync=ms;
-            auto& world=room.world;
-            if (world.site && ms-world.hazardMs>=warningMs+hazardDurationMs[i]) { world={}; }
-            world.ms=ms;
-            Message msg{Op::World};
-            msg.mountain=static_cast<std::uint8_t>(i);
-            msg.room=static_cast<std::uint8_t>(j);
-            msg.world=world;
-            auto data=Encode(msg);
-            for (Peer peer:room.peers) { network.Send(peer,data); }
         }
     }
 }
@@ -345,15 +377,13 @@ bool RoomServer::Update()
             // 旧版连接时分配 ID，现改为成功入房时分配。
             // sessions[peer].player.id=nextId++;
             sessions[peer].connected=true;
-            // 新连接只向本人发送目录，避免每次有人打开大厅都广播给所有玩家。
-            Message counts{Op::Counts};
-            counts.rooms=Occupancy();
-            if (!network.Send(peer,Encode(counts))) { Remove(peer); }
+            // 原 network.Send(peer,Encode(counts)) 会直接发全局房间，选服前只发公开编号和名字。
+            if (!network.Send(peer,realmList)) { Remove(peer); }
         }
         else if (event.type==Event::Disconnected) { Remove(peer,!event.intentional); }
         else if (event.type==Event::Received) { Handle(peer,event.bytes,event.realtime); }
     }
-    Publish();
+    for (auto& [id,realm]:realms) { Publish(id,realm); }
     PublishWorlds();
     // 没有进退房时 Publish 会直接返回，移动包也应在本轮发出。
     network.Flush();

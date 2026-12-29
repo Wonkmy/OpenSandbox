@@ -22,6 +22,8 @@ void RoomClient::Disconnect()
 {
     network.Close();
     state=State::Offline;
+    realm=0;
+    realms.clear();
     rooms={};
     ClearRoom();
     serverIp.clear();
@@ -110,6 +112,22 @@ void RoomClient::UpdateReconnect()
     attemptEnd=now+std::chrono::seconds(4);
 }
 
+bool RoomClient::SelectRealm(std::uint8_t id)
+{
+    if (state!=State::RealmList && state!=State::Lobby) { return false; }
+    if (!id || std::none_of(realms.begin(),realms.end(),[&](const auto& entry){ return entry.id==id; }))
+    {
+        error="该游戏服未开启，请重新选择";
+        return false;
+    }
+    if (state==State::Lobby && realm==id) { error.clear(); return true; }
+    if (!network.Send(0,Encode(Message{Op::SelectRealm,id}))) { return Fail("选服请求发送失败"); }
+    realm=id;
+    rooms={}; // 等待新服的房间目录，期间不显示旧服人数。
+    WaitForReply(State::Selecting);
+    return true;
+}
+
 Counts RoomClient::Population() const
 {
     Counts counts{};
@@ -131,7 +149,7 @@ bool RoomClient::Join(int targetMountain,int targetRoom,std::string_view nicknam
         return false;
     }
     if (!ValidNickname(nickname)) { error="请输入 1 到 12 个有效字符作为昵称"; return false; }
-    Message msg{Op::Join};
+    Message msg{Op::Join,realm};
     msg.mountain=static_cast<std::uint8_t>(targetMountain);
     msg.room=static_cast<std::uint8_t>(targetRoom);
     msg.name=nickname;
@@ -153,7 +171,7 @@ void RoomClient::SendMotion(Motion pose)
 bool RoomClient::Leave()
 {
     if (state!=State::InRoom) { return false; }
-    if (!network.Send(0,Encode(Message{Op::Leave}))) { return Fail("离开房间失败"); }
+    if (!network.Send(0,Encode(Message{Op::Leave,realm}))) { return Fail("离开房间失败"); }
     WaitForReply(State::Leaving);
     return true;
 }
@@ -186,6 +204,28 @@ bool RoomClient::Receive(const Bytes& bytes)
 {
     Message msg{};
     if (!Decode(bytes,msg)) { return false; }
+    if (msg.op==Op::Realms)
+    {
+        if (state!=State::Connecting && state!=State::Reconnecting) { return false; }
+        realms=std::move(msg.realms);
+        if (state==State::Connecting) { state=State::RealmList; return true; }
+
+        // 断线只找原编号。配置重新排序或关服时，不能续接到别的服的同号房。
+        if (std::none_of(realms.begin(),realms.end(),[&](const auto& entry){ return entry.id==realm; }))
+        {
+            ClearRoom();
+            rooms={};
+            realm=0;
+            state=State::RealmList;
+            error="原游戏服已关闭，请重新选服";
+            return true;
+        }
+        if (!network.Send(0,Encode(Message{Op::SelectRealm,realm}))) { ConnectionLost(); return true; }
+        network.Flush();
+        return true;
+    }
+    // 旧服最后一次广播可能排在选服确认前。只接收当前服的目录和房间数据。
+    if (!realm || msg.realm!=realm) { return state==State::Selecting && msg.op==Op::Counts; }
     if (msg.op==Op::Counts)
     {
         // 申请尚未确认时可能先收到旧的大厅人数，不能把它误认为进房成功。
@@ -203,7 +243,7 @@ bool RoomClient::Receive(const Bytes& bytes)
                 return true;
             }
             if (resumeSent) { return true; }
-            Message resume{Op::Resume};
+            Message resume{Op::Resume,realm};
             resume.self=self;
             resume.ticket=ticket;
             resume.mountain=mountain;
@@ -313,7 +353,7 @@ void RoomClient::Update()
     // 正常时约每秒收到一次可靠校时。先排空本帧已有消息，再判定单向失联。
     // 达到单帧上限时，校时包可能还在队列中，下一帧接着处理。
     if (drained && state==State::InRoom && SyncAge()>4.5) { ConnectionLost(); return; }
-    if ((state==State::Connecting || state==State::Joining || state==State::Leaving) &&
+    if ((state==State::Connecting || state==State::Selecting || state==State::Joining || state==State::Leaving) &&
         std::chrono::steady_clock::now()>=deadline)
     {
         Fail("服务器响应超时");

@@ -613,7 +613,8 @@ bool DrawMenu(int& choice)
     }
     if (multiplayer)
     {
-        if (Button(badgeX,56,240,55,"更换服务器",false,true,active)) { EditServer(); return false; }
+        // 选山页切换同一地址下的游戏服，IP 和端口放入连接设置。
+        if (DrawRealmSwitch(badgeX,active)) { return false; }
     }
     else
     {

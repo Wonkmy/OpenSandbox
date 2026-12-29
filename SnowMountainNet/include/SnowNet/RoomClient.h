@@ -4,13 +4,16 @@
 
 namespace snow::net
 {
-enum class State { Offline, Connecting, Lobby, Joining, InRoom, Leaving, Reconnecting };
+enum class State { Offline, Connecting, RealmList, Selecting, Lobby, Joining, InRoom, Leaving, Reconnecting };
 
 // 游戏和命令行共用。每帧调用 Update，不等待服务器回包。
 class RoomClient
 {
 public:
     bool Connect(const char* ip,std::uint16_t port=defaultPort);
+    const std::vector<RealmInfo>& Realms() const { return realms; }
+    std::uint8_t RealmId() const { return realm; }
+    bool SelectRealm(std::uint8_t id);
     bool Join(int mountain,int room,std::string_view nickname,const Appearance& look={});
     // 兼容只指定山脉的旧调用，默认加入该山的 01 号房。
     bool Join(int mountain,std::string_view nickname) { return Join(mountain,0,nickname); }
@@ -42,6 +45,8 @@ private:
     Transport network;
     State state=State::Offline;
     // Counts counts{}; // 总人数从房间列表求和，避免维护两份状态。
+    std::vector<RealmInfo> realms;
+    std::uint8_t realm=0;
     RoomDirectory rooms;
     std::uint8_t mountain=lobby;
     std::uint8_t room=lobby;

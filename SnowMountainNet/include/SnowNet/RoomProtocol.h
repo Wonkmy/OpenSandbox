@@ -50,7 +50,13 @@ struct RoomWorld
 };
 inline constexpr std::uint32_t warningMs=4000;
 inline constexpr std::array<std::uint32_t,mountainCount> hazardDurationMs={0,0,3800,10000,13000};
-enum class Op : std::uint8_t { Counts=1, Join, Roster, Leave, Rejected, World, Resume };
+// 游戏服编号来自配置，不用列表顺序定位。0 表示尚未选服。
+struct RealmInfo
+{
+    std::uint8_t id=0;
+    std::string name;
+};
+enum class Op : std::uint8_t { Counts=1, Join, Roster, Leave, Rejected, World, Resume, Realms, SelectRealm };
 enum class Rejection : std::uint8_t { Full=1, BadRoom, BadName, Expired };
 // 单座山总人数可能超过 255。
 using Counts=std::array<std::uint16_t,mountainCount>;
@@ -58,6 +64,8 @@ using Counts=std::array<std::uint16_t,mountainCount>;
 struct Message
 {
     Op op;
+    std::uint8_t realm=0;
+    std::vector<RealmInfo> realms;
     // Counts counts{}; // 旧协议仅包含五个总人数。
     RoomDirectory rooms;
     std::uint8_t mountain=lobby;

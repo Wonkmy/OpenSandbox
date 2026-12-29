@@ -34,7 +34,7 @@ bool Transport::Open(std::uint16_t listenPort,std::size_t capacity)
         enet_deinitialize();
         return false;
     }
-    // v7 名单上限 43 + 255 * (4 + 1 + 8 + 1 + 48) 字节，仍在 16 KiB 内。
+    // v8 名单上限 44 + 255 * (4 + 1 + 8 + 1 + 48)，游戏服列表最多 6 + 255 * 50，均小于 16 KiB。
     // host->maximumPacketSize=512;
     // host->maximumWaitingData=16*1024;
     host->maximumPacketSize=16*1024;

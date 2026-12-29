@@ -26,7 +26,7 @@ void LeaveOnlineRoom(bool loadFailed=false);
 void ShutdownMultiplayer();
 
 bool PickingOnlineMountain();
-void EditServer();
+bool DrawRealmSwitch(float x,bool active);
 void BrowseRooms();
 void DrawRoomEntry(int choice);
 const char* MountainPopulation(int id);

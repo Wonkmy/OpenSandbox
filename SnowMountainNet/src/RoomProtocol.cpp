@@ -14,7 +14,8 @@ namespace snow::net
 // static constexpr std::uint8_t version=4;
 // static constexpr std::uint8_t version=5; // v6 不再传定时快门时间。
 // static constexpr std::uint8_t version=6; // v7 名单附带本人的重连凭据。
-static constexpr std::uint8_t version=7;
+// static constexpr std::uint8_t version=7; // v8 先选游戏服，再收该服的房间目录。
+static constexpr std::uint8_t version=8;
 
 // 普通移动包 39 字节，三脚架只附加位置和朝向共 20 字节。
 static constexpr std::size_t motionBytes=39;
@@ -123,7 +124,8 @@ bool ValidNickname(std::string_view name)
 // 整数按高字节在前写入，不在网络上传输编译器对齐后的 C++ 结构体。
 Bytes Encode(const Message& msg)
 {
-    Bytes data={'S','M',version,static_cast<std::uint8_t>(msg.op)};
+    // 可靠通道的第 5 字节是游戏服编号，未选服连接只能接收公开服名。
+    Bytes data={'S','M',version,static_cast<std::uint8_t>(msg.op),msg.realm};
     auto putId=[&](std::uint32_t id)
     {
         for (int shift=24;shift>=0;shift-=8) { data.push_back(static_cast<std::uint8_t>(id>>shift)); }
@@ -135,6 +137,18 @@ Bytes Encode(const Message& msg)
     };
     switch (msg.op)
     {
+    case Op::Realms:
+        if (msg.realms.empty() || msg.realms.size()>255) { return {}; }
+        data.push_back(static_cast<std::uint8_t>(msg.realms.size()));
+        for (const auto& info:msg.realms)
+        {
+            if (!info.id || !ValidNickname(info.name)) { return {}; }
+            data.push_back(info.id);
+            data.push_back(static_cast<std::uint8_t>(info.name.size()));
+            data.insert(data.end(),info.name.begin(),info.name.end());
+        }
+        break;
+    case Op::SelectRealm: break;
     case Op::Counts:
         // data.insert(data.end(),msg.counts.begin(),msg.counts.end());
         // 大厅仅收到各房间人数与上限，不包含其他玩家的身份信息。
@@ -192,9 +206,11 @@ Bytes Encode(const Message& msg)
 
 bool Decode(const Bytes& data,Message& msg)
 {
-    if (data.size()<4 || data[0]!='S' || data[1]!='M' || data[2]!=version) { return false; }
+    if (data.size()<5 || data[0]!='S' || data[1]!='M' || data[2]!=version) { return false; }
     msg=Message{static_cast<Op>(data[3])};
-    std::size_t pos=6;
+    msg.realm=data[4];
+    if ((msg.op==Op::Realms)!=(msg.realm==0)) { return false; }
+    std::size_t pos=7;
     auto getId=[&]()
     {
         std::uint32_t id=0;
@@ -210,6 +226,25 @@ bool Decode(const Bytes& data,Message& msg)
     };
     switch (msg.op)
     {
+    case Op::Realms:
+    {
+        if (data.size()<6 || !data[5]) { return false; }
+        std::array<bool,256> seen{};
+        pos=6;
+        for (int i=0;i<data[5];++i)
+        {
+            if (data.size()-pos<2) { return false; }
+            auto id=data[pos++],length=data[pos++];
+            if (!id || seen[id] || length>data.size()-pos) { return false; }
+            std::string name(data.begin()+pos,data.begin()+pos+length);
+            if (!ValidNickname(name)) { return false; }
+            msg.realms.push_back({id,name});
+            seen[id]=true;
+            pos+=length;
+        }
+        return pos==data.size();
+    }
+    case Op::SelectRealm: return data.size()==5;
     case Op::Counts:
     {
         /* 旧版固定五个计数，现按每座山自己的房间数解析。
@@ -217,7 +252,7 @@ bool Decode(const Bytes& data,Message& msg)
         std::copy(data.begin()+4,data.end(),msg.counts.begin());
         return *std::max_element(msg.counts.begin(),msg.counts.end())<=roomCapacity;
         */
-        pos=4;
+        pos=5;
         for (auto& list:msg.rooms)
         {
             if (pos>=data.size()) { return false; }
@@ -235,24 +270,24 @@ bool Decode(const Bytes& data,Message& msg)
         return pos==data.size();
     }
     case Op::Resume:
-        if (data.size()!=26 || data[4]>=mountainCount || data[5]==lobby) { return false; }
-        msg.mountain=data[4];
-        msg.room=data[5];
+        if (data.size()!=27 || data[5]>=mountainCount || data[6]==lobby) { return false; }
+        msg.mountain=data[5];
+        msg.room=data[6];
         msg.self=getId();
         for (auto& part:msg.ticket) { part=getId(); }
         return msg.self && msg.ticket!=ResumeTicket{};
     case Op::Join:
         // 旧布局 msg.room=data[4]，昵称从第 5 字节偏移开始。
-        if (data.size()<14 || data.size()>14+48 || !readLook(6,msg.look)) { return false; }
-        msg.mountain=data[4];
-        msg.room=data[5];
-        // 原昵称从偏移 6 开始，v5 前置四款式和四色号。
-        msg.name.assign(data.begin()+14,data.end());
+        if (data.size()<15 || data.size()>15+48 || !readLook(7,msg.look)) { return false; }
+        msg.mountain=data[5];
+        msg.room=data[6];
+        // v5 在昵称前放款式和色号，v8 新增一个服号字节。
+        msg.name.assign(data.begin()+15,data.end());
         return true; // 具体房间号和昵称由服务器判断，便于返回拒绝原因。
-    case Op::Leave: return data.size()==4;
+    case Op::Leave: return data.size()==5;
     case Op::Rejected:
-        if (data.size()!=5 || data[4]<1 || data[4]>static_cast<std::uint8_t>(Rejection::Expired)) { return false; }
-        msg.reason=static_cast<Rejection>(data[4]);
+        if (data.size()!=6 || data[5]<1 || data[5]>static_cast<std::uint8_t>(Rejection::Expired)) { return false; }
+        msg.reason=static_cast<Rejection>(data[5]);
         return true;
     case Op::World:
     case Op::Roster: break;
@@ -260,9 +295,9 @@ bool Decode(const Bytes& data,Message& msg)
     }
 
     // 旧版名单只携带一个下标，现须同时核对山脉和房号。
-    if (data.size()<23 || data[4]>=mountainCount || data[5]==lobby) { return false; }
-    msg.mountain=data[4];
-    msg.room=data[5];
+    if (data.size()<24 || data[5]>=mountainCount || data[6]==lobby) { return false; }
+    msg.mountain=data[5];
+    msg.room=data[6];
     auto& world=msg.world;
     world.ms=getId();
     world.hazardMs=getId();
