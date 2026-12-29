@@ -9,8 +9,10 @@ struct FieldHazard
     float wait=13,elapsed=0,strength=0;
     Vector3 center{},uphill{};
     bool exposed=false,hit=false;
+    unsigned int stamp=0; // 同一场落石重收环境数据时不重复扣体力。
 };
 
+int HazardSite(const ClimbSession& play);
 void UpdateHazard(ClimbSession& play,float dt);
 void ApplyExposure(FieldHazard& hazard);
 void DrawHazardNotice(const FieldHazard& hazard);

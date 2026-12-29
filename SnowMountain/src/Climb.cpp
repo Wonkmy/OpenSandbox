@@ -41,7 +41,13 @@ Climb run;
 // 每局从上午九点出发，八分钟走完一天。暂停、背包和标记界面冻结游戏时间。
 float GameHour()
 {
+    // 多人只看房间时钟，run.seconds 继续记录个人用时。
+    if (multiplayer) { return float(std::fmod(9.+OnlineSeconds()*(24./480.),24.)); }
     return fmodf(9.f + run.seconds * (24.f / 480.f), 24.f);
+}
+float AirTemperature(float altitude,float cloud,float snow,float night)
+{
+    return Lerp(16.f-mountain,profiles[mountain].topTemp,altitude)-2*cloud-3*snow-7.f*night;
 }
 int bestTimes[5]={};
 bool reached[5]={};
@@ -314,8 +320,8 @@ void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
     float tired=1-Smooth(0,40,run.energy);
     float chilled=1-Smooth(32,36,run.temp);
     float storm=Clamp(.55f*wind+.30f*snow+.15f*climate.y,0,1);
-    run.air=Lerp(16.f-mountain,profiles[mountain].topTemp,altitude)
-        -2*climate.x-3*snow-7.f*night;
+    // 原气温公式移到 AirTemperature，方便后台窗口同样刷新气温而不处理输入。
+    run.air=AirTemperature(altitude,climate.x,snow,night);
 
     // 低体力、失温与风雪共同影响行进。限制叠加惩罚，仍能慢走到火堆。
     run.pace=fmaxf(.45f,(1-loadSlow*weight)*(1-.19f*tired-.21f*chilled)

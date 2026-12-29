@@ -33,7 +33,7 @@ bool Transport::Open(std::uint16_t listenPort,std::size_t capacity)
         enet_deinitialize();
         return false;
     }
-    // 旧六人房限制为 512 字节。最大名单为 10 + 255 * (4 + 1 + 1 + 48) 字节。
+    // 旧六人房限制为 512 字节。最大名单为 27 + 255 * (4 + 1 + 1 + 48) 字节。
     // host->maximumPacketSize=512;
     // host->maximumWaitingData=16*1024;
     host->maximumPacketSize=16*1024;
@@ -105,6 +105,13 @@ bool Transport::Send(Peer peer,const Bytes& bytes,bool realtime)
         return false;
     }
     return true;
+}
+
+std::uint32_t Transport::RoundTripMs() const
+{
+    // 只有客户端调用。尚未收到确认包时不用 ENet 的默认延时。
+    if (!host || !host->peerCount || !host->peers[0].lastReceiveTime) { return 0; }
+    return host->peers[0].roundTripTime;
 }
 
 void Transport::Flush()

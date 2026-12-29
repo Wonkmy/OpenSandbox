@@ -17,6 +17,8 @@ public:
     bool Leave();
     void SendMotion(Motion pose);
     const std::vector<Motion>& Movements() const { return movements; }
+    const RoomWorld& World() const { return world; }
+    double WorldSeconds() const;
     void Update();
     void Disconnect();
 
@@ -40,7 +42,10 @@ private:
     std::vector<Member> members;
     std::vector<Motion> movements;
     std::string error;
-    std::chrono::steady_clock::time_point deadline{};
+    std::chrono::steady_clock::time_point deadline{},clockAnchor{};
+    RoomWorld world{};
+    double anchorSeconds=0,correction=0;
+    void SyncWorld(const RoomWorld& sample);
 
     void WaitForReply(State pending);
     bool Receive(const Bytes& bytes);

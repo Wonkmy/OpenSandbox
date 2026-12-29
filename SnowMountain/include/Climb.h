@@ -64,6 +64,7 @@ extern int markPage;
 
 float Weight(const int* items);
 float GameHour();
+float AirTemperature(float altitude,float cloud,float snow,float night);
 float AltitudeAt(float x,float z,float footY);
 float TravelCost(float x,float z,Marker p);
 bool SaveProgress();

@@ -205,7 +205,8 @@ void ClimbSession::TravelTo(int index)
         run.resting=false;
         run.camping=false;
         trip.campTime=trip.fireTime=0;
-        hazard={}; // 原地点的落石和湖风不跟随传送。
+        // 单机原地点的灾害不跟随传送。联机仍从房间取落点，保留本次受击记录。
+        if (!multiplayer) { hazard={}; }
         trip.event=-1;
         trip.atEvent=false;
         restFade=0;
@@ -367,34 +368,53 @@ void ClimbSession::HandleControls()
 
 void ClimbSession::UpdateWeather(float dt)
 {
-    cycle+=dt;
+    // 单机沿用个人计时。多人进入、重试或暂停时都直接读房间时钟。
+    if (multiplayer) { cycle=float(OnlineSeconds()); }
+    else { cycle+=dt; }
     const int order[]={0,1,2,3,1};
     mode=manual>=0?manual:order[int(cycle/26)%5];
     // float altitude=screen==Menu?.77f:AltitudeFraction(z);
     altitude=screen==Menu?.77f:AltitudeAt(x,z,run.footY);
     float snowline=profiles[mountain].snow;
     snowAmount=Smooth(snowline-.15f,snowline+.12f,altitude);
-    Vector3 targetClimate=climates[mode];
+    // 日照与天气独立。先计算当前日照，保证雨雪过渡也使用同一时刻的气温。
+    float phase=((screen==Menu?12.f:GameHour())-6.f)*PI/12.f;
+    daylightFactor=Smooth(-.24f,.28f,sinf(phase));
+    Vector3 front=climates[mode];
+    rainfall=0;
+    if (multiplayer)
+    {
+        // 切换天气时按同一时间曲线渐变，不依赖本机帧率和加入时间。
+        int stage=int(cycle/26);
+        int previous=stage?order[(stage-1)%5]:mode;
+        front=Vector3Lerp(climates[previous],front,Smooth(0,7,fmodf(cycle,26.f)));
+        float shower=Smooth(.16f,.84f,front.y);
+        float air=AirTemperature(altitude,front.x,0,1-daylightFactor);
+        snowAmount=fmaxf(snowAmount,shower*(1-Smooth(-1,2,air)));
+        rainfall=shower*(1-Smooth(0,.1f,snowAmount));
+        cloudDrift=cycle*.11f;
+    }
+    Vector3 targetClimate=front;
     if (manual<0)
     {
         // 天气周期保留短时变化，海拔决定基础风力、低云和降雪。
         float summit=Smooth(snowline-.09f,1,altitude);
         float woodsFog=mountain==0?.061f:.009f;
-        targetClimate.x=Clamp(.08f+.31f*climates[mode].x+.57f*summit,0,1);
-        targetClimate.y=(1-snowAmount)*(woodsFog+.045f*climates[mode].y)
-            +snowAmount*(.045f+.17f*climates[mode].y+.35f*summit);
-        targetClimate.z=.036f+.19f*altitude+.13f*climates[mode].z+.61f*summit;
+        targetClimate.x=Clamp(.08f+.31f*front.x+.57f*summit+.28f*rainfall,0,1);
+        targetClimate.y=(1-snowAmount)*(woodsFog+.045f*front.y)
+            +snowAmount*(.045f+.17f*front.y+.35f*summit);
+        targetClimate.z=.036f+.19f*altitude+.13f*front.z+.61f*summit;
     }
     // else { snowAmount=1; } // 旧版手动选晴天在溪边也会飘雪，任意海拔预览仅留给暴风雪。
     else if (manual==3) { snowAmount=1; }
-    climate=Vector3Lerp(climate,targetClimate,1-expf(-dt*(manual<0?.29f:1.25f)));
-    float gust=.86f+.1f*sinf(time*1.54f)+.04f*sinf(time*3.81f);
+    climate=multiplayer?targetClimate:Vector3Lerp(climate,targetClimate,1-expf(-dt*(manual<0?.29f:1.25f)));
+    float skyTime=multiplayer?cycle:time;
+    float gust=.86f+.1f*sinf(skyTime*1.54f)+.04f*sinf(skyTime*3.81f);
     wind=climate.z*gust;
-    weather={time,climate.x,climate.y,wind*snowAmount};
-    // 日照与天气独立。日出和日落各持续约两小时游戏时间。
-    float phase=((screen==Menu?12.f:GameHour())-6.f)*PI/12.f;
-    daylightFactor=Smooth(-.24f,.28f,sinf(phase));
+    weather={skyTime,climate.x,climate.y,wind*snowAmount};
     skySun=sun*sinf(phase)+Vector3{-.43f,0,.62f}*(cosf(phase)/hypotf(.43f,.62f));
+    // 原先只在攀登时计算气温；多人切窗口、读图时也显示当前环境。
+    if (multiplayer) { run.air=AirTemperature(altitude,climate.x,weather.w,1-daylightFactor); }
 }
 
 // 每次只走一小步。脚下取可达的最高面，身体另查岩壁和洞顶，不能从洞底吸到上层。
@@ -584,6 +604,8 @@ float ClimbSession::Update()
     if (multiplayer && screen==Climbing && !IsWindowFocused())
     {
         moving=false;
+        UpdateWeather(0);
+        UpdateHazard(*this,0);
         flat={sinf(yaw),0,-cosf(yaw)};
         UpdateFootstepsAndCamera(0,0);
         return 0;
@@ -595,9 +617,11 @@ float ClimbSession::Update()
     time+=dt;
     HandleControls();
     UpdateWeather(dt);
-    if (!multiplayer) { UpdateHazard(*this,dt); }
+    // 之前多人跳过灾害。现在同步事件，个人的体温和负重规则仍只在单机执行。
+    // if (!multiplayer) { UpdateHazard(*this,dt); }
+    UpdateHazard(*this,dt);
     driftTime+=dt*wind;
-    cloudDrift+=dt*weather.w;
+    if (!multiplayer) { cloudDrift+=dt*weather.w; }
     float moved=MovePlayer(dt);
     moving=moved>.00001f;
     // 探索跟随实际落脚点，不依赖玩家是否打开地图。滑坠途中不揭开沿途地形。
@@ -623,7 +647,11 @@ void ClimbSession::HandleAction(ClimbAction action,int choice)
     if (action==ClimbAction::ReturnToMenu)
     {
         EndMapExploration();
-        if (multiplayer) { LeaveOnlineRoom(screen==Menu); }
+        if (multiplayer)
+        {
+            LeaveOnlineRoom(screen==Menu);
+            cloudDrift=0; // 房间的云层位置不带回单机。
+        }
         if (run.trial || multiplayer)
         {
             CurrentMarks().clear();

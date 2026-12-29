@@ -11,6 +11,9 @@ out vec4 color;
 uniform sampler2D snowTex,snowN,stoneTex,stoneN,depthTex;
 uniform vec3 eye,sun;
 uniform vec3 lampDirection;
+uniform int partyCount;
+uniform vec4 partyLights[5]; // 队友头灯位置和渐变亮度
+uniform vec3 partyDirs[5];
 uniform vec4 weather; // 时间、阴云、雾、风雪
 uniform mat4 lightVP,ridgeVP;
 uniform vec3 forestGrid; // 透光图每行层数、最低高度、层间距倒数
@@ -711,6 +714,22 @@ void main(){
         float diffuse=.28+.72*max(dot(n,v),0.);
         vec3 reflected=sqrt(max(base,vec3(.012)))*vec3(1.,.96,.84);
         c+=reflected*cone*falloff*diffuse*1.55*max(vec3(0.),1.-c);
+    }
+    // 队友的光锥以对方额头为原点。先按距离剔除，多灯重叠时压住高光。
+    if(partyCount>0 && kind!=4 && dist<112.){
+        float illumination=0.;
+        for(int i=0;i<partyCount;i++){
+            vec3 ray=pos-partyLights[i].xyz;
+            float d2=dot(ray,ray);
+            if(d2>1024. || d2<.04) continue;
+            vec3 dir=ray*inversesqrt(d2);
+            float aim=dot(dir,partyDirs[i]);
+            if(aim<=.86) continue;
+            float cone=.35*smoothstep(.86,.975,aim)+.65*smoothstep(.946,.995,aim);
+            float falloff=(1.-smoothstep(18.,32.,sqrt(d2)))/(1.+.0045*d2);
+            illumination+=partyLights[i].w*cone*falloff*(.28+.72*max(dot(n,-dir),0.));
+        }
+        c+=sqrt(max(base,vec3(.012)))*vec3(1.,.96,.84)*min(1.55*illumination,1.65)*max(vec3(0.),1.-c);
     }
     // 直接给地形片元着色，箭头随坡面起伏，不会悬空或与地面争抢深度。
     // 密草会盖住地面，引导仪开启时也在叶片上延续同一处投影。

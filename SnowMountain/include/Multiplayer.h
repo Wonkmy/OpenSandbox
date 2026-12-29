@@ -3,6 +3,9 @@
 
 struct MountainScene;
 struct ClimbSession;
+namespace snow::net { struct RoomWorld; }
+double OnlineSeconds();
+const snow::net::RoomWorld& OnlineWorld();
 int OnlineSpawnSlot();
 void UpdateRoomPlayers(const ClimbSession& play);
 Font RoomNameFont();

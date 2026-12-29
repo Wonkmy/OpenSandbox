@@ -29,9 +29,10 @@ struct Remote
     ClimberPose pose;
     double received=0;
     bool relocate=false;
+    std::uint8_t shutter=0;
 };
 std::vector<Remote> others;
-double nextSend=0,lastFrame=0;
+double nextSend=0,lastFrame=0,nextSiteCheck=0;
 std::uint8_t lastSegment=0;
 
 Vector3 Position(const Motion& p) { return {p.x,p.y,p.z}; }
@@ -71,6 +72,7 @@ void PushSample(Remote& player,const Motion& motion,double now)
         player.pose.feet=Position(motion);
         player.pose.yaw=motion.yaw;
         player.pose.pitch=motion.pitch;
+        player.shutter=motion.shutter;
     }
     if (samples.size()>=12) { samples.erase(samples.begin()); }
     samples.push_back({motion,time});
@@ -90,6 +92,7 @@ void Animate(Remote& player,double now,float dt)
         pose.feet=Position(samples.front().motion);
         pose.yaw=samples.front().motion.yaw;
         pose.pitch=samples.front().motion.pitch;
+        player.shutter=samples.front().motion.shutter;
         player.relocate=false;
     }
     // 短时丢包先停步，长时间无样本则隐去；退房由可靠名单即时移除。
@@ -102,7 +105,19 @@ void Animate(Remote& player,double now,float dt)
     float t=span>0?Clamp(float(now-a.time)/span,0,1):0;
     Vector3 segment=Position(b.motion)-Position(a.motion);
     Vector3 target=Position(a.motion)+segment*t;
-    Gait gait=t<.5f?a.motion.gait:b.motion.gait;
+    const auto& action=t<.5f?a.motion:b.motion;
+    Gait gait=action.gait;
+    // 相机举放和头灯使用与身体相同的插值时刻。快门按序号触发一次，不重放旧照片。
+    float lift=Lerp(float(a.motion.camera),float(b.motion.camera),t)/255.f;
+    pose.camera=Lerp(pose.camera,lift,1-expf(-dt*32));
+    pose.zoom=Lerp(pose.zoom,action.zoom/255.f,1-expf(-dt*16));
+    pose.lamp=Lerp(pose.lamp,action.lamp?1.f:0.f,1-expf(-dt*26));
+    pose.flash=fmaxf(0,pose.flash-dt*6);
+    if (player.shutter!=action.shutter)
+    {
+        player.shutter=action.shutter;
+        pose.flash=1;
+    }
     if (now>b.time && span>.01f && gait!=Gait::Idle)
     {
         // 最多预测 60 毫秒，随后停在最后的可信位置附近，不无限延长移动。
@@ -140,7 +155,7 @@ void Animate(Remote& player,double now,float dt)
 void ClearClimbers()
 {
     others.clear();
-    nextSend=lastFrame=0;
+    nextSend=lastFrame=nextSiteCheck=0;
 }
 
 void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play)
@@ -160,6 +175,16 @@ void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play)
         pose.x=play.x; pose.y=run.footY; pose.z=play.z;
         pose.yaw=std::remainder(play.yaw,2*PI);
         pose.pitch=play.pitch;
+        pose.lamp=run.lampOn && screen!=Result;
+        pose.camera=static_cast<std::uint8_t>(play.cameraLift*255.f+.5f);
+        pose.shutter=play.shutter;
+        pose.zoom=static_cast<std::uint8_t>((trip.zoom-1)*85.f+.5f);
+        // 岩壁搜索比普通位置同步慢一些即可，避免每包重复查询周围地形。
+        if (now>=nextSiteCheck)
+        {
+            nextSiteCheck=now+.25;
+            pose.site=static_cast<std::uint8_t>(HazardSite(play));
+        }
         if (screen==Climbing && !IsWindowMinimized() && play.moving)
         {
             pose.gait=run.falling?Gait::Slide:run.sprint>.5f?Gait::Run:Gait::Walk;
@@ -196,6 +221,60 @@ void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play)
             FloorAt(foot.x,foot.z,foot.y+.35f,pose.ground,slope) && fabsf(pose.ground-foot.y)<.35f;
         pose.slope=Vector3Lerp(pose.slope,pose.grounded?Vector3ClampValue(slope,0,1.65f):Vector3{},1-expf(-dt*16));
     }
+}
+
+// 默认六人房最多有五盏队友灯。扩容房间只将最近的五盏投到地形，远处灯珠仍显示。
+static constexpr int maxLamps=5;
+static int lampCount=0;
+static Vector4 origins[maxLamps];
+static Vector3 directions[maxLamps];
+
+void ApplyClimberLights(Shader shader,Vector3 eye)
+{
+    lampCount=0;
+    float distances[maxLamps]{};
+    for (const auto& player:others)
+    {
+        const auto& p=player.pose;
+        float power=p.lamp*p.alpha;
+        if (power<.01f) { continue; }
+        Vector3 dir={sinf(p.yaw)*cosf(p.pitch),sinf(p.pitch),-cosf(p.yaw)*cosf(p.pitch)};
+        // 从额头向前投射，使用平滑后的脚底和视角，避免走跑时光斑随头部起伏跳动。
+        Vector3 at=p.feet+Vector3{0,1.72f-.18f*p.slide,0}+dir*.17f;
+        float d=Vector3DistanceSqr(eye,at);
+        if (d>=80*80 || (lampCount==maxLamps && d>=distances[maxLamps-1])) { continue; }
+        int i=std::min(lampCount,maxLamps-1);
+        while (i>0 && d<distances[i-1])
+        {
+            distances[i]=distances[i-1];
+            origins[i]=origins[i-1];
+            directions[i]=directions[i-1];
+            --i;
+        }
+        distances[i]=d;
+        origins[i]={at.x,at.y,at.z,power*(1-Smooth(62,80,sqrtf(d)))};
+        directions[i]=dir;
+        lampCount=std::min(lampCount+1,maxLamps);
+    }
+    SetShaderValue(shader,GetShaderLocation(shader,"partyCount"),&lampCount,SHADER_UNIFORM_INT);
+    if (!lampCount) { return; }
+    SetShaderValueV(shader,GetShaderLocation(shader,"partyLights[0]"),origins,SHADER_UNIFORM_VEC4,lampCount);
+    SetShaderValueV(shader,GetShaderLocation(shader,"partyDirs[0]"),directions,SHADER_UNIFORM_VEC3,lampCount);
+}
+
+float ClimberLightAt(Vector3 point)
+{
+    float power=0;
+    for (int i=0;i<lampCount;i++)
+    {
+        Vector4 at=origins[i];
+        Vector3 ray=point-Vector3{at.x,at.y,at.z};
+        float d=Vector3Length(ray);
+        if (d<1 || d>=32) { continue; }
+        float cone=Smooth(.86f,.98f,Vector3DotProduct(ray/d,directions[i]));
+        power+=at.w*cone*(1-Smooth(18,32,d))/(1+.0045f*d*d);
+    }
+    return fminf(power,1);
 }
 
 // 用观察者的右轴与上轴构造世界空间文字，保持朝向和屏幕字号，仍由山体深度遮挡。

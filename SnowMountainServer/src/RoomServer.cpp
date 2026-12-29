@@ -69,6 +69,12 @@ void RoomServer::Remove(Peer peer)
     network.Drop(peer);
 }
 
+std::uint32_t RoomServer::Room::ElapsedMs() const
+{
+    auto age=std::chrono::steady_clock::now()-started;
+    return static_cast<std::uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(age).count());
+}
+
 void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
 {
     auto& session=sessions[peer];
@@ -84,7 +90,20 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
         // 和每秒 8 次的进退房请求分开限流。服务器只认当前连接占用的房间及 ID。
         Motion pose;
         if (session.room==lobby || ++session.updates>40 || !DecodeMotion(data,pose) || pose.id!=session.player.id) { return; }
-        const auto& room=rooms[session.mountain][session.room];
+        auto& room=rooms[session.mountain][session.room];
+        // 服务器不读取地形。只从符合条件的玩家脚下选一个事件，落点取本次同步的位置。
+        auto duration=hazardDurationMs[session.mountain];
+        if (duration && pose.site && (session.mountain==2 || pose.site==1))
+        {
+            auto ms=room.ElapsedMs();
+            if (ms>=room.nextHazard)
+            {
+                room.world={ms,ms,pose.x,pose.z,pose.site};
+                // 同房只保留一场灾害，结束后间隔 55～92 秒，发起者离房不取消。
+                room.nextHazard=ms+warningMs+duration+(55+(ms/100+pose.id)%38)*1000;
+                room.lastSync=0;
+            }
+        }
         for (Peer other:room.peers)
         {
             if (other!=peer) { network.Send(other,data,true); }
@@ -128,6 +147,14 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
             for (Peer occupant:room.peers) { used[sessions[occupant].player.slot]=true; }
             session.player.slot=static_cast<std::uint8_t>(std::find(used.begin(),used.end(),false)-used.begin());
             session.player.name=request.name;
+            // 空房重新开局才重置时间。后来者、重试和更换首位玩家都不重置。
+            if (room.peers.empty())
+            {
+                room.started=now;
+                room.world={};
+                room.nextHazard=13000;
+                room.lastSync=0;
+            }
             room.peers.push_back(peer);
             room.changed=true;
             refreshLobby=true;
@@ -185,6 +212,8 @@ void RoomServer::Publish()
             Message roster{Op::Roster};
             roster.mountain=static_cast<std::uint8_t>(i);
             roster.room=static_cast<std::uint8_t>(index);
+            room.world.ms=room.ElapsedMs();
+            roster.world=room.world;
             for (Peer peer:recipients) { roster.members.push_back(sessions[peer].player); }
             for (Peer peer:recipients)
             {
@@ -195,6 +224,34 @@ void RoomServer::Publish()
     }
     // 刷新移至 Update 末尾，和本轮的移动包一起提交。
     // network.Flush();
+}
+
+// 每秒校时一次，灾害预警在下一次巡检立即广播。普通移动包不触发全服遍历。
+void RoomServer::PublishWorlds()
+{
+    auto now=std::chrono::steady_clock::now();
+    if (now<nextWorldCheck) { return; }
+    nextWorldCheck=now+std::chrono::milliseconds(100);
+    for (int i=0;i<mountainCount;++i)
+    {
+        for (std::size_t j=0;j<rooms[i].size();++j)
+        {
+            auto& room=rooms[i][j];
+            if (room.peers.empty()) { continue; }
+            auto ms=room.ElapsedMs();
+            if (ms-room.lastSync<1000) { continue; }
+            room.lastSync=ms;
+            auto& world=room.world;
+            if (world.site && ms-world.hazardMs>=warningMs+hazardDurationMs[i]) { world={}; }
+            world.ms=ms;
+            Message msg{Op::World};
+            msg.mountain=static_cast<std::uint8_t>(i);
+            msg.room=static_cast<std::uint8_t>(j);
+            msg.world=world;
+            auto data=Encode(msg);
+            for (Peer peer:room.peers) { network.Send(peer,data); }
+        }
+    }
 }
 
 bool RoomServer::Update()
@@ -221,6 +278,7 @@ bool RoomServer::Update()
         else if (event.type==Event::Received) { Handle(peer,event.bytes,event.realtime); }
     }
     Publish();
+    PublishWorlds();
     // 没有进退房时 Publish 会直接返回，移动包也应在本轮发出。
     network.Flush();
     return true;

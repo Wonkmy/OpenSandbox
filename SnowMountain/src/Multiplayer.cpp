@@ -51,7 +51,7 @@ void LoadOnlineFont()
     if (!fontBytes) { return; }
     std::vector<int> chars;
     for (int i=0;i<uiFont.glyphCount;++i) { chars.push_back(uiFont.glyphs[i].value); }
-    for (char32_t ch:U"房号闲彼名免好务器址端昵称符粘者己申其他据联致")
+    for (char32_t ch:U"房号闲彼名免好务器址端昵称符粘者己申其他据联致同步岸阵雨")
     {
         if (ch) { chars.push_back(int(ch)); }
     }
@@ -244,6 +244,9 @@ void ExitMultiplayer(int& choice)
     multiplayer=false;
     choice=singleChoice;
 }
+
+double OnlineSeconds() { return client.WorldSeconds(); }
+const snow::net::RoomWorld& OnlineWorld() { return client.World(); }
 
 int OnlineSpawnSlot()
 {

@@ -10,10 +10,13 @@ struct ClimberPose
     Vector3 feet{},direction{},slope{};
     float ground=0;
     bool grounded=false;
+    float camera=0,zoom=0,flash=0,lamp=0;
     float yaw=0,pitch=0,step=0,walk=0,sprint=0,slide=0,alpha=0,breath=0;
 };
 
 void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play);
 void ClearClimbers();
+void ApplyClimberLights(Shader shader,Vector3 eye);
+float ClimberLightAt(Vector3 point);
 void DrawClimbers(const ClimbSession& play,Camera3D view,Vector3 lamp,int& triangles,int& vertices);
 int DrawClimberModel(const ClimberPose& pose,const ClimbSession& play,Vector3 lamp,float distance);

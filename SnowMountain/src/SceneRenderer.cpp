@@ -65,6 +65,7 @@ static void ApplySceneUniforms(const ClimbSession& play,Vector3 beam,Vector4 gro
     SetShaderValue(world.land,GetShaderLocation(world.land,"floraMotion"),&floraMotion,SHADER_UNIFORM_VEC4);
     SetShaderValue(world.land,GetShaderLocation(world.land,"floraTrail"),&play.floraTrail,SHADER_UNIFORM_VEC2);
     SetShaderValue(world.land,GetShaderLocation(world.land,"lampDirection"),&beam,SHADER_UNIFORM_VEC3);
+    if (multiplayer) { ApplyClimberLights(world.land,play.camera.position); }
     SetShaderValue(world.land,GetShaderLocation(world.land,"groundArrow"),&groundArrow,SHADER_UNIFORM_VEC4);
     SetShaderValue(world.land,GetShaderLocation(world.land,"guideHeight"),&guideHeight,SHADER_UNIFORM_FLOAT);
 }
@@ -249,6 +250,7 @@ static ClimbAction DrawClimbOverlay(ClimbSession& play,float dt,bool showGroundG
             weatherIcon=play.snowAmount>.1f?SnowIcon:
                 (play.climate.y>.052f?FogIcon:play.climate.x>.3f?CloudIcon:SunIcon);
         }
+        if (play.rainfall>.06f) { skyName="阵雨"; weatherIcon=CloudIcon; }
         // 天气信息已合并至右上角图标面板。
         // Box(25,210,333,43,ink);
         // Label(42,220,TextFormat("%s  /  %s    气温 %.1f C",skyName,manual<0?"自动天气":"固定天气",run.air),19);
@@ -392,7 +394,9 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
         triangles+=4*(9+9*7);
     }
     DrawWilderness(play,view,triangles);
-    int snowQuads=Snowfall(view,world.flake,play.time,dt,play.wind,play.weather.z,play.snowAmount,play.daylightFactor,triangles);
+    // 背包或菜单只暂停本人的移动，房间风雪仍继续飘动。
+    float snowDt=multiplayer?fminf(GetFrameTime(),.05f):dt;
+    int snowQuads=Snowfall(view,world.flake,play.weather.x,snowDt,play.wind,play.weather.z,play.snowAmount,play.daylightFactor,triangles);
     // triangles+=2*snowQuads; // 总面数按筛选前雪粒计，实际提交在 GL 调用中统计。
     EndMode3D();
     EndSceneStats();
@@ -412,7 +416,11 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
     EndRenderTimer();
 
     // 从后处理完成的画面拍照，随后叠加操作界面和最上层调试面板。
-    if (shoot) { Photograph(play.x,play.z); }
+    if (shoot)
+    {
+        Photograph(play.x,play.z);
+        if (multiplayer) { ++play.shutter; }
+    }
     if (play.cameraLift>0) { DrawHeldCamera(play,rw,rh,shoot); }
     ClimbAction action=DrawClimbOverlay(play,dt,showGroundGuide,groundArrow,guideHeight);
     // 原左上角帧率移至最后一层绘制，保证所有游戏弹窗下都可查看。

@@ -30,7 +30,16 @@ struct Member
     bool operator==(const Member&) const=default;
 };
 
-enum class Op : std::uint8_t { Counts=1, Join, Roster, Leave, Rejected };
+// 房间时间决定太阳、云层和天气阶段；灾害从同一个时间点开始预警。
+struct RoomWorld
+{
+    std::uint32_t ms=0,hazardMs=0;
+    float x=0,z=0;
+    std::uint8_t site=0; // 0 无事件，落石用 1～10 表示上坡方向，寒潮、白障用 1。
+};
+inline constexpr std::uint32_t warningMs=4000;
+inline constexpr std::array<std::uint32_t,mountainCount> hazardDurationMs={0,0,3800,10000,13000};
+enum class Op : std::uint8_t { Counts=1, Join, Roster, Leave, Rejected, World };
 enum class Rejection : std::uint8_t { Full=1, BadRoom, BadName };
 // 单座山总人数可能超过 255。
 using Counts=std::array<std::uint16_t,mountainCount>;
@@ -46,6 +55,7 @@ struct Message
     std::uint32_t self=0;
     std::vector<Member> members;
     Rejection reason=Rejection::Full;
+    RoomWorld world;
 };
 
 enum class Gait : std::uint8_t { Idle, Walk, Run, Slide };
@@ -57,6 +67,8 @@ struct Motion
     float x=0,y=0,z=0,yaw=0,pitch=0;
     Gait gait=Gait::Idle;
     std::uint8_t segment=0;
+    bool lamp=false;
+    std::uint8_t camera=0,shutter=0,site=0,zoom=0; // 举机进度、快门序号、候选灾害、镜头伸出比例
 };
 
 Bytes EncodeMotion(const Motion& pose);

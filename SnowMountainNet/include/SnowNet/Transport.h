@@ -35,6 +35,7 @@ public:
     bool Connect(const char* ip,std::uint16_t port);
     Event Poll(std::uint32_t waitMs=0);
     bool Send(Peer peer,const Bytes& bytes,bool realtime=false);
+    std::uint32_t RoundTripMs() const;
     void Flush();
     void Drop(Peer peer);
     void Close();

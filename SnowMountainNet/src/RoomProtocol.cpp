@@ -9,13 +9,16 @@ namespace snow::net
 // static constexpr std::uint8_t version=1;
 // v2 只有房间消息。v3 增加移动通道和每次入房独立的玩家 ID。
 // static constexpr std::uint8_t version=2;
-static constexpr std::uint8_t version=3;
+// v4 增加房间环境、相机和头灯，旧客户端需与服务器一起更新。
+// static constexpr std::uint8_t version=3;
+static constexpr std::uint8_t version=4;
 
-// 移动包固定 34 字节。显式写入大端序，不依赖客户端、服务端的结构体布局。
+// 移动包固定 39 字节。显式写入大端序，不依赖客户端、服务端的结构体布局。
+static constexpr std::size_t motionBytes=39;
 Bytes EncodeMotion(const Motion& pose)
 {
     Bytes data;
-    data.reserve(34);
+    data.reserve(motionBytes);
     data.insert(data.end(),{'S','M',version,'P'});
     auto word=[&](std::uint32_t n)
     {
@@ -26,12 +29,18 @@ Bytes EncodeMotion(const Motion& pose)
     for (float v:{pose.x,pose.y,pose.z,pose.yaw,pose.pitch}) { word(std::bit_cast<std::uint32_t>(v)); }
     data.push_back(static_cast<std::uint8_t>(pose.gait));
     data.push_back(pose.segment);
+    data.push_back(pose.lamp?1:0);
+    data.push_back(pose.camera);
+    data.push_back(pose.shutter);
+    data.push_back(pose.site);
+    data.push_back(pose.zoom);
     return data;
 }
 
 bool DecodeMotion(const Bytes& data,Motion& pose)
 {
-    if (data.size()!=34 || data[0]!='S' || data[1]!='M' || data[2]!=version || data[3]!='P') { return false; }
+    if (data.size()!=motionBytes || data[0]!='S' || data[1]!='M' || data[2]!=version || data[3]!='P') { return false; }
+    if (data[34]>1 || data[37]>10) { return false; }
     if (data[32]>static_cast<std::uint8_t>(Gait::Slide)) { return false; }
     int pos=4;
     auto word=[&]()
@@ -49,6 +58,11 @@ bool DecodeMotion(const Bytes& data,Motion& pose)
     }
     pose.gait=static_cast<Gait>(data[32]);
     pose.segment=data[33];
+    pose.lamp=data[34]!=0;
+    pose.camera=data[35];
+    pose.shutter=data[36];
+    pose.site=data[37];
+    pose.zoom=data[38];
     return pose.id && std::abs(pose.yaw)<=3.142f && std::abs(pose.pitch)<=1.58f;
 }
 
@@ -112,9 +126,17 @@ Bytes Encode(const Message& msg)
         data.push_back(msg.room);
         data.insert(data.end(),msg.name.begin(),msg.name.end());
         break;
+    case Op::World:
     case Op::Roster:
         data.push_back(msg.mountain);
         data.push_back(msg.room);
+        // 入房名单自带环境首帧，场景加载再快也不会先出现本机的早晨。
+        putId(msg.world.ms);
+        putId(msg.world.hazardMs);
+        putId(std::bit_cast<std::uint32_t>(msg.world.x));
+        putId(std::bit_cast<std::uint32_t>(msg.world.z));
+        data.push_back(msg.world.site);
+        if (msg.op==Op::World) { break; }
         putId(msg.self);
         for (const auto& member:msg.members)
         {
@@ -171,12 +193,13 @@ bool Decode(const Bytes& data,Message& msg)
         if (data.size()!=5 || data[4]<1 || data[4]>static_cast<std::uint8_t>(Rejection::BadName)) { return false; }
         msg.reason=static_cast<Rejection>(data[4]);
         return true;
+    case Op::World:
     case Op::Roster: break;
     default: return false;
     }
 
     // 旧版名单只携带一个下标，现须同时核对山脉和房号。
-    if (data.size()<10 || data[4]>=mountainCount || data[5]==lobby) { return false; }
+    if (data.size()<23 || data[4]>=mountainCount || data[5]==lobby) { return false; }
     msg.mountain=data[4];
     msg.room=data[5];
     std::size_t pos=6;
@@ -186,6 +209,17 @@ bool Decode(const Bytes& data,Message& msg)
         for (int i=0;i<4;++i) { id=(id<<8)|data[pos++]; }
         return id;
     };
+    auto& world=msg.world;
+    world.ms=getId();
+    world.hazardMs=getId();
+    world.x=std::bit_cast<float>(getId());
+    world.z=std::bit_cast<float>(getId());
+    world.site=data[pos++];
+    if (!std::isfinite(world.x) || !std::isfinite(world.z) || std::abs(world.x)>100000.f || std::abs(world.z)>100000.f ||
+        world.site>10 || (world.site && (!hazardDurationMs[msg.mountain] || world.hazardMs>world.ms ||
+        (msg.mountain!=2 && world.site!=1)))) { return false; }
+    if (msg.op==Op::World) { return pos==data.size(); }
+    if (data.size()-pos<4) { return false; }
     msg.self=getId();
     bool foundSelf=false;
     while (pos<data.size())

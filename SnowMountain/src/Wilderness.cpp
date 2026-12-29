@@ -1,6 +1,8 @@
 #include "Wilderness.h"
 #include "ClimbSession.h"
 #include "Climb.h"
+#include "Multiplayer.h"
+#include "SnowNet/RoomProtocol.h"
 #include "Progression.h"
 #include "MountainUI.h"
 #include "Settings.h"
@@ -10,14 +12,15 @@
 #include "rlgl.h"
 #include <cmath>
 
-static constexpr float warningTime=4;
+static constexpr float warningTime=snow::net::warningMs*.001f;
 static constexpr int stoneCount=10;
 
 // 落石起点取自附近更高的岩壁，预警开始后落线固定，不跟随玩家。
-static bool FindCliff(FieldHazard& h,float x,float z)
+static int FindCliff(FieldHazard& h,float x,float z)
 {
     Vector3 slope;
     h.center={x,SurfaceAt(x,z,slope),z};
+    int direction=0;
     float rise=5.8f;
     for (int k=0;k<10;k++)
     {
@@ -26,10 +29,31 @@ static bool FindCliff(FieldHazard& h,float x,float z)
         if (dy>rise && SurfaceAt(x+d.x*3,z+d.z*3,slope)>h.center.y+.65f)
         {
             h.uphill=d;
+            direction=k+1;
             rise=dy;
         }
     }
-    return rise>5.8f;
+    // 原返回值 rise>5.8f。0 仍表示没有合适的岩壁，其余值可直接同步给同伴。
+    return direction;
+}
+
+static bool NearShore(const ClimbSession& play)
+{
+    WaterSection water=WaterAt(play.z);
+    return water.width>0 && startZ-play.z>19 && startZ-play.z<springDistance[mountain] &&
+        fabsf(play.x-water.x)<water.width+7 && fabsf(play.y-eyeHeight-water.level)<4.5f;
+}
+
+int HazardSite(const ClimbSession& play)
+{
+    // 只上报站位条件。客户端自己不能决定开始时间，也不能指定别处为落石点。
+    if (mountain<2 || screen!=Climbing || run.falling || !IsWindowFocused() ||
+        OnlineWorld().site || Height(play.x,play.z)>run.footY+1.85f) { return 0; }
+    if (mountain==3) { return NearShore(play)?1:0; }
+    if (mountain==4) { return play.altitude>=.23f && play.altitude<=.96f?1:0; }
+    if (startZ-play.z<26 || play.altitude>.73f) { return 0; }
+    FieldHazard candidate;
+    return FindCliff(candidate,play.x,play.z);
 }
 
 // 同一条弹跳轨迹用于绘制和受击判断，只有擦过身体才损失体力。
@@ -50,17 +74,42 @@ void UpdateHazard(ClimbSession& play,float dt)
     if (mountain<2) { return; }
     auto& h=play.hazard;
     float x=play.x,z=play.z;
+    float previous=h.elapsed;
+    bool shore=mountain==3 && NearShore(play);
+    if (multiplayer)
+    {
+        const auto& event=OnlineWorld();
+        if (!event.site) { h={}; return; }
+        if (h.stamp!=event.hazardMs)
+        {
+            h={};
+            h.stamp=event.hazardMs;
+            Vector3 slope;
+            h.center={event.x,SurfaceAt(event.x,event.z,slope),event.z};
+            float angle=(event.site-1)*PI/5;
+            h.uphill={cosf(angle),0,sinf(angle)};
+            previous=0;
+        }
+        // 湖岸和冰川共享天气过程，落石只在事件附近提示。躲进洞里不重置已经发生的命中。
+        bool nearby=mountain==2?hypotf(x-h.center.x,z-h.center.z)<28:
+                    mountain==3?shore:(play.altitude>=.23f && play.altitude<=.96f);
+        if (!nearby || Height(x,z)>run.footY+1.85f)
+        {
+            h.elapsed=h.strength=0;
+            h.exposed=false;
+            return;
+        }
+        h.elapsed=float(OnlineSeconds()-event.hazardMs*.001);
+        if (h.elapsed<=0) { h.elapsed=0; return; }
+    }
     // 身处悬岩和洞顶下方时，地表落石和湖风不穿透岩层。
-    if (Height(x,z)>run.footY+1.85f)
+    if (!multiplayer && Height(x,z)>run.footY+1.85f)
     {
         h.exposed=false;
         if (h.elapsed>0) { h={}; h.wait=55; }
         return;
     }
-    WaterSection water=WaterAt(z);
-    bool shore=water.width>0 && startZ-z>19 && startZ-z<springDistance[mountain] &&
-        fabsf(x-water.x)<water.width+7 && fabsf(play.y-eyeHeight-water.level)<4.5f;
-    if (h.elapsed==0)
+    if (!multiplayer && h.elapsed==0)
     {
         if (screen!=Climbing || dt<=0 || run.falling) { return; }
         h.wait-=dt;
@@ -70,24 +119,25 @@ void UpdateHazard(ClimbSession& play,float dt)
         if (mountain==3 && !shore) { return; }
         if (mountain==4 && (play.altitude<.23f || play.altitude>.96f)) { return; }
     }
-    h.elapsed+=dt;
+    if (!multiplayer) { h.elapsed+=dt; }
     float active=h.elapsed-warningTime;
-    float duration=mountain==2?3.8f:mountain==3?10.f:13.f;
+    // 原来按山脉分别取 3.8、10、13 秒，改为从协议常量读取相同时长。
+    float duration=snow::net::hazardDurationMs[mountain]*.001f;
     if (active>=duration)
     {
         h={};
-        h.wait=float(GetRandomValue(55,92));
+        if (!multiplayer) { h.wait=float(GetRandomValue(55,92)); }
         return;
     }
     h.strength=Smooth(0,1.4f,active)*(1-Smooth(duration-1.8f,duration,active));
     if (mountain==2)
     {
-        if (active>=0 && active<dt) { StartleWildlife(h.center); }
+        if (active>=0 && previous<warningTime && active<.25f) { StartleWildlife(h.center); }
         Vector3 offset{x-h.center.x,0,z-h.center.z};
         float track=Vector3DotProduct(offset,h.uphill);
         float lateral=fabsf(offset.x*h.uphill.z-offset.z*h.uphill.x);
         h.exposed=track>=-3.8f && track<=6.8f && lateral<3.1f;
-        if (active>=0 && !h.hit && dt>0)
+        if (active>=0 && !h.hit && dt>0 && (!multiplayer || screen==Climbing))
         {
             Vector3 foot{x,play.y-eyeHeight,z};
             for (int i=0;i<stoneCount;i++)
@@ -112,7 +162,11 @@ void UpdateHazard(ClimbSession& play,float dt)
     play.wind=Lerp(play.wind,fmaxf(play.wind,.94f),gust);
     float mist=mountain==3?.46f:.96f;
     play.weather.z=Lerp(play.weather.z,fmaxf(play.weather.z,mist),gust);
-    if (mountain==4) { play.snowAmount=Lerp(play.snowAmount,1,gust); }
+    if (mountain==4)
+    {
+        play.snowAmount=Lerp(play.snowAmount,1,gust);
+        play.rainfall*=1-Smooth(0,.1f,play.snowAmount);
+    }
     play.weather.w=play.wind*play.snowAmount;
 }
 
@@ -140,6 +194,7 @@ void DrawHazardNotice(const FieldHazard& h)
     bool safe=!h.exposed || (mountain!=2 && run.camping);
     const char* title=mountain==2?"落石":mountain==3?"湖面寒潮":"冰川白障";
     const char* tip=mountain==2?"横向避开落石带":mountain==3?"离开水岸或扎营":"到背风坡或扎营";
+    if (multiplayer && mountain!=2) { tip=mountain==3?"离开水岸":"到背风坡"; }
     if (safe) { tip=mountain==2?"已远离落点":"已避风"; }
     float y=105-oy/scaleUI;
     if (run.notice && run.noticeTime>0) { y+=47; }
@@ -192,7 +247,7 @@ void DrawWilderness(const ClimbSession& play,const Camera3D& camera,int& triangl
         {
             Vector3 p;
             if (!FallingStone(h,i,p)) { continue; }
-            float turn=time*7+i*3;
+            float turn=(multiplayer?h.elapsed:time)*7+i*3;
             float r=.16f+.085f*Hash(i,19);
             rumble=fmaxf(rumble,nearby*(.66f+.31f*sinf(turn*3)));
             if (!visible(p,r*1.5f,8)) { continue; }
@@ -209,6 +264,27 @@ void DrawWilderness(const ClimbSession& play,const Camera3D& camera,int& triangl
     else if (h.elapsed>0)
     {
         gust=(.24f*Smooth(0,warningTime,h.elapsed)+.76f*h.strength)*(h.exposed?1.f:.26f);
+    }
+
+    // 暖区阵雨复用环境粒子批次，固定在世界坐标，跟随房间时间下落。
+    if (play.rainfall>0 && density>0 && Height(eye.x,eye.z)<eye.y+.2f)
+    {
+        int cx=int(floorf(eye.x)),cz=int(floorf(eye.z));
+        Vector3 slant={.016f+.08f*play.wind,-.19f,.012f+.05f*play.wind};
+        for (int i=0;i<576*density;++i)
+        {
+            // 降低粒子密度时仍覆盖四周。
+            int cell=(i*37)%576;
+            int ix=cx+cell%24-12,iz=cz+cell/24-12;
+            float seed=Hash(ix,iz);
+            float age=fmodf(1+seed+play.cycle*(1.25f+.22f*seed),1.f);
+            Vector3 p={ix+.5f+.45f*Hash(iz,ix),8*(1-age),iz+.5f+.45f*seed};
+            p.y+=8*floorf((eye.y-p.y)/8+.5f);
+            float d=Vector3Distance(eye,p);
+            if (d>11 || d<.45f || !visible(p,.25f,1)) { continue; }
+            float fade=play.rainfall*(1-Smooth(7,11,d))*(.13f+.2f*day);
+            Triangle(p-right*.009f,p+right*.009f,p+slant,Fade({191,216,234,255},fade));
+        }
     }
 
     // 温暖无风时最活跃。飞虫不参加图鉴目标判定，关闭粒子也能听见身后的近距离振翅。

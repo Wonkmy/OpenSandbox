@@ -34,6 +34,8 @@ struct ClimbSession
     // 本帧的环境和朝向由移动、声音、渲染及 HUD 共用。
     int mode=0;
     float altitude=0,snowAmount=0,wind=0,daylightFactor=1;
+    float rainfall=0; // 同一片降水在暖区为雨，越过雪线后为雪。
+    unsigned char shutter=0; // 每次实际触发快门递增，丢一个移动包也能看到动作。
     Vector4 weather{};
     Vector3 skySun{},flat{};
     FieldHazard hazard{};

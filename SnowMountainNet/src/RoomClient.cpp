@@ -14,6 +14,7 @@ void RoomClient::Disconnect()
     self=0;
     members.clear();
     movements.clear();
+    world={};
     error.clear();
 }
 
@@ -87,6 +88,30 @@ bool RoomClient::Leave()
     return true;
 }
 
+double RoomClient::WorldSeconds() const
+{
+    if (state!=State::InRoom) { return 0; }
+    double elapsed=std::chrono::duration<double>(std::chrono::steady_clock::now()-clockAnchor).count();
+    return anchorSeconds+elapsed+correction*std::min(1.,elapsed);
+}
+
+void RoomClient::SyncWorld(const RoomWorld& sample)
+{
+    // 收到首帧直接对齐。之后用一秒逐渐吸收时差，不让网络抖动造成太阳和云层倒退。
+    double estimate=sample.ms*.001+std::min(network.RoundTripMs(),500u)*.0005;
+    double current=WorldSeconds();
+    clockAnchor=std::chrono::steady_clock::now();
+    world=sample;
+    if (state==State::Joining || estimate>current+.75)
+    {
+        anchorSeconds=estimate;
+        correction=0;
+        return;
+    }
+    anchorSeconds=current;
+    correction=std::clamp((estimate-current)*.3,-.04,.04);
+}
+
 bool RoomClient::Receive(const Bytes& bytes)
 {
     Message msg{};
@@ -116,6 +141,14 @@ bool RoomClient::Receive(const Bytes& bytes)
               msg.reason==Rejection::BadName?"昵称无效":"山脉或房间不存在";
         return true;
     }
+    if (msg.op==Op::World)
+    {
+        // 退房确认前可能还有同一可靠通道中已排队的校时包。
+        if (state==State::Leaving) { return true; }
+        if (state!=State::InRoom || msg.mountain!=mountain || msg.room!=room) { return false; }
+        SyncWorld(msg.world);
+        return true;
+    }
     if (msg.op!=Op::Roster || msg.mountain!=mountain || msg.room!=room || (self && self!=msg.self)) { return false; }
     if (room>=rooms[mountain].size() || msg.members.size()>rooms[mountain][room].capacity) { return false; }
     for (const auto& member:msg.members)
@@ -124,6 +157,7 @@ bool RoomClient::Receive(const Bytes& bytes)
     }
     if (state==State::Leaving) { return true; }
     if (state!=State::Joining && state!=State::InRoom) { return false; }
+    SyncWorld(msg.world);
     self=msg.self;
     members=std::move(msg.members);
     rooms[mountain][room].players=static_cast<std::uint8_t>(members.size());

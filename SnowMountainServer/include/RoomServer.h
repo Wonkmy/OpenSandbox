@@ -27,6 +27,11 @@ private:
         std::uint8_t capacity=0;
         std::vector<Peer> peers;
         bool changed=false;
+        std::chrono::steady_clock::time_point started{};
+        RoomWorld world{};
+        std::uint32_t nextHazard=13000,lastSync=0;
+
+        std::uint32_t ElapsedMs() const;
     };
     std::vector<Session> sessions;
     std::array<std::vector<Room>,mountainCount> rooms;
@@ -40,5 +45,7 @@ private:
     void Leave(Peer peer);
     void Remove(Peer peer);
     void Publish();
+    void PublishWorlds();
+    std::chrono::steady_clock::time_point nextWorldCheck{};
 };
 }

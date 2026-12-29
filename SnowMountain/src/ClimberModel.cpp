@@ -17,7 +17,9 @@ int DrawClimberModel(const ClimberPose& p,const ClimbSession& play,Vector3 lamp,
     Vector3 lightDir={Vector3DotProduct(right,play.skySun),play.skySun.y,Vector3DotProduct(front,play.skySun)};
     Vector3 delta=p.feet+up-play.camera.position;
     float beam=Smooth(.85f,.97f,Vector3DotProduct(Vector3Normalize(delta),lamp))*(1-Smooth(7,30,distance));
+    beam=fmaxf(beam,ClimberLightAt(p.feet+up));
     float light=Lerp((.34f+.66f*play.daylightFactor)*(1-.15f*play.weather.y),1,beam);
+    float emission=0;
     float fog=(1-expf(-distance*(.001f+.046f*play.weather.z)))*Smooth(.065f,.18f,play.weather.z);
     fog=1-(1-fog)*expf(-.014f*play.weather.w*fminf(24,distance));
     if (mountain==0)
@@ -32,7 +34,7 @@ int DrawClimberModel(const ClimberPose& p,const ClimbSession& play,Vector3 lamp,
     auto paint=[&](Color color,Vector3 normal)
     {
         float sunlit=fmaxf(0,Vector3DotProduct(normal,lightDir));
-        float shade=(.74f+.10f*normal.y+.30f*sunlit)*light*(1-fog);
+        float shade=fmaxf(emission,(.74f+.10f*normal.y+.30f*sunlit)*light)*(1-fog);
         auto channel=[&](float value,float haze){ return static_cast<unsigned char>(fminf(255,value*shade+haze)); };
         rlColor4ub(channel(color.r,mist.x),channel(color.g,mist.y),channel(color.b,mist.z),
                    static_cast<unsigned char>(255*p.alpha));
@@ -96,6 +98,15 @@ int DrawClimberModel(const ClimberPose& p,const ClimbSession& play,Vector3 lamp,
     Vector3 hip={.025f*swing,.868f+bob-.047f*p.sprint-.19f*p.slide,0};
     Vector3 chest=hip+Vector3{-.034f*swing,.50f+.009f*p.breath,lean};
     Vector3 across={1,0,-.11f*swing};
+    Vector3 head=chest+Vector3{0,.246f,.032f};
+    Vector3 nod={0,cosf(p.pitch*.55f),-sinf(p.pitch*.55f)};
+    Vector3 gaze={0,-nod.z,nod.y};
+    // 单反由胸前抬到眼前。手腕、机身和镜头共用一个支点，跟随视线俯仰。
+    float cameraLift=Smooth(0,1,p.camera);
+    Vector3 lens={0,sinf(p.pitch*cameraLift),cosf(p.pitch*cameraLift)};
+    Vector3 cameraUp={0,lens.z,-lens.y};
+    Vector3 body=Vector3Lerp(chest+Vector3{.11f,-.31f,.232f},head+gaze*.255f-nod*.014f,cameraLift);
+    body.y-=.012f*p.flash;
     Vector3 travel={Vector3DotProduct(p.direction,right),0,Vector3DotProduct(p.direction,front)};
     for (int sign:{-1,1})
     {
@@ -126,6 +137,16 @@ int DrawClimberModel(const ClimberPose& p,const ClimbSession& play,Vector3 lamp,
         float forearm=arm+.47f+.70f*p.sprint;
         Vector3 elbow=shoulder+Vector3{s*(.060f+.18f*p.slide),-.29f*cosf(arm),.29f*sinf(arm)};
         Vector3 hand=elbow+Vector3{s*.011f,-.255f*cosf(forearm),.255f*sinf(forearm)};
+        if (p.camera>.01f)
+        {
+            // 右手握快门，左手托镜头，收机沿相同路径回到摆臂。
+            Vector3 grip=body+Vector3{s*.123f,0,0}-cameraUp*.026f;
+            if (sign<0) { grip+=lens*.11f-cameraUp*.055f; }
+            float hold=Smooth(0,.46f,p.camera);
+            hand=Vector3Lerp(hand,grip,hold);
+            Vector3 joint=(shoulder+grip)*.5f+Vector3{s*.10f,-.185f,.032f};
+            elbow=Vector3Lerp(elbow,joint,hold);
+        }
         if (farAway) { part(hand,shoulder,.06f,.07f,1.4f,shell); }
         else
         {
@@ -136,9 +157,6 @@ int DrawClimberModel(const ClimberPose& p,const ClimbSession& play,Vector3 lamp,
     }
 
     part(hip-up*.046f,chest+up*.07f,.195f,.14f,1.17f,shell,true);
-    Vector3 head=chest+Vector3{0,.246f,.032f};
-    Vector3 nod={0,cosf(p.pitch*.55f),-sinf(p.pitch*.55f)};
-    Vector3 gaze={0,-nod.z,nod.y};
     part(head-nod*.136f,head+nod*.135f,.142f,.156f,.87f,orange,true);
     part(head+gaze*.123f-nod*.075f,head+gaze*.125f+nod*.065f,.117f,.049f,1,rubber);
     if (close)
@@ -146,6 +164,34 @@ int DrawClimberModel(const ClimberPose& p,const ClimbSession& play,Vector3 lamp,
         part(head+gaze*.172f-nod*.012f,head+gaze*.172f+nod*.051f,.104f,.017f,1,glass);
         part(chest+up*.047f,chest+up*.135f,.155f,.156f,.92f,navy,true);
         part(hip+up*.016f,hip+up*.092f,.213f,.158f,1,strap,true,false);
+    }
+
+    if (p.lamp>.01f)
+    {
+        Vector3 bulb=head+gaze*.15f+nod*.096f;
+        if (close) { part(bulb-gaze*.032f,bulb+gaze*.035f,.069f,.038f,1,rubber); }
+        emission=1.12f*p.lamp;
+        part(bulb+gaze*.033f,bulb+gaze*.053f,.047f,.026f,1,{255,239,184,255});
+        emission=0;
+    }
+    if (p.camera>.025f)
+    {
+        float size=Smooth(0,.23f,p.camera);
+        part(body-lens*(.055f*size),body+lens*(.055f*size),.129f*size,.079f*size,1,rubber);
+        if (!farAway)
+        {
+            Vector3 rim=body+lens*(.043f+(.128f+.063f*p.zoom)*size);
+            part(body+lens*.043f,rim,.072f*size,.07f*size,.83f,navy,close);
+            if (close)
+            {
+                Vector3 finder=body+cameraUp*(.087f*size);
+                part(finder-lens*.043f,finder+lens*.033f,.048f*size,.022f*size,.8f,rubber);
+                // 快门时镜片短暂泛亮，不对其他玩家的整屏做闪白。
+                emission=p.flash*1.8f;
+                part(rim,rim+lens*.007f,.045f*size,.045f*size,1,glass,true);
+                emission=0;
+            }
+        }
     }
 
     // 背包随上身前倾和左右摆动，不跟着抬头低头翻转。

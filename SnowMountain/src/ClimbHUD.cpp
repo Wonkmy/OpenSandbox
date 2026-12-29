@@ -428,7 +428,7 @@ void DrawClimbHUD(float z,float x,Vector3 forward,int weatherIcon,const char* sk
     Tile(right-194,weatherY,194,91);
     SymbolUI(weatherIcon,right-181,weatherY+14,35,weatherIcon==SunIcon?gold:paper);
     Label(right-135,weatherY+10,skyName,19,paper);
-    Label(right-135,weatherY+36,automatic?"自动天气":"固定天气",14,muted);
+    Label(right-135,weatherY+36,multiplayer?"房间同步":automatic?"自动天气":"固定天气",14,muted);
     CenterText(right-43,weatherY+21,TextFormat("%.1f°C",run.air),19,run.air<0?teal:paper);
     int minute=int(GameHour()*60)%1440;
     bool night=minute<360 || minute>=1080;
