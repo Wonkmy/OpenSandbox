@@ -6,6 +6,69 @@
 #include <algorithm>
 #include <cmath>
 
+// 造型页沿用游戏里的部件尺寸和关节，仅在近距离预览时细化轮廓、倒角和光照。
+static int DrawPreviewPart(Vector3 a,Vector3 b,Vector3 side,Vector3 face,float w,float d,
+                           float taper,Color color,bool rounded,bool caps)
+{
+    struct Point { Vector3 pos; Color tint; };
+    Point ring[4][16];
+    const float length=Vector3Distance(a,b);
+    if (length<.00001f) { return 0; }
+    const Vector3 axis=(b-a)/length;
+    const float bevel=caps?fminf(length*.24f,fminf(w,d)*.30f):0;
+    const float curve=rounded?.51f:.72f; // 脸部正面留出平面，四肢的截面更圆。
+    auto shade=[&](Vector3 n)
+    {
+        // 光源固定在镜头左上方，旋转时高光沿衣物移动。右后方用冷色轮廓光提亮深色衣物。
+        float key=fmaxf(0,Vector3DotProduct(n,{-.52f,.66f,.54f}));
+        float rim=fmaxf(0,Vector3DotProduct(n,{.78f,.35f,-.52f}));
+        float light=.72f+.12f*n.y+.40f*key;
+        auto channel=[&](float v,float edge){ return static_cast<unsigned char>(fminf(255,v*light+edge*rim*rim)); };
+        return Color{channel(color.r,23),channel(color.g,32),channel(color.b,42),255};
+    };
+    // 每个圆角采样四点。沿轴线依次放置底盖、下沿、上沿、顶盖，颜色按顶点平滑过渡。
+    constexpr Vector2 arc[]={{1,0},{.866f,.5f},{.5f,.866f},{0,1}};
+    for (int i=0;i<16;++i)
+    {
+        int corner=i/4;
+        float sx=corner==0 || corner==3?1.f:-1.f,sy=corner<2?1.f:-1.f;
+        Vector2 t=arc[corner%2?3-i%4:i%4];
+        Vector3 edge=side*(sx*w*(1-curve+curve*t.x))+face*(sy*d*(1-curve+curve*t.y));
+        Vector3 normal=Vector3Normalize(side*(sx*d*t.x)+face*(sy*w*t.y));
+        Vector3 wall=Vector3Normalize(normal+axis*((1-taper)*Vector3DotProduct(normal,edge)/length));
+        Color tint=shade(wall);
+        ring[1][i]={a+axis*bevel+edge,tint};
+        ring[2][i]={b-axis*bevel+edge*taper,tint};
+        if (caps)
+        {
+            Vector3 inset=(side*(sx*t.x)+face*(sy*t.y))*bevel;
+            ring[0][i]={a+edge-inset,shade(Vector3Normalize(normal*.35f-axis))};
+            ring[3][i]={b+edge*taper-inset,shade(Vector3Normalize(normal*.35f+axis))};
+        }
+    }
+    auto emit=[](const Point& v)
+    {
+        rlColor4ub(v.tint.r,v.tint.g,v.tint.b,255);
+        rlVertex3f(v.pos.x,v.pos.y,v.pos.z);
+    };
+    const Point bottom{a,shade(axis*-1.f)},top{b,shade(axis)};
+    for (int i=0;i<16;++i)
+    {
+        int j=(i+1)%16;
+        for (int k=caps?0:1;k<(caps?3:2);++k)
+        {
+            emit(ring[k][i]); emit(ring[k][j]); emit(ring[k+1][j]);
+            emit(ring[k][i]); emit(ring[k+1][j]); emit(ring[k+1][i]);
+        }
+        if (caps)
+        {
+            emit(bottom); emit(ring[0][j]); emit(ring[0][i]);
+            emit(top); emit(ring[3][i]); emit(ring[3][j]);
+        }
+    }
+    return caps?128:32;
+}
+
 // 角色局部坐标：X 向右，Y 向上，Z 向前。关节和衣物共用一批顶点，不为每件装备建网格。
 int DrawClimberModel(const ClimberPose& p,const ClimbSession* scene,Vector3 lamp,float distance)
 {
@@ -63,6 +126,13 @@ int DrawClimberModel(const ClimberPose& p,const ClimbSession* scene,Vector3 lamp
         // 用右轴在截面上的投影稳定衣袖方向，横放的防潮垫改用竖轴。
         Vector3 side=fabsf(axis.x)>.92f?Vector3{0,1,0}:Vector3Normalize(Vector3{1,0,0}-axis*axis.x);
         Vector3 face=Vector3CrossProduct(side,axis);
+        if (!scene)
+        {
+            // 只有造型页不传场景。实机、三脚架和照片继续使用下方的低面数模型。
+            count+=DrawPreviewPart(world(a),world(b),world(side)-p.feet,world(face)-p.feet,
+                                   w,d,taper,color,rounded,caps);
+            return;
+        }
         Vector3 base[8],top[8];
         for (int i=0;i<n;++i)
         {
@@ -143,7 +213,20 @@ int DrawClimberModel(const ClimberPose& p,const ClimbSession* scene,Vector3 lamp
             part(foot,knee+up*.025f,width,width, pants==2?1.55f:1.08f,trouser);
             constexpr float cuff[]={.018f,.076f,.148f,.201f,.042f};
             constexpr float toe[]={.154f,.14f,.157f,.165f,.145f};
-            part(foot+Vector3{0,-.096f,.05f},foot+up*.02f,boot==3?.101f:.085f,toe[boot],.83f,shoe);
+            if (scene) { part(foot+Vector3{0,-.096f,.05f},foot+up*.02f,boot==3?.101f:.085f,toe[boot],.83f,shoe); }
+            else
+            {
+                // 预览中把鞋面和鞋帮分开，鞋跟平贴外底，侧面不再露出斜切的底角。
+                float halfWidth=boot==3?.101f:.085f;
+                Vector3 mid=foot+Vector3{0,0,.05f};
+                part(mid-up*.081f,mid-up*.005f,halfWidth,toe[boot],.88f,shoe);
+                part(foot-up*.041f,foot+up*.035f,halfWidth,.103f,.88f,shoe);
+                for (int i=0;i<3;++i)
+                {
+                    Vector3 lace=foot+Vector3{0,-.007f+.016f*i,.098f-.002f*i};
+                    part(lace-across*.044f,lace+across*.044f,.0035f,.005f,1,ColorLerp(shoe,snow,.6f));
+                }
+            }
             if (boot!=0) { part(foot,foot+up*cuff[boot],boot==3?.097f:.081f,.092f,1,shoe); }
             if (close)
             {
@@ -209,6 +292,16 @@ int DrawClimberModel(const ClimberPose& p,const ClimbSession* scene,Vector3 lamp
         part(chest+up*.047f,chest+up*.135f,.155f,.156f,.92f,orange,true);
         part(hip+up*.016f,hip+up*.092f,.213f,.158f,1,strap,true,false);
         part(hip+Vector3{0,-hem,.146f},chest+Vector3{0,.07f,.177f},.009f,.009f,1,strap,false,false);
+        if (!scene)
+        {
+            // 拉链头和腰扣在细节视图可见，实机沿用原来的简化织带。
+            Vector3 pull=chest+Vector3{0,-.064f,.175f};
+            part(pull-up*.026f,pull+up*.018f,.013f,.008f,1,snow);
+            Vector3 buckle=hip+Vector3{0,.054f,.163f};
+            part(buckle-up*.027f,buckle+up*.027f,.043f,.012f,1,navy);
+            buckle.z+=.012f;
+            part(buckle-up*.014f,buckle+up*.014f,.027f,.005f,1,ColorLerp(navy,snow,.58f));
+        }
     }
 
     /* 原先所有人戴整面护目镜，遮住了自定义五官。
@@ -245,6 +338,7 @@ int DrawClimberModel(const ClimberPose& p,const ClimbSession* scene,Vector3 lamp
         {
             float x=s*eyeGap[faceStyle];
             part(at(x,-.012f,z),at(x,.012f,z),.012f,.012f,1,rubber);
+            if (!scene) { part(at(x+.003f,.002f,z+.012f),at(x+.003f,.008f,z+.012f),.003f,.002f,1,snow); }
             part(at(x-s*.023f,.028f,z+.003f),at(x+s*.023f,.028f+arch[faceStyle],z+.003f),.006f,.013f,1,brow);
             part(at(s*.12f,-.052f,0),at(s*.12f,.007f,0),.022f,.025f,.96f,skin);
         }

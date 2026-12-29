@@ -52,18 +52,28 @@ bool SaveOutfit(const snow::net::Appearance& look)
     return !error;
 }
 
+static RenderTexture2D previewTarget{};
+
+void UnloadOutfitPreview()
+{
+    if (!previewTarget.id) { return; }
+    UnloadRenderTexture(previewTarget);
+    previewTarget={};
+}
+
 static void PreviewOutfit(const snow::net::Appearance& look,int part)
 {
     static float angle=.28f;
     static bool close=false,drag=false;
     auto area=RectUI(68,118,422,404);
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) { drag=UIHit(area); }
-    if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) { drag=false; }
-    if (drag) { angle+=GetMouseDelta().x*.012f/scaleUI; }
-    if (Button(91,530,98,35,"转身")) { angle+=PI; }
+    else if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) { drag=false; }
+    // 正面朝向镜头时，原 angle+=GetMouseDelta().x*.012f/scaleUI 会向反方向转。
+    // 按下当帧不计入拖动，避免鼠标进入预览区时的位移让模型跳转。
+    else if (drag) { angle=std::remainder(angle-GetMouseDelta().x*.012f/scaleUI,2*PI); }
+    if (Button(91,530,98,35,"转身")) { angle=std::remainder(angle+PI,2*PI); }
     if (Button(367,530,100,35,close?"全身":"细节")) { close=!close; }
     CenterText(278,539,"拖动旋转",16,muted);
-    Vector2 center=UIPos(279,321);
     float pixels=(close?(part==0?720.f:405.f):193.f)*scaleUI;
     const float focus[]={1.60f,1.17f,.53f,.20f};
     float y=close?focus[part]:.94f;
@@ -73,15 +83,40 @@ static void PreviewOutfit(const snow::net::Appearance& look,int part)
         DrawEllipse(int(foot.x),int(foot.y),105*scaleUI,12*scaleUI,{7,17,26,196});
         DrawEllipseLines(int(foot.x),int(foot.y),117*scaleUI,16*scaleUI,Fade(teal,.32f));
     }
-    // 正交预览直接绘制游戏角色，不加载山体、植被和阴影。
-    Vector3 at={(GetScreenWidth()*.5f-center.x)/pixels,y+(center.y-GetScreenHeight()*.5f)/pixels,0};
-    Camera3D view{at+Vector3{0,0,5},at,{0,1,0},GetScreenHeight()/pixels,CAMERA_ORTHOGRAPHIC};
+    // 只对人物区域做 2×2 超采样。对齐屏幕像素，双线性缩回时刚好平均四个采样点。
+    area={roundf(area.x),roundf(area.y),roundf(area.width),roundf(area.height)};
+    int w=int(area.width)*2,h=int(area.height)*2;
+    if (previewTarget.texture.width!=w || previewTarget.texture.height!=h)
+    {
+        UnloadOutfitPreview();
+        previewTarget=LoadRenderTexture(w,h);
+        if (IsRenderTextureValid(previewTarget)) { SetTextureFilter(previewTarget.texture,TEXTURE_FILTER_BILINEAR); }
+    }
+    bool offscreen=IsRenderTextureValid(previewTarget);
+    Vector3 at={0,y,0};
+    float height=area.height/pixels;
+    if (offscreen)
+    {
+        BeginTextureMode(previewTarget);
+        ClearBackground(BLANK);
+    }
+    else
+    {
+        // 显存不足时沿用原窗口裁剪预览。
+        Vector2 center=UIPos(279,321);
+        at={(GetScreenWidth()*.5f-center.x)/pixels,y+(center.y-GetScreenHeight()*.5f)/pixels,0};
+        height=GetScreenHeight()/pixels;
+        BeginScissorMode(int(area.x),int(area.y),int(area.width),int(area.height));
+    }
+    Camera3D view{at+Vector3{0,0,5},at,{0,1,0},height,CAMERA_ORTHOGRAPHIC};
     ClimberPose pose{};
     pose.look=look;
     pose.yaw=PI+angle;
     pose.alpha=1;
     pose.breath=sinf(float(GetTime()*2.2));
-    BeginScissorMode(int(area.x),int(area.y),int(area.width),int(area.height));
+    // 场景的远裁剪面可达 4500 米。预览只需覆盖近处角色，避免眼眉、拉链等细节闪烁。
+    const double nearPlane=rlGetCullDistanceNear(),farPlane=rlGetCullDistanceFar();
+    rlSetClipPlanes(.1,10);
     BeginMode3D(view);
     rlDisableBackfaceCulling();
     rlSetTexture(rlGetTextureIdDefault());
@@ -90,7 +125,16 @@ static void PreviewOutfit(const snow::net::Appearance& look,int part)
     rlEnd();
     EndMode3D();
     rlEnableBackfaceCulling();
-    EndScissorMode();
+    rlSetClipPlanes(nearPlane,farPlane);
+    if (offscreen)
+    {
+        EndTextureMode();
+        // 透明黑背景缩放后，边缘颜色已包含覆盖率，不能再乘一次透明度。
+        BeginBlendMode(BLEND_ALPHA_PREMULTIPLY);
+        DrawTexturePro(previewTarget.texture,{0,0,float(w),-float(h)},area,{},0,WHITE);
+        EndBlendMode();
+    }
+    else { EndScissorMode(); }
 }
 
 void DrawOutfit(snow::net::Appearance& look,const snow::net::Appearance& saved)

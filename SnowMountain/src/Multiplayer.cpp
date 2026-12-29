@@ -312,6 +312,7 @@ void UpdateRoomPlayers(const ClimbSession& play)
 
 void ShutdownMultiplayer()
 {
+    UnloadOutfitPreview();
     ClearClimbers();
     client.Disconnect();
     PrepareNames("");
@@ -554,7 +555,13 @@ bool DrawOnlineMenu(int& choice)
         CenterText(640,330,TextFormat("已加入   %s    /    %02d 号房",routes[choice].name,room+1),28,teal);
         return true;
     }
-    if (page==Page::Name) { DrawProfile(choice); return false; }
+    if (page==Page::Name)
+    {
+        DrawProfile(choice);
+        // 人物预览已在 EndBlendMode 提交，离开造型页即可释放离屏缓冲。
+        if (!multiplayer || page!=Page::Name) { UnloadOutfitPreview(); }
+        return false;
+    }
     if (page==Page::Rooms) { DrawRooms(choice); return false; }
     if (page==Page::Kit) { DrawKit(choice); return false; }
 
