@@ -62,6 +62,7 @@
     <ClCompile Include="src\Climb.cpp" />
     <ClCompile Include="src\ClimbHUD.cpp" />
     <ClCompile Include="src\ClimbSession.cpp" />
+    <ClCompile Include="src\Controls.cpp" />
     <ClCompile Include="src\Expedition.cpp" />
     <ClCompile Include="src\Progression.cpp" />
     <ClCompile Include="src\JournalUI.cpp" />
@@ -88,6 +89,7 @@
     <ClCompile Include="src\Settings.cpp" />
     <ClCompile Include="src\SettingsUI.cpp" />
     <ClCompile Include="src\Wildlife.cpp" />
+    <ClCompile Include="src\Whistle.cpp" />
     <ClCompile Include="src\Wind.cpp" />
     <ClCompile Include="src\Wilderness.cpp" />
     <ClCompile Include="src\Trial.cpp" />
@@ -98,6 +100,7 @@
     <ClInclude Include="include\Climb.h" />
     <ClInclude Include="include\ClimbHUD.h" />
     <ClInclude Include="include\ClimbSession.h" />
+    <ClInclude Include="include\Controls.h" />
     <ClInclude Include="include\Expedition.h" />
     <ClInclude Include="include\Progression.h" />
     <ClInclude Include="include\JournalUI.h" />
@@ -119,6 +122,7 @@
     <ClInclude Include="include\Settings.h" />
     <ClInclude Include="include\SettingsUI.h" />
     <ClInclude Include="include\Wildlife.h" />
+    <ClInclude Include="include\Whistle.h" />
     <ClInclude Include="include\Wind.h" />
     <ClInclude Include="include\Wilderness.h" />
     <ClInclude Include="include\Trial.h" />

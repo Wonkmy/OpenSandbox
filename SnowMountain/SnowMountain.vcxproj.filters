@@ -30,6 +30,9 @@
     <ClCompile Include="src\ClimbSession.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
+    <ClCompile Include="src\Controls.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
     <ClCompile Include="src\Expedition.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
@@ -108,6 +111,9 @@
     <ClCompile Include="src\Wildlife.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
+    <ClCompile Include="src\Whistle.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
     <ClCompile Include="src\Wind.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
@@ -132,6 +138,9 @@
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="include\ClimbSession.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Controls.h">
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="include\Expedition.h">
@@ -195,6 +204,9 @@
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="include\Wildlife.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Whistle.h">
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="include\Wind.h">

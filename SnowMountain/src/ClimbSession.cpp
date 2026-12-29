@@ -173,9 +173,9 @@ void ClimbSession::Start(int choice)
     screen=world.entrance.id?Entering:Climbing;
     guide=false;
     // NotifyClimb("穿过木门，沿方向针前往橙色峰旗");
-    if (run.trial) { NotifyClimb("靠近橙色围栏的路牌，按 X 查看"); }
-    else if (multiplayer) { NotifyClimb("已加入房间，按 Esc 查看同房名单"); }
-    else if (!run.notice) { NotifyClimb(marks[mountain].empty()?"F 标记落脚点，避开陡崖":"按 G 查看本山标记并传送"); }
+    if (run.trial) { NotifyClimb(TextFormat("靠近橙色围栏的路牌，按 %s 查看",Shortcut(ActUse))); }
+    else if (multiplayer) { NotifyClimb(TextFormat("已加入房间，按 %s 查看同房名单",Shortcut(ActBack))); }
+    else if (!run.notice) { NotifyClimb(marks[mountain].empty()?TextFormat("%s 标记落脚点，避开陡崖",Shortcut(ActMark)):TextFormat("按 %s 查看本山标记并传送",Shortcut(ActTravel))); }
     DisableCursor();
 }
 
@@ -227,27 +227,26 @@ void ClimbSession::TravelTo(int index)
 void ClimbSession::HandleScreens()
 {
     // 遥控时保持无界面，T 收架后再打开背包等面板。Esc 仍可收架并暂停。
-    if (screen==Climbing && trip.tripodActive && !IsKeyPressed(KEY_ESCAPE)) { return; }
+    if (screen==Climbing && trip.tripodActive && !Pressed(ActBack) && !Pressed(ActPause)) { return; }
     // 防止切出窗口、误按重开或返回键时直接损失进度。
-    if (screen==Climbing && trip.camera && IsKeyPressed(KEY_ESCAPE) && IsWindowFocused())
+    if (screen==Climbing && trip.camera && Pressed(ActBack) && IsWindowFocused())
     {
         trip.camera=false;
     }
     // 原 IsKeyPressed(KEY_M) || IsKeyPressed(KEY_R) 都暂停，M 改为查看本山地图。
-    else if (screen==Climbing && (!IsWindowFocused() || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_R)))
+    else if (screen==Climbing && (!IsWindowFocused() || Pressed(ActBack) || Pressed(ActPause)))
     {
         screen=Paused;
         EnableCursor();
     }
-    else if (screen==Paused && !guide && !settingsOpen && IsKeyPressed(KEY_ESCAPE)) { Resume(); }
-    else if (screen==Climbing && IsKeyPressed(KEY_M))
+    else if (screen==Paused && !guide && !settingsOpen && (Pressed(ActBack) || Pressed(ActPause))) { Resume(); }
+    else if (screen==Climbing && Pressed(ActMap))
     {
         // 以前按 M 直接暂停开图。先检查本帧的移动键，避免起步和开图同时按下。
-        const int* k=settings.keys;
-        bool moving=IsKeyDown(k[0]) || IsKeyDown(k[1]) || IsKeyDown(k[2]) || IsKeyDown(k[3]);
+        bool moving=Vector2LengthSqr(MoveInput())>0;
         if (run.falling || moving || mapStillTime<1)
         {
-            NotifyClimb("请停下 1 秒后按 M 查看地图");
+            NotifyClimb(TextFormat("请停下 1 秒后按 %s 查看地图",Shortcut(ActMap)));
         }
         else
         {
@@ -256,37 +255,37 @@ void ClimbSession::HandleScreens()
             EnableCursor();
         }
     }
-    else if (screen==RegionMap && IsKeyPressed(KEY_M) && IsWindowFocused()) { Resume(); }
-    else if (screen==Climbing && !run.falling && IsKeyPressed(KEY_J))
+    else if (screen==RegionMap && Pressed(ActMap) && IsWindowFocused()) { Resume(); }
+    else if (screen==Climbing && !run.falling && Pressed(ActJournal))
     {
         screen=Journal;
         albumTab=trip.camera;
         EnableCursor();
     }
-    else if (screen==Journal && IsKeyPressed(KEY_J)) { CloseAlbum(); Resume(); }
-    else if (screen==Climbing && !run.falling && !trip.camera && locked && NearTrialSign(x,z) && IsKeyPressed(KEY_X))
+    else if (screen==Journal && Pressed(ActJournal)) { CloseAlbum(); Resume(); }
+    else if (screen==Climbing && !run.falling && !trip.camera && locked && NearTrialSign(x,z) && Pressed(ActUse))
     {
         screen=TrialSign;
         EnableCursor();
     }
     else if (screen==Climbing && trip.atEvent && !run.falling && !run.resting &&
-             locked && !trip.camera && IsKeyPressed(KEY_X))
+             locked && !trip.camera && Pressed(ActUse))
     {
         screen=Encounter;
         EnableCursor();
     }
-    else if (screen==Climbing && !run.falling && IsKeyPressed(KEY_G))
+    else if (screen==Climbing && !run.falling && (Pressed(ActTravel) || run.usedSlot==SlotTravel))
     {
         screen=Markers;
         markPage=0;
         EnableCursor();
     }
-    else if (screen==Markers && IsKeyPressed(KEY_G)) { Resume(); }
-    else if (screen==Climbing && !run.falling && IsKeyPressed(KEY_E))
+    else if (screen==Markers && Pressed(ActTravel)) { Resume(); }
+    else if (screen==Climbing && !run.falling && (Pressed(ActBag) || run.usedSlot==SlotBag))
     {
         OpenClimbBackpack();
     }
-    else if (screen==Backpack && IsKeyPressed(KEY_E) && !bagBinding && IsWindowFocused())
+    else if (screen==Backpack && Pressed(ActBag) && IsWindowFocused())
     {
         screen=Climbing;
         if (locked) { DisableCursor(); }
@@ -300,7 +299,7 @@ void ClimbSession::HandleControls()
     // if (screen==Climbing && !run.falling && IsKeyPressed(settings.keys[5])) { run.resting=!run.resting; }
     if (screen==Climbing && multiplayer)
     {
-        if (IsKeyPressed(KEY_T))
+        if (Pressed(ActTripod))
         {
             if (trip.tripodActive)
             {
@@ -308,21 +307,30 @@ void ClimbSession::HandleControls()
                 trip.zoom=1;
                 return;
             }
-            if (locked && !run.falling && trip.camera)
+            // if (locked && !run.falling && trip.camera) // 原来必须先举起相机才能架设。
+            if (locked && !run.falling)
             {
-                // 固定刚才取景的机位和朝向，保留手持时的倍率。之后转身只改变人物视角。
+                // 手持取景时保留构图和倍率。直接架设时只取角色朝向，不带入俯仰和走路晃动。
                 trip.tripod=camera;
+                if (!trip.camera)
+                {
+                    trip.zoom=1;
+                    trip.tripod.fovy=float(settings.fov);
+                    trip.tripod.position={x,run.footY+eyeHeight,z};
+                    trip.tripod.target=trip.tripod.position+Vector3{sinf(yaw),0,-cosf(yaw)};
+                }
                 // trip.shutterAt=OnlineSeconds()+10; // 改为左键手动快门，可在原地连拍多张。
                 trip.tripodActive=true;
                 trip.nextPreview=0;
                 trip.flash=0;
                 trip.camera=false;
                 cameraLift=0;
+                return; // 架设当帧保留初始构图，从下一帧开始接收变焦。
             }
         }
         if (trip.tripodActive)
         {
-            float wheel=GetMouseWheelMove();
+            float wheel=ZoomInput();
             if (wheel!=0)
             {
                 trip.zoom=Clamp(trip.zoom+wheel*.5f,1,4);
@@ -334,20 +342,20 @@ void ClimbSession::HandleControls()
     }
     if (screen==Climbing && !run.falling)
     {
-        if (!multiplayer && IsKeyPressed(KEY_T)) { trip.folded=!trip.folded; }
-        if (!multiplayer && IsKeyPressed(settings.keys[5]))
+        if (!multiplayer && Pressed(ActTrack)) { trip.folded=!trip.folded; }
+        if (!multiplayer && (Pressed(ActRest) || run.usedSlot==SlotSignal))
         {
             run.resting=!run.resting;
             run.camping=trip.camera=false;
         }
-        else if (IsKeyPressed(KEY_C))
+        else if (Pressed(ActCamera))
         {
             if (run.resting || !locked) { NotifyClimb("请先继续攀登并锁定鼠标"); }
             else { trip.camera=!trip.camera; trip.zoom=1; }
         }
-        if (trip.camera) { trip.zoom=Clamp(trip.zoom+GetMouseWheelMove()*.5f,1,4); }
+        if (trip.camera) { trip.zoom=Clamp(trip.zoom+ZoomInput()*.5f,1,4); }
     }
-    if (screen==Climbing && !run.falling && IsKeyPressed(KEY_F))
+    if (screen==Climbing && !run.falling && (Pressed(ActMark) || run.usedSlot==SlotMark))
     {
         auto& list=CurrentMarks();
         bool duplicate=false;
@@ -364,11 +372,12 @@ void ClimbSession::HandleControls()
             else
             {
                 trip.marked=fmaxf(trip.marked,AltitudeAt(x,z,run.footY)*routes[mountain].peak);
-                NotifyClimb(SaveProgress()?"已标记，按 G 查看":"标记仅本次有效");
+                NotifyClimb(SaveProgress()?TextFormat("已标记，按 %s 查看",Shortcut(ActTravel)):"标记仅本次有效");
             }
         }
     }
-    if (screen==Climbing && IsKeyPressed(KEY_V))
+    // 原 Pressed(ActGuide) 改为使用选中格，保留原有开启条件。
+    if (screen==Climbing && run.usedSlot==SlotGuide)
     {
         if (!run.items[4]) { NotifyClimb("未携带引导仪"); }
         else if (!settings.groundGuide || settings.transparency==100) { NotifyClimb("请在设置中开启地面引导并降低透明度"); }
@@ -379,13 +388,13 @@ void ClimbSession::HandleControls()
             NotifyClimb(run.guiding?"仅指示峰顶方位，注意陡崖":"引导仪已关闭");
         }
     }
-    if (screen==Climbing && IsKeyPressed(KEY_TAB))
+    if (screen==Climbing && Pressed(ActCursor))
     {
         locked=!locked;
         trip.camera=false;
         if (locked) { DisableCursor(); } else { EnableCursor(); }
     }
-    if (screen==Climbing && IsKeyPressed(KEY_H)) { hud=!hud; }
+    if (screen==Climbing && Pressed(ActHUD)) { hud=!hud; }
     /* 天气改在配装页选择，数字键留给快捷物资。
     if (screen==Climbing && IsKeyPressed(KEY_ZERO)) { manual=-1; cycle=0; }
     for (int i=0;screen==Climbing && i<4;i++)
@@ -495,8 +504,9 @@ float ClimbSession::MovePlayer(float dt)
     float moved=0;
     if (screen==Climbing && locked && IsWindowFocused())
     {
-        Vector2 mouse=GetMouseDelta();
-        float sensitivity=.002f*settings.sensitivity*.01f;
+        // LookInput 分别处理鼠标位移与右摇杆转速，二者共用镜头反转和变焦。
+        Vector2 mouse=LookInput(dt);
+        float sensitivity=1;
         if (trip.camera) { sensitivity/=trip.zoom; }
         yaw+=mouse.x*sensitivity;
         pitch=Clamp(pitch-mouse.y*sensitivity*(settings.invert?-1:1),-1.42f,1.42f);
@@ -504,20 +514,20 @@ float ClimbSession::MovePlayer(float dt)
     }
     if (screen==Climbing)
     {
-        if (!multiplayer && !run.falling && !trip.camera && locked && IsKeyPressed(KEY_B)) { ToggleCamp(x,z,flat); }
+        if (!multiplayer && !run.falling && !trip.camera && locked && Pressed(ActCamp)) { ToggleCamp(x,z,flat); }
         // 直接采用画面中的风力、降雪和雾量，手动天气与自动天气规则一致。
         PrepareClimb(x,z,dt,flat,altitude,wind,weather.w,climate,1-daylightFactor);
         if (!multiplayer) { ApplyExposure(hazard); }
     }
     if (screen==Climbing && (run.falling || (locked && IsWindowFocused())))
     {
-        const int* k=settings.keys;
-        Vector3 delta=flat*float(IsKeyDown(k[0])-IsKeyDown(k[1]))+
-            Vector3{-flat.z,0,flat.x}*float(IsKeyDown(k[3])-IsKeyDown(k[2]));
+        Vector2 move=MoveInput();
+        Vector3 delta=flat*move.y+Vector3{-flat.z,0,flat.x}*move.x;
         // 旧风速减成已计入综合步速，不再重复计算。
         // delta=Vector3Normalize(delta)*((IsKeyDown(KEY_LEFT_SHIFT)?4.2f:2.18f)*dt*(1-.27f*wind));
         // delta=Vector3Normalize(delta)*((IsKeyDown(k[4])?4.2f:2.18f)*dt*run.pace);
-        delta=Vector3Normalize(delta)*(Lerp(walkSpeed,sprintSpeed,run.sprint)*dt*run.pace);
+        // 原 Vector3Normalize(delta) 会让轻推摇杆也全速移动，输入端已经限制斜向速度。
+        delta=delta*(Lerp(walkSpeed,sprintSpeed,run.sprint)*dt*run.pace);
         if (run.resting) { delta={}; }
         // 连续陡降时沿下坡方向滑落，缓坡或实体可截停短距离滑动。
         float h=run.footY;
@@ -637,6 +647,7 @@ void ClimbSession::UpdateFootstepsAndCamera(float dt,float moved)
 
 float ClimbSession::Update()
 {
+    run.usedSlot=-1;
     // 本机多开切换窗口时，后台角色停步，保留视野观察同伴，不弹出暂停面板。
     if (multiplayer && screen==Climbing && !IsWindowFocused())
     {
@@ -647,6 +658,21 @@ float ClimbSession::Update()
         UpdateFootstepsAndCamera(0,0);
         return 0;
     }
+    // 在打开背包、传送等面板之前读一次输入。关图的右键不会穿透到物品栏。
+    if (screen==Climbing && locked && IsWindowFocused() && !run.falling &&
+        !trip.camera && !trip.tripodActive && cameraLift<.05f && !Pressed(ActCamera) &&
+        !(multiplayer && Pressed(ActTripod)))
+    {
+        float step=SlotInput();
+        // 触控板可分多帧滚完一格，反向时丢弃之前未满一格的余量。
+        if (step*run.wheelRemainder<0) { run.wheelRemainder=0; }
+        run.wheelRemainder+=step;
+        int steps=int(run.wheelRemainder);
+        run.wheelRemainder-=steps;
+        run.selectedSlot=(run.selectedSlot+steps%SlotCount+SlotCount)%SlotCount;
+        if (Pressed(ActUseSlot)) { run.usedSlot=run.selectedSlot; }
+    }
+    else { run.wheelRemainder=0; }
     HandleScreens();
     float dt=fminf(GetFrameTime(),.05f);
     if (screen==Journal || screen==Encounter || screen==TrialSign || screen==RegionMap) { dt=0; }

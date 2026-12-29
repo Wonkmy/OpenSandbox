@@ -1,6 +1,7 @@
 #include "SnowNet/RoomClient.h"
 #include <utility>
 #include <algorithm>
+#include <cmath>
 
 namespace snow::net
 {
@@ -15,6 +16,7 @@ void RoomClient::ClearRoom()
     dialing=resumeSent=false;
     members.clear();
     movements.clear();
+    whistles.clear();
     world={};
     clockAnchor={};
     anchorSeconds=correction=0;
@@ -71,6 +73,7 @@ void RoomClient::ConnectionLost()
         deadline=now+std::chrono::seconds(reconnectSeconds);
         attempts=0;
         movements.clear();
+        whistles.clear();
         error.clear();
     }
     else if (state!=State::Reconnecting)
@@ -172,6 +175,18 @@ void RoomClient::SendMotion(Motion pose)
     if (state!=State::InRoom) { return; }
     pose.id=self;
     if (network.Send(0,EncodeMotion(pose),true)) { network.Flush(); }
+}
+
+bool RoomClient::SendWhistle(float x,float y,float z)
+{
+    if (state!=State::InRoom) { return false; }
+    Message msg{Op::Whistle,realm};
+    msg.mountain=mountain;
+    msg.room=room;
+    msg.whistle={0,0,x,y,z};
+    if (!network.Send(0,Encode(msg))) { return false; }
+    network.Flush();
+    return true;
 }
 
 bool RoomClient::Leave()
@@ -295,6 +310,13 @@ bool RoomClient::Receive(const Bytes& bytes)
               msg.reason==Rejection::BadName?"昵称无效":"山脉或房间不存在";
         return true;
     }
+    if (msg.op==Op::Whistle)
+    {
+        // 退房、读图和重连期间不补播。可靠包延迟太久时，声源已失去参考价值。
+        if (state!=State::InRoom || msg.mountain!=mountain || msg.room!=room) { return true; }
+        if (std::abs(WorldSeconds()-msg.whistle.ms*.001)<2.0) { whistles.push_back(msg.whistle); }
+        return true;
+    }
     if (msg.op==Op::World)
     {
         // 退房确认前可能还有同一可靠通道中已排队的校时包。
@@ -329,6 +351,7 @@ void RoomClient::Update()
 {
     // 只保留这一轮的样本，加载画面期间也不会积压几秒钟的旧位置。
     movements.clear();
+    whistles.clear();
     if (state==State::Offline) { return; }
     if (state==State::Reconnecting)
     {

@@ -1,6 +1,7 @@
 #include "MountainUI.h"
 #include "ResourcePack.h"
 #include "Climb.h"
+#include "rlgl.h"
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -22,7 +23,7 @@ int fullPrintId=-1;
 int density=0;
 constexpr const char* sheets[]={"ui_mist.svg","ui_alps.svg","ui_spires.svg","ui_lake.svg","ui_summit.svg"};
 
-Texture2D Raster(NSVGrasterizer* raster,const char* file,int scale,bool grain)
+Texture2D Raster(NSVGrasterizer* raster,const char* file,int scale,bool grain,bool whiteMask=false)
 {
 #ifdef SNOW_PACKED_TERRAIN
     auto data=ReadResource(file);
@@ -41,6 +42,11 @@ Texture2D Raster(NSVGrasterizer* raster,const char* file,int scale,bool grain)
     std::vector<unsigned char> pixels(size_t(w)*h*4);
     nsvgRasterize(raster,drawing,0,0,float(scale),pixels.data(),w,h,4*w);
     nsvgDelete(drawing);
+    // 白色线稿只用透明度记录笔画，透明区的黑色不能参与缩图，否则细线会变暗、断开。
+    if (whiteMask)
+    {
+        for (size_t i=0;i<pixels.size();i+=4) { pixels[i]=pixels[i+1]=pixels[i+2]=255; }
+    }
     if (grain)
     {
         // 固定的细纸纹，只处理插画，不污染透明边缘、字形或游戏随机序列。
@@ -59,6 +65,7 @@ Texture2D Raster(NSVGrasterizer* raster,const char* file,int scale,bool grain)
         SetTextureWrap(tex,TEXTURE_WRAP_CLAMP);
         GenTextureMipmaps(&tex);
         SetTextureFilter(tex,TEXTURE_FILTER_TRILINEAR);
+        if (whiteMask) { rlTextureParameters(tex.id,RL_TEXTURE_MIPMAP_BIAS_RATIO,-30); }
     }
     return tex;
 }
@@ -110,9 +117,9 @@ void PrepareMenuImages()
     if (wanted<=density) { return; }
     NSVGrasterizer* raster=nsvgCreateRasterizer();
     if (!raster) { return; }
-    auto load=[&](Texture2D& dst,const char* file,int factor,bool grain)
+    auto load=[&](Texture2D& dst,const char* file,int factor,bool grain,bool whiteMask=false)
     {
-        Texture2D replacement=Raster(raster,file,factor,grain);
+        Texture2D replacement=Raster(raster,file,factor,grain,whiteMask);
         if (replacement.id)
         {
             if (dst.id) { UnloadTexture(dst); }
@@ -123,8 +130,8 @@ void PrepareMenuImages()
     if (!density)
     {
         LoadHeadings();
-        load(strokes,"ui_ink.svg",4,false);
-        load(emblems,"ui_emblems.svg",4,false);
+        load(strokes,"ui_ink.svg",4,false,true);
+        load(emblems,"ui_emblems.svg",4,false,true);
         load(margins,"ui_margins.svg",4,false);
     }
     load(landscape,"ui_ridge.svg",wanted,true);
@@ -190,7 +197,13 @@ void DrawEmblem(Emblem icon,float x,float y,float size,Color color)
     int index=int(icon);
     float step=emblems.width*.25f;
     Rectangle src{(index%4)*step,(index/4)*step,step,step};
-    DrawTexturePro(emblems,src,RectUI(x,y,size,size),{},0,color);
+    Rectangle dst=RectUI(x,y,size,size);
+    if (!frontMenu)
+    {
+        dst.x=roundf(dst.x); dst.y=roundf(dst.y);
+        dst.width=dst.height=roundf(dst.width);
+    }
+    DrawTexturePro(emblems,src,dst,{},0,color);
 }
 
 void DrawInk(Ink layer,float x,float y,float w,float h,Color color)

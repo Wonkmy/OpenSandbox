@@ -12,6 +12,7 @@ std::atomic<float> brookGain{0};
 std::atomic<bool> splash{false};
 std::atomic<int> footstep{0};
 std::atomic<bool> uiClick{false};
+std::atomic<bool> cameraShutter{false};
 // 草叶、振翅、奔逃、蝶翼共用环境音通道，回调只接收距离衰减后的强度。
 static std::atomic<float> natureCue[6]{};
 static std::atomic<float> flyLevel{0},gnatLevel{0},rockLevel{0},gustLevel{0};
@@ -61,6 +62,9 @@ void WindAudio(void *data,unsigned frames)
     static float flyPhase=0,gnatPhase=0,waver=0;
     if (splash.exchange(false)) { waterStep=1; }
     if (uiClick.exchange(false)) { click=1; }
+    constexpr int shutterLength=44100*180/1000;
+    static int shutterSample=shutterLength;
+    if (cameraShutter.exchange(false)) { shutterSample=0; }
     float *out=(float*)data;
     int count=footstep.load();
     if (last!=count) { last=count; step=1; }
@@ -82,6 +86,18 @@ void WindAudio(void *data,unsigned frames)
         // 很短的机械按键声，与环境音共用音量。
         float tap=(hiss-air)*click*.37f;
         click*=.995f;
+        // 单反的反光镜抬起、帘幕滑过和回弹，约 180 毫秒。只响应本机快门。
+        if (shutterSample<shutterLength)
+        {
+            float t=shutterSample++/44100.f;
+            float lift=expf(-t*92);
+            float curtain=t<.014f?0:expf(-135*(t-.014f));
+            float reset=t<.071f?0:expf(-66*(t-.071f));
+            float latch=t<.086f?0:expf(-148*(t-.086f));
+            tap+=(hiss-air)*(.74f*lift+.59f*reset)+(n-hiss)*(.36f*curtain+.23f*latch);
+            tap+=(air-bass)*(.57f*lift+.78f*reset)+.105f*lift*sinf(2*PI*318*t)
+                 +.085f*reset*sinf(2*PI*209*(t-.071f));
+        }
         beat+=.00113f;
         if (beat>2*PI) { beat-=2*PI; }
         float leaves=(hiss-air)*(.155f*rustle+.05f*wings);

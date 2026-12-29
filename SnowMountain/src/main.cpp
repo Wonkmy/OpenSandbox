@@ -92,10 +92,11 @@ int main()
     while (!WindowShouldClose() && !quitDemo)
     {
         // 菜单和游戏内都持续收包。只有连接失效才从这里退出整个多人模式。
+        PollControls();
         if (!UpdateMultiplayer())
         {
             CloseAlbum(true);
-            settingsOpen=bagBinding=journalOpen=albumTab=false;
+            settingsOpen=journalOpen=albumTab=false;
             // 原 play.HandleAction(ClimbAction::ReturnToMenu,choice) 只处理房内掉线。
             // 必须在 multiplayer 仍为 true 时结束本局，否则会误清单机标记。
             if (screen!=Menu) { play.HandleAction(ClimbAction::ReturnToMenu,choice); }
@@ -106,14 +107,15 @@ int main()
         // 最小化时只维持房间连接，避免在后台持续绘制山体。
         if (multiplayer && IsWindowMinimized())
         {
+            trip.exposeAt=0; // 后台期间不补拍。
             if (screen!=Menu) { UpdateRoomPlayers(play); }
             WaitTime(.03);
             PollInputEvents();
             continue;
         }
-        if (multiplayer && DrawReconnectFrame()) { continue; }
+        if (multiplayer && DrawReconnectFrame()) { trip.exposeAt=0; continue; }
         bool readyToShoot=PhotoReady();
-        if (!settingsOpen && IsKeyPressed(KEY_F11))
+        if (!settingsOpen && !EditingNickname() && Pressed(ActFullscreen))
         {
             settings.fullscreen=!settings.fullscreen;
             ApplySettings(world.land,world.display,true);

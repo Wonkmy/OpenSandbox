@@ -17,8 +17,12 @@ inline constexpr float loadCost=.044f,loadSlow=.015f;
 inline constexpr float walkSpeed=2.18f,sprintSpeed=4.2f;
 
 enum ScreenState { Menu,Climbing,Backpack,Paused,Result,Markers,Entering,Journal,Encounter,TrialSign,RegionMap };
+// 前四格与背包顺序一致。头灯在引导仪前，最后一格单人休息、多人吹哨。
+enum BarSlot { SlotFood,SlotDrink,SlotFire,SlotCoat,SlotLamp,SlotGuide,SlotMark,SlotTravel,SlotBag,SlotSignal,SlotCount };
 struct Climb
 {
+    int selectedSlot=SlotFood,usedSlot=-1;
+    float wheelRemainder=0;
     int items[6]={};
     bool lampOn=false;
     float battery=0; // 剩余照明秒数

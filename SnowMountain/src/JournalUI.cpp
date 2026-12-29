@@ -1,5 +1,6 @@
 #include "JournalUI.h"
 #include "Climb.h"
+#include "ClimbHUD.h"
 #include "Multiplayer.h"
 #include "ResourcePack.h"
 #include "Expedition.h"
@@ -181,7 +182,7 @@ static void DrawAlbum(int id)
     else
     {
         SymbolUI(PeakIcon,804,296,42,muted);
-        const char* tip=albumTopic>=landscapeTopic?"在这座山按 C 拍摄风景":"把动物对准取景框中心，按鼠标左键拍摄";
+        const char* tip=albumTopic>=landscapeTopic?TextFormat("在这座山按 %s 拍摄风景",Shortcut(ActCamera)):TextFormat("把动物对准取景框中心，按 %s 拍摄",Shortcut(ActPhoto));
         CenterText(825,370,total?(wantedPath.empty()?"无法读取照片":"照片读取中"):tip,19,muted);
     }
     // 先提交当前预览，再换图，避免本帧仍在绘制的纹理被提前释放。
@@ -225,10 +226,13 @@ static void DrawJobs(int id,bool active)
         else { CenterText(195,y+21,TextFormat("0%d",i+1),19,c); }
         Label(228,y+19,job.title,21,c);
         Label(371,y+10,job.hint,18,paper);
-        const char* input[]={"抵达时自动记录","C 相机   /   左键拍摄","F 标记新位置",
-            TextFormat("按 %s 生火，再按 %s 休息",KeyLabel(settings.keys[8]),KeyLabel(settings.keys[5])),
-            "B 扎营   /   在干地停留","离开基地后，停步长按 X 两秒","C 相机   /   左键拍摄"};
-        Label(371,y+37,i==4?"传送后按步行距离结算，登顶将结束探险":input[job.kind],15,muted);
+        const char* input="抵达时自动记录";
+        if (job.kind==WildlifeShot || job.kind==VistaShot) { input=TextFormat("%s 相机   /   %s 拍摄",Shortcut(ActCamera),Shortcut(ActPhoto)); }
+        else if (job.kind==HighMarker) { input=TextFormat("%s 标记新位置",Shortcut(ActMark)); }
+        else if (job.kind==FireRest) { input=TextFormat("选中生火包按 %s，再按 %s 休息",Shortcut(ActUseSlot),Shortcut(ActRest)); }
+        else if (job.kind==CampNight) { input=TextFormat("%s 扎营   /   在干地停留",Shortcut(ActCamp)); }
+        else if (job.kind==FindSupplies) { input=TextFormat("离开基地后，停步长按 %s 两秒",Shortcut(ActUse)); }
+        Label(371,y+37,i==4?"传送后按步行距离结算，登顶将结束探险":input,15,muted);
         if (active && !done && i<4 && job.kind!=VisitSite)
         {
             const char* unit=job.kind==HighMarker || job.kind==VistaShot?" m":
@@ -249,7 +253,7 @@ static void DrawJobs(int id,bool active)
         }
     }
     Label(165,585,preview?"试玩仅供漫游，照片、标记、委托和登顶均不计入正式记录。":"完成全部委托后登顶可达成最佳结局，也可在暂停菜单结束探险。",17,muted);
-    Label(165,612,"C 摄影     B 露营     X 搜寻     F 标记     T 收起追踪",16,teal);
+    Label(165,612,TextFormat("%s 摄影     %s 露营     %s 搜寻     %s 标记     %s 收起追踪",Shortcut(ActCamera),Shortcut(ActCamp),Shortcut(ActUse),Shortcut(ActMark),Shortcut(ActTrack)),16,teal);
 }
 
 static void DrawResearch(int selected)
@@ -305,7 +309,7 @@ bool DrawJournal(int id,bool active)
         }
         else { Label(165,95,"多人相册",32,paper); }
         DrawAlbum(id);
-        if (Button(929,588,185,45,"返回   Esc") || MenuBack())
+        if (Button(929,588,185,45,TextFormat("返回   %s",Shortcut(ActBack))) || MenuBack())
         {
             rlDrawRenderBatchActive(); CloseAlbum(); return true;
         }
@@ -330,7 +334,7 @@ bool DrawJournal(int id,bool active)
     if (surveyTab) { DrawResearch(id); }
     else if (albumTab) { DrawAlbum(id); }
     else { DrawJobs(id,active); }
-    if (Button(929,588,185,45,"返回   Esc") || MenuBack())
+    if (Button(929,588,185,45,TextFormat("返回   %s",Shortcut(ActBack))) || MenuBack())
     {
         rlDrawRenderBatchActive(); CloseAlbum(); return true;
     }
@@ -355,7 +359,7 @@ bool DrawEncounter()
     bool allowed=(!run.trial || e==0) && (e==2?run.items[0]>0:run.energy>(e==0?8:12));
     if (Button(350,371,580,54,accept[e],true,allowed)) { selection=0; }
     if (Button(350,437,580,52,other[e],false,e!=0 || run.energy>4)) { selection=1; }
-    if (Button(350,503,580,47,"离开   Esc") || IsKeyPressed(KEY_ESCAPE)) { selection=2; }
+    if (Button(350,503,580,47,TextFormat("离开   %s",Shortcut(ActBack))) || MenuBack()) { selection=2; }
     if (selection<0) { return false; }
     ResolveEncounter(selection);
     return true;
@@ -389,8 +393,111 @@ void DrawCameraReadout(Rectangle lcd,float zoom)
     float width=MeasureTextEx(uiFont,status,size,1).x;
     DrawRectangleRec({lcd.x,lcd.y+lcd.height-40,lcd.width,40},Fade(BLACK,.53f));
     DrawTextEx(uiFont,status,{center.x-width*.5f,lcd.y+lcd.height-20-size*.5f},size,1,paper);
-    // 电子快门只作用在背屏，外面的山景和手套不闪白。
+    // 背屏保留电子快门，整窗眨眼在界面绘制结束后叠加。
     if (trip.flash>0) { DrawRectangleRec(lcd,Fade(BLACK,trip.flash*5.5f)); }
+}
+
+// 上下黑幕同步平移，只有靠近画面中心的两条水平边带柔光。
+static void DrawShutterBlink(float w,float h,float t)
+{
+    float closed=Smooth(0,.075f,t)*(1-Smooth(.095f,.215f,t));
+    float edge=ceilf(h*.5f*closed);
+    DrawRectangleRec({0,0,w,edge},BLACK);
+    DrawRectangleRec({0,h-edge,w,edge},BLACK);
+    // 闭合时白边收尽，奇数高度两块黑幕重叠一行，避免中间漏光。
+    float soft=fminf(h*.035f,h*.5f-edge);
+    if (soft<=0) { return; }
+    float glow=Smooth(0,.12f,closed)*(1-Smooth(.90f,1.f,closed));
+    auto rim=[&](float start,float end,Color a,Color b)
+    {
+        float y=edge+soft*start,span=soft*(end-start);
+        DrawRectangleGradientEx({0,y,w,span},a,b,b,a);
+        DrawRectangleGradientEx({0,h-y-span,w,span},b,a,a,b);
+    };
+    Color white=Fade(WHITE,.87f*glow),mist=Fade(WHITE,.25f*glow);
+    rim(0,.27f,Fade(BLACK,glow),white);
+    rim(.27f,.60f,white,mist);
+    rim(.60f,1,mist,Fade(WHITE,0));
+#if 0 // 旧弧形遮罩已停用，快门边缘始终保持水平。
+    float soft=h*.036f;
+    float depth=Lerp(-soft,h*.5f+soft*1.5f,closed);
+    float curve=h*.34f*closed*(1-closed);
+    const float band[]={-h,-1.4f*soft,-.58f*soft,-.14f*soft,.18f*soft,.52f*soft,soft};
+    const Color tint[]={{4,7,10,255},{4,7,10,255},{34,39,45,250},{236,242,245,211},
+                        {255,255,255,117},{255,255,255,35},{255,255,255,0}};
+    rlSetTexture(rlGetTextureIdDefault());
+    rlBegin(RL_QUADS);
+    for (int side=0;side<2;++side)
+    {
+        auto point=[&](float u,int row)
+        {
+            float x=w*(u+1)*.5f,y=depth+curve*u*u+band[row];
+            Color c=tint[row];
+            rlColor4ub(c.r,c.g,c.b,c.a);
+            rlVertex2f(side?w-x:x,side?h-y:y);
+        };
+        for (int i=0;i<40;++i)
+        {
+            float a=i*.05f-1,b=a+.05f;
+            for (int j=0;j<6;++j)
+            {
+                point(a,j); point(a,j+1); point(b,j+1); point(b,j);
+            }
+        }
+    }
+    rlEnd();
+    rlSetTexture(0);
+#endif
+}
+
+void DrawPhotoFeedback(const RenderTexture2D& photo)
+{
+    if (trip.printAt<0) { return; }
+    float t=float(GetTime()-trip.printAt);
+    float w=float(GetScreenWidth()),h=float(GetScreenHeight());
+    if (w<=0 || h<=0) { return; }
+    if (t<.215f) { DrawShutterBlink(w,h,t); return; }
+    t-=.215f;
+    if (t>=1.25f || !IsRenderTextureValid(photo)) { trip.printAt=-1; return; }
+
+    // 按当前窗口等比放下整张照片，预留相纸白边和倾斜时的空间。
+    float aspect=float(photo.texture.width)/photo.texture.height;
+    float ih=fminf(.23f*w/(aspect+.18f),.23f*h/(1.16f+.08f*aspect));
+    float iw=ih*aspect,border=.045f*ih;
+    float pw=iw+2*border,ph=ih+3.5f*border;
+    float turn=Smooth(0,.31f,t),settle=Smooth(.29f,.46f,t);
+    float fly=Smooth(.76f,1.25f,t);
+    float alpha=Smooth(0,.06f,t)*(1-Smooth(.78f,1,fly));
+    float size=(.64f+.36f*turn)*(1-.94f*fly);
+    float x=w*Lerp(.5f,.046f,fly);
+    float y=h*(Lerp(.5f,.925f,fly)+.04f*(1-turn)-.065f*sinf(PI*fly));
+
+    // 在独立透视镜头前绕相纸中心转动，深度测试关闭，山体不会挡住照片。
+    Camera3D lens={{0,0,2},{0,0,0},{0,1,0},30,CAMERA_PERSPECTIVE};
+    float unit=4*tanf(15*DEG2RAD)/h;
+    BeginMode3D(lens);
+    rlDisableDepthTest();
+    rlPushMatrix();
+    rlTranslatef((x-w*.5f)*unit,(h*.5f-y)*unit,0);
+    rlRotatef(-4+2*turn+14*fly,0,0,1);
+    rlRotatef(-76+83*turn-7*settle+46*fly,0,1,0);
+    rlRotatef(10*(1-turn)-16*fly,1,0,0);
+    rlScalef(size*unit,-size*unit,unit);
+    Rectangle sheet={-pw*.5f,-ph*.5f,pw,ph};
+    for (int i=1;i<=4;++i)
+    {
+        float spread=border*.23f*i;
+        DrawRectangleRec({sheet.x-spread,sheet.y+border-spread,pw+2*spread,ph+2*spread},Fade(BLACK,.095f*alpha));
+    }
+    DrawRectangleRec({sheet.x,sheet.y+border*.22f,pw,ph},Fade({175,164,144,255},alpha));
+    DrawRectangleRec(sheet,Fade({253,249,238,255},alpha));
+    Rectangle image={sheet.x+border,sheet.y+border,iw,ih};
+    Rectangle source={0,0,float(photo.texture.width),-float(photo.texture.height)};
+    DrawTexturePro(photo.texture,source,image,{},0,Fade(WHITE,alpha*(.4f+.6f*Smooth(0,.32f,t))));
+    Color gleam=Fade(WHITE,alpha*.22f*(1-turn));
+    DrawRectangleGradientEx(sheet,gleam,Fade(WHITE,0),Fade(WHITE,0),gleam);
+    rlPopMatrix();
+    EndMode3D();
 }
 
 void DrawFieldHUD(bool hud,bool handheld,float x,float z)
@@ -398,17 +505,20 @@ void DrawFieldHUD(bool hud,bool handheld,float x,float z)
     float left=22-ox/scaleUI,top=22-oy/scaleUI,bottom=698+oy/scaleUI;
     if (trip.camera)
     {
+        const char* cameraKeys=TextFormat("%s / %s 变焦    %s 拍摄    %s 返回",
+            Shortcut(ActZoomIn),Shortcut(ActZoomOut),Shortcut(ActPhoto),Shortcut(ActCamera));
         if (handheld)
         {
             if (multiplayer)
             {
                 Tile(343,bottom-42,594,42);
-                CenterText(640,bottom-31,"滚轮变焦    左键拍摄    T 架设 / 收回三脚架    C 返回",19,paper);
+                const char* tip=TextFormat("%s    %s 架设 / 收回三脚架",cameraKeys,Shortcut(ActTripod));
+                CenterText(640,bottom-31,tip,fminf(19.f,565.f*19/MeasureTextEx(uiFont,tip,19,1).x),paper);
             }
             else
             {
                 Tile(444,bottom-42,392,42);
-                CenterText(640,bottom-31,"滚轮变焦     鼠标左键拍摄     C 返回",19,paper);
+                CenterText(640,bottom-31,cameraKeys,fminf(19.f,370.f*19/MeasureTextEx(uiFont,cameraKeys,19,1).x),paper);
             }
         }
         else
@@ -419,10 +529,11 @@ void DrawFieldHUD(bool hud,bool handheld,float x,float z)
             DrawRing(center,radius-1.5f,radius,0,360,72,Fade(paper,.5f));
             DrawCircleV(center,2.f*scaleUI,paper);
             Tile(380,bottom-58,520,58);
-            CenterText(640,bottom-49,TextFormat("%.1fx    滚轮变焦     鼠标左键拍摄     C 返回",trip.zoom),19,paper);
-            CenterText(640,bottom-23,multiplayer?"T 架设 / 收回三脚架":
+            CenterText(640,bottom-49,TextFormat("%.1fx    %s",trip.zoom,cameraKeys),17,paper);
+            CenterText(640,bottom-23,multiplayer?TextFormat("%s 架设 / 收回三脚架",Shortcut(ActTripod)):
                 TextFormat("体力 %.0f    体温 %.1f°C    海拔 %.0f m",run.energy,run.temp,run.alt),15,teal);
-            if (trip.flash>0) { DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),Fade(paper,trip.flash*1.8f)); }
+            // if (trip.flash>0) { DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),Fade(paper,trip.flash*1.8f)); }
+            // 无机身素材时也走同一个眨眼效果，避免重复闪白。
         }
         if (trip.messageTime>0)
         {
@@ -432,27 +543,29 @@ void DrawFieldHUD(bool hud,bool handheld,float x,float z)
         return;
     }
     if (!hud) { return; }
+    // 左上角从山峰卡下沿顺排，每块面板返回下一块的起点。
     float y=top+101;
+    if (multiplayer) { y=DrawRoomStatus(left,y); }
+    y=DrawClimbVitals(left,y);
     if (multiplayer)
     {
-        DrawRoomStatus(left,y);
         if (trip.messageTime>0)
         {
-            Tile(left,y+72,274,42);
-            CenterText(left+137,y+83,trip.message,15,teal);
+            Tile(left,y,274,42);
+            CenterText(left+137,y+11,trip.message,fminf(15.f,248.f*15/MeasureTextEx(uiFont,trip.message,15,1).x),teal);
         }
         return;
     }
     Tile(left,y,274,trip.folded?36:107);
-    Label(left+15,y+8,run.trial?"单次试玩    J  浏览委托":TextFormat("J  委托   %d / 4",run.jobsDone),17,teal);
-    Label(left+197,y+9,trip.folded?"T 展开":"T 收起",15,muted);
+    Label(left+15,y+8,run.trial?TextFormat("试玩   %s 浏览委托",Shortcut(ActJournal)):TextFormat("%s  委托   %d / 4",Shortcut(ActJournal),run.jobsDone),16,teal);
+    CenterText(left+222,y+9,TextFormat("%s %s",Shortcut(ActTrack),trip.folded?"展开":"收起"),14,muted);
     if (run.trial && !trip.folded)
     {
         Label(left+15,y+36,trialAreas[mountain].name,20,gold);
         float distance=hypotf(x-trialSign.x,z-trialSign.z);
         Label(left+158,y+39,TextFormat("路牌 %.0f m",distance),16,muted);
-        Label(left+15,y+66,"橙色围栏外可观景，按 X 查看路牌",15,paper);
-        Label(left+15,y+87,"本局不计进度    Esc 暂停",14,muted);
+        Label(left+15,y+66,TextFormat("橙色围栏外可观景，按 %s 查看路牌",Shortcut(ActUse)),15,paper);
+        Label(left+15,y+87,TextFormat("本局不计进度    %s 暂停",Shortcut(ActPause)),14,muted);
     }
     else if (!trip.folded)
     {
@@ -467,39 +580,42 @@ void DrawFieldHUD(bool hud,bool handheld,float x,float z)
         float size=fminf(16,16*245.f/MeasureTextEx(uiFont,hint,16,1).x);
         Label(left+15,y+66,hint,size,paper);
         // 根据追踪内容提示操作，保留自己找路的空间。
-        const char* controls="C 摄影     B 露营     X 长按搜寻";
-        if (SurveyReady(mountain) && !research[mountain].claimed) { controls="调查完成，按 J 领取奖励"; }
-        else if (summit) { controls=run.jobsDone==4?"登顶即可达成 BEST END":"J 查看未完成委托"; }
-        else if (job.kind==CampNight) { controls="在干地按 B 扎营，连续休息 5 秒"; }
+        const char* controls=TextFormat("%s 摄影   %s 露营   %s 长按搜寻",Shortcut(ActCamera),Shortcut(ActCamp),Shortcut(ActUse));
+        if (SurveyReady(mountain) && !research[mountain].claimed) { controls=TextFormat("调查完成，按 %s 领取奖励",Shortcut(ActJournal)); }
+        else if (summit) { controls=run.jobsDone==4?"登顶即可达成 BEST END":TextFormat("%s 查看未完成委托",Shortcut(ActJournal)); }
+        else if (job.kind==CampNight) { controls=TextFormat("在干地按 %s 扎营，连续休息 5 秒",Shortcut(ActCamp)); }
         else if (job.kind==FireRest)
         {
-            controls=run.items[2] || run.warm?TextFormat("%s 生火    %s 休息",KeyLabel(settings.keys[8]),KeyLabel(settings.keys[5])):
-                "在溪岸停步，长按 X 搜寻生火包";
+            controls=run.items[2] || run.warm?TextFormat("选生火包按 %s    %s 休息",Shortcut(ActUseSlot),Shortcut(ActRest)):
+                TextFormat("在溪岸停步，长按 %s 搜寻生火包",Shortcut(ActUse));
         }
-        else if (job.kind==WildlifeShot || job.kind==VistaShot) { controls="C 打开相机    左键拍摄"; }
-        else if (job.kind==HighMarker) { controls="F 标记新位置    M 查看地图"; }
-        else if (job.kind==FindSupplies) { controls="停步长按 X 两秒    搜寻点相隔 14 m"; }
-        Label(left+15,y+87,controls,14,muted);
+        else if (job.kind==WildlifeShot || job.kind==VistaShot) { controls=TextFormat("%s 打开相机    %s 拍摄",Shortcut(ActCamera),Shortcut(ActPhoto)); }
+        else if (job.kind==HighMarker) { controls=TextFormat("%s 标记新位置    %s 查看地图",Shortcut(ActMark),Shortcut(ActMap)); }
+        else if (job.kind==FindSupplies) { controls=TextFormat("停步长按 %s 两秒   搜寻点相隔 14 m",Shortcut(ActUse)); }
+        Label(left+15,y+87,controls,fminf(14.f,245.f*14/MeasureTextEx(uiFont,controls,14,1).x),muted);
     }
     y+=trip.folded?44:115;
     if (trip.atEvent && !run.resting && !NearTrialSign(x,z))
     {
         Tile(left,y,274,49);
-        Label(left+14,y+13,TextFormat("X  调查   %s",encounterNames[trip.event]),17,gold);
+        Label(left+14,y+13,TextFormat("%s  调查   %s",Shortcut(ActUse),encounterNames[trip.event]),17,gold);
         y+=57;
     }
     if (trip.search>0)
     {
         Tile(left,y,274,46);
-        Label(left+15,y+6,"正在搜寻    移动或松开 X 取消",15,paper);
+        Label(left+15,y+6,TextFormat("正在搜寻    移动或松开 %s 取消",Shortcut(ActUse)),15,paper);
         Meter(left+15,y+31,244,trip.search*.5f,teal);
         y+=54;
     }
     if (trip.messageTime>0)
     {
-        Tile(left,y,274,42);
+        // 大倍率 HUD 下，搜寻和奇遇提示可能堆到第一格的常驻名称上。
+        float messageX=left;
+        if (y+42>bottom-128) { messageX=503; y=top+177; }
+        Tile(messageX,y,274,42);
         float size=fminf(17,17*248.f/MeasureTextEx(uiFont,trip.message,17,1).x);
-        CenterText(left+137,y+11,trip.message,size,teal);
+        CenterText(messageX+137,y+11,trip.message,size,teal);
     }
     if (run.seconds<6 && !run.resting && !run.falling && trip.messageTime<=0)
     {
@@ -507,6 +623,6 @@ void DrawFieldHUD(bool hud,bool handheld,float x,float z)
         float middle=top+156;
         Box(397,middle,486,98,Fade(ink,.69f*fade));
         CenterText(640,middle+11,TextFormat("%s   /   %d m",routes[mountain].name,routes[mountain].peak),30,Fade(paper,fade));
-        CenterText(640,middle+59,run.trial?"自由漫游    /    试玩不记录进度，退出后仍锁定":"寻找山顶的橙色峰旗，或按 J 挑选沿途委托",18,Fade(gold,fade));
+        CenterText(640,middle+59,run.trial?"自由漫游    /    试玩不记录进度，退出后仍锁定":TextFormat("寻找山顶的橙色峰旗，或按 %s 挑选沿途委托",Shortcut(ActJournal)),18,Fade(gold,fade));
     }
 }

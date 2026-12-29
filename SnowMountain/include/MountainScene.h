@@ -14,7 +14,7 @@ struct MountainScene
     Material surface{},caster{};
     Texture2D flake{};
     Texture2D fieldCamera{};
-    RenderTexture2D cameraBackdrop{},tripodPreview{};
+    RenderTexture2D cameraBackdrop{},tripodPreview{},photoPrint{};
     // 场景专用材质使用纹理单元 7～15，避免越过 raylib 的 Material.maps 数组。
     Texture2D scenicMaps[9]{},cloudPanorama{};
     int exposureLoc=-1;

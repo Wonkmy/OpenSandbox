@@ -7,6 +7,7 @@
 #include "raymath.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 // 启动、切换全屏和设置页共用同一套应用逻辑。
 // 窗口尺寸只在显示模式或分辨率变化时调整，其他设置不打断用户手动缩放。
@@ -117,6 +118,97 @@ static void SliderRow(float y,const char* title,int& value,int low=0,int high=10
     CenterText(1027,y+13,TextFormat("%d%s",value,suffix),19,paper);
 }
 
+// 同一行对应一个动作，两端可以独立改键。分页只影响显示，存档顺序保持稳定。
+static int controlPage=0;
+static bool bindPad=false;
+static const char* controlNames[ControlCount]={
+    "前进","后退","向左","向右","快跑","休息","上一格","下一格","使用选中格",
+    "背包","全山地图","标记","传送","手记 / 相册","收起委托","露营","调查 / 搜寻",
+    "相机","三脚架","拍摄","放大","缩小","照片昵称","吹哨（多人）","隐藏界面","释放鼠标","暂停",
+    "调试面板","切换全屏","断线重试","确认","返回"
+};
+static void DrawBindings()
+{
+    const char* groups[]={"攀登","快捷栏","探索","摄影","系统"};
+    constexpr int rows[][7]={
+        {ActForward,ActBackward,ActLeft,ActRight,ActSprint,ActRest,ActWhistle},
+        {ActPrevSlot,ActNextSlot,ActUseSlot,ActBag,-1,-1,-1},
+        {ActMap,ActMark,ActTravel,ActJournal,ActTrack,ActCamp,ActUse},
+        {ActCamera,ActTripod,ActPhoto,ActZoomIn,ActZoomOut,ActNames,ActHUD},
+        {ActPause,ActCursor,ActStats,ActFullscreen,ActRetry,ActConfirm,ActBack}
+    };
+    for (int i=0;i<5;++i)
+    {
+        if (Button(420+134.f*i,158,128,39,groups[i],controlPage==i)) { controlPage=i; }
+    }
+    Label(438,207,"操作",16,muted);
+    CenterText(762,207,"键盘 / 鼠标",16,muted);
+    CenterText(975,207,"手柄",16,muted);
+    for (int j=0;j<7;++j)
+    {
+        int action=rows[controlPage][j];
+        if (action<0) { break; }
+        float y=232.f+j*42;
+        Label(438,y+8,controlNames[action],19,paper);
+        for (int col=0;col<2;++col)
+        {
+            const char* name=col?PadLabel(draft.pads[action]):KeyLabel(draft.keys[action]);
+            if (Button(660.f+col*213,y,204,36,name))
+            {
+                binding=action;
+                bindPad=col!=0;
+                settingsNote="";
+            }
+        }
+    }
+    if (controlPage==1)
+    {
+        Label(438,431,"滚动切换物品，首尾循环。选中后使用当前格。",17,teal);
+        Label(438,465,"相机和三脚架取景时，滚轮只用于变焦。",16,muted);
+    }
+}
+
+static void CaptureControl()
+{
+    CenterText(640,223,controlNames[binding],28,gold);
+    CenterText(640,303,bindPad?"按下手柄按键":"按下新的快捷键",25,paper);
+    bool allowRight=!bindPad && binding==ActUseSlot;
+    CenterText(640,361,bindPad?"可按住 LB 或 RB 再按其他键。移动可拨动左摇杆。":
+        allowRight?"按鼠标右键或键盘按键使用当前格。":"拍摄可用鼠标左键，变焦和切换物品可用滚轮。",18,muted);
+    CenterText(640,444,settingsNote,18,gold);
+    bool allowEscape=!bindPad && binding==ActBack;
+    CenterText(640,535,allowRight?"Esc   /   LB + RB    取消":allowEscape?"鼠标右键   /   LB + RB    取消":"Esc   /   鼠标右键   /   LB + RB    取消",18,teal);
+    // 监听时不绘制可点击的按钮，确认键、返回键都能被录入，不会触发菜单。
+    int code=ReadBinding(bindPad);
+    if ((!allowEscape && IsKeyPressed(KEY_ESCAPE)) || (!allowRight && IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) || code<0)
+    {
+        binding=-1;
+        settingsNote="";
+        return;
+    }
+    if (!code) { return; }
+    int* list=bindPad?draft.pads:draft.keys;
+    int other=-1;
+    for (int i=0;i<ControlCount;++i)
+    {
+        if (i!=binding && list[i]==code && !CanShare(i,binding)) { other=i; break; }
+    }
+    if (AssignBinding(list,binding,code,bindPad))
+    {
+        // 跨分页互换时，明确告诉玩家另一个操作的新键位。
+        static char result[192];
+        if (other>=0)
+        {
+            std::snprintf(result,sizeof(result),"%s 与 %s 已互换，%s 改为 %s。点击应用后生效。",
+                controlNames[binding],controlNames[other],controlNames[other],
+                bindPad?PadLabel(list[other]):KeyLabel(list[other]));
+        }
+        binding=-1;
+        settingsNote=other>=0?result:"已修改，点击应用后生效。";
+    }
+    else { settingsNote="按键不可用或无法互换，请换一个按键。"; }
+}
+
 void DrawSettings()
 {
     bool capturing=binding>=0;
@@ -132,6 +224,7 @@ void DrawSettings()
     else { Label(202,81,"游戏设置",32,paper); }
     Label(924,92,"S E T T I N G S",15,muted);
     Box(196,140,888,1,Fade(muted,.3f));
+    if (capturing) { CaptureControl(); return; }
     const char* tabs[]={"显示","画质","声音","操作","按键","界面","地面引导"};
     for (int i=0;i<7;i++)
     {
@@ -210,10 +303,15 @@ void DrawSettings()
         SwitchRow(228,"反转垂直视角",s.invert);
         SliderRow(287,"垂直视野",s.fov,50,95,"°");
         SliderRow(346,"行走镜头晃动",s.bob);
+        SliderRow(405,"手柄视角灵敏度",s.stickSpeed,20,250);
+        SliderRow(464,"摇杆死区",s.deadzone,5,40);
         hint="如果行走时感到晕眩，可以降低镜头晃动或调节视野。";
     }
     else if (settingsPage==4)
     {
+        DrawBindings();
+        hint="点击键位修改，占用时互换。手柄可按住 LB 或 RB 组合使用。";
+#if 0 // 旧页面只允许改十个键，现按动作分页，同时支持键鼠与手柄。
         const char* actions[]={"前进","后退","向左","向右","快跑","休息","能量棒","热饮","生火","保暖衣"};
         if (binding>=0)
         {
@@ -243,6 +341,7 @@ void DrawSettings()
         Label(421,483,"固定键   F 标记   G 传送   M 地图   V 引导仪   L 头灯   E 背包   H 隐藏   R 暂停",16,muted);
         Label(421,508,"探险键   J 手记   T 收起委托   C 相机   B 露营   X 长按搜寻或调查奇遇",16,teal);
         hint="点击按键后输入新键，占用时互换。Esc 取消改键。";
+#endif
     }
     else if (settingsPage==5)
     {
@@ -250,8 +349,8 @@ void DrawSettings()
         SwitchRow(228,"小地图",s.map);
         SwitchRow(287,"方向罗盘",s.compass);
         SwitchRow(346,"操作提示",s.tips);
-        SwitchRow(405,"渲染调试面板   F4",s.showFPS);
-        hint="缩放只作用于攀登界面。按 H 可以临时隐藏整个攀登界面。";
+        SwitchRow(405,TextFormat("渲染调试面板   %s",Shortcut(ActStats)),s.showFPS);
+        hint=TextFormat("缩放只作用于攀登界面。按 %s 可以临时隐藏整个攀登界面。",Shortcut(ActHUD));
     }
     else
     {
@@ -280,7 +379,7 @@ void DrawSettings()
             Box(946,484,79,8,tint);
             DrawTriangle(UIPos(1025,475),UIPos(1025,501),UIPos(1048,488),tint);
         }
-        hint="出发前携带引导仪，按 V 开关。关闭地面引导会同时隐藏箭头和文字。";
+        hint=TextFormat("在快捷栏选中引导仪，按 %s 开关。关闭地面引导会同时隐藏箭头和文字。",Shortcut(ActUseSlot));
     }
     Label(421,536,settingsNote[0]?settingsNote:hint,16,settingsNote[0]?gold:muted);
     Box(196,574,888,1,Fade(muted,.3f));

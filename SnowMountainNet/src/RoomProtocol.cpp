@@ -19,7 +19,8 @@ namespace snow::net
 // static constexpr std::uint8_t version=8; // v9 新增环境目录，游戏服握手带上环境标识。
 // static constexpr std::uint8_t version=9; // v10 环境目录由动态端口改为 IPv4。
 // static constexpr std::uint8_t version=10; // v11 在每个环境的地址后增加一个状态字节。
-static constexpr std::uint8_t version=11;
+// static constexpr std::uint8_t version=11; // v12 新增房内哨声，移动包长度不变。
+static constexpr std::uint8_t version=12;
 
 // 普通移动包 39 字节，三脚架只附加位置和朝向共 20 字节。
 static constexpr std::size_t motionBytes=39;
@@ -203,6 +204,13 @@ Bytes Encode(const Message& msg)
         }
         break;
     case Op::SelectRealm: break;
+    case Op::Whistle:
+        data.push_back(msg.mountain);
+        data.push_back(msg.room);
+        putId(msg.whistle.id);
+        putId(msg.whistle.ms);
+        for (float v:{msg.whistle.x,msg.whistle.y,msg.whistle.z}) { putId(std::bit_cast<std::uint32_t>(v)); }
+        break;
     case Op::Counts:
         // data.insert(data.end(),msg.counts.begin(),msg.counts.end());
         // 大厅仅收到各房间人数与上限，不包含其他玩家的身份信息。
@@ -331,6 +339,18 @@ bool Decode(const Bytes& data,Message& msg)
         return pos==data.size();
     }
     case Op::SelectRealm: return data.size()==5;
+    case Op::Whistle:
+        if (data.size()!=27 || data[5]>=mountainCount || data[6]==lobby) { return false; }
+        msg.mountain=data[5];
+        msg.room=data[6];
+        msg.whistle.id=getId();
+        msg.whistle.ms=getId();
+        for (float* v:{&msg.whistle.x,&msg.whistle.y,&msg.whistle.z})
+        {
+            *v=std::bit_cast<float>(getId());
+            if (!std::isfinite(*v) || std::abs(*v)>100000.f) { return false; }
+        }
+        return true;
     case Op::Counts:
     {
         /* 旧版固定五个计数，现按每座山自己的房间数解析。

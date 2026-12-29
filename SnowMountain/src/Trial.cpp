@@ -1,4 +1,5 @@
 #include "Trial.h"
+#include "Controls.h"
 #include "Climb.h"
 #include "Landscape.h"
 #include "MountainUI.h"
@@ -174,5 +175,5 @@ bool DrawTrialNotice()
     const char* condition=mountain==2?"雾杉峰和银脊山均达成 BEST END 后开放":
         TextFormat("%s达成 BEST END 后开放",routes[mountain-1].name);
     Label(412,353,condition,18,teal);
-    return Button(476,422,328,54,"继续漫游",true) || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_ENTER);
+    return Button(476,422,328,54,"继续漫游",true) || MenuBack() || Pressed(ActConfirm);
 }

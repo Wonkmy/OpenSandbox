@@ -20,6 +20,8 @@ public:
     bool Leave();
     void SendMotion(Motion pose);
     const std::vector<Motion>& Movements() const { return movements; }
+    bool SendWhistle(float x,float y,float z);
+    const std::vector<Whistle>& Whistles() const { return whistles; }
     const RoomWorld& World() const { return world; }
     double WorldSeconds() const;
     void Update();
@@ -53,6 +55,7 @@ private:
     std::uint32_t self=0;
     std::vector<Member> members;
     std::vector<Motion> movements;
+    std::vector<Whistle> whistles;
     std::string error;
     std::string serverIp;
     std::string environmentKey;

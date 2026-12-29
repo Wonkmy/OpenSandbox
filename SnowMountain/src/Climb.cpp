@@ -225,7 +225,10 @@ void LoadTimes()
 
 void NotifyClimb(const char* text)
 {
-    run.notice=text;
+    // 原 run.notice=text 只适用于常量。动态键名使用的 TextFormat 缓冲会被下一帧覆盖。
+    static char notice[256];
+    std::snprintf(notice,sizeof(notice),"%s",text);
+    run.notice=notice;
     run.noticeTime=2.4f;
 }
 
@@ -235,7 +238,8 @@ void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
 {
     run.noticeTime=fmaxf(0,run.noticeTime-dt);
     // 只在实际开灯时耗电，暂停、背包和传送列表不会调用本段。
-    if (IsKeyPressed(KEY_L))
+    // 原 Pressed(ActLamp) 与 Pressed(ActFood+i) 统一由本帧使用的格子触发。
+    if (run.usedSlot==SlotLamp)
     {
         if (!run.items[5]) { NotifyClimb("未携带头灯"); }
         else if (run.battery<=0) { NotifyClimb("头灯电量已耗尽"); }
@@ -255,9 +259,9 @@ void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
     bool use[4]={};
     for (int i=0;i<4;i++)
     {
-        if (!IsKeyPressed(settings.keys[i+6])) { continue; }
+        if (run.usedSlot!=i) { continue; }
         if (!run.items[i]) { NotifyClimb("没有剩余物资"); }
-        else if (!run.equipped[i]) { NotifyClimb("按 E 打开背包，选择携带"); }
+        else if (!run.equipped[i]) { NotifyClimb(TextFormat("按 %s 打开背包，选择携带",Shortcut(ActBag))); }
         else { use[i]=true; }
     }
     if (use[0]) { NotifyClimb(run.energy>=100?"体力已满":"已补充能量"); }
@@ -336,14 +340,14 @@ void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
     }
     // 原快跑瞬间切换且始终消耗 1.42 倍体力。速度与体力消耗同步过渡，松开方向键立即停步。
     // if (IsKeyDown(settings.keys[4])) { run.cost*=1.42f; }
-    const int* keys=settings.keys;
-    if (run.resting || run.falling || !(IsKeyDown(keys[0]) || IsKeyDown(keys[1]) || IsKeyDown(keys[2]) || IsKeyDown(keys[3])))
+    // 原先只查四个键。开图、体力和移动统一使用摇杆死区后的位移。
+    if (run.resting || run.falling || Vector2LengthSqr(MoveInput())==0)
     {
         run.sprint=0;
     }
     else
     {
-        float target=IsKeyDown(keys[4])?Smooth(5,20,run.energy):0.f;
+        float target=Held(ActSprint)?Smooth(5,20,run.energy):0.f;
         run.sprint+=Clamp(target-run.sprint,-9.f*dt,6.f*dt);
     }
     run.cost*=1+.42f*run.sprint;

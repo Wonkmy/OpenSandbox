@@ -37,6 +37,7 @@ private:
         std::uint8_t mountain=lobby;
         std::uint8_t room=lobby;
         std::chrono::steady_clock::time_point window{};
+        std::chrono::steady_clock::time_point nextWhistle{};
         bool connected=false;
         unsigned requests=0,updates=0;
     };
@@ -46,6 +47,7 @@ private:
         Member player;
         ResumeTicket ticket;
         std::chrono::steady_clock::time_point expires;
+        std::chrono::steady_clock::time_point nextWhistle{};
     };
     struct Room
     {

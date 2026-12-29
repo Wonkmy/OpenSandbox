@@ -1,4 +1,5 @@
 #include "GroupPhoto.h"
+#include "Controls.h"
 #include "ClimbSession.h"
 #include "Expedition.h"
 #include "Multiplayer.h"
@@ -200,11 +201,11 @@ static bool ExportPhoto(const std::string& path,bool withNames)
 
 void DrawPhotoTools(Rectangle frame,const std::string& path)
 {
-    if (Button(534,581,141,48,showNames?"N  隐藏昵称":"N  显示昵称",showNames,!people.empty()) ||
-        (!people.empty() && IsKeyPressed(KEY_N))) { showNames=!showNames; }
+    if (Button(534,581,141,48,TextFormat("%s  %s昵称",Shortcut(ActNames),showNames?"隐藏":"显示"),showNames,!people.empty()) ||
+        (!people.empty() && Pressed(ActNames))) { showNames=!showNames; }
     if (showNames) { PaintLabels(frame,nullptr); }
     bool original=Button(686,581,100,48,"导出原图");
     bool labeled=Button(797,581,120,48,"导出带昵称",false,!people.empty());
     if (original || labeled) { message=ExportPhoto(path,labeled)?"已导出到 Exports":"导出失败"; }
-    Label(165,584,*message?message:people.empty()?"照片没有身份标签":"按 N 显示或隐藏昵称",17,teal);
+    Label(165,584,*message?message:people.empty()?"照片没有身份标签":TextFormat("按 %s 显示或隐藏昵称",Shortcut(ActNames)),17,teal);
 }

@@ -4,6 +4,8 @@
 extern Font uiFont;
 extern bool guide,quitDemo,journalOpen,albumTab;
 extern float scaleUI,ox,oy;
+// 攀登界面按当前窗口下的原尺寸等比缩小，保留玩家设置的缩放比例。
+inline constexpr float climbHudFactor=.92f;
 extern Rectangle statsRect;
 extern bool statsDocked;
 
@@ -13,6 +15,7 @@ inline constexpr Color accents[]={gold,{112,212,240,255},{255,125,80,255},teal,{
 enum Symbol { BarIcon,DrinkIcon,FireIcon,CoatIcon,PeakIcon,BoltIcon,TempIcon,BagIcon,ClockIcon,SunIcon,CloudIcon,FogIcon,SnowIcon,LockIcon };
 
 void LoadMountainFont();
+void FilterUIFont(Font& font);
 void LayoutUI();
 Rectangle RectUI(float x,float y,float w,float h);
 Vector2 UIPos(float x,float y);
@@ -26,7 +29,7 @@ void DrawMargin(Banner art,float x,float y,float w,float h,float opacity);
 // 仅用于出发前的二维界面。色块、边框和按钮取自同一张手绘九宫格图。
 enum class Ink { Panel, Brush, Frame, Line };
 enum class Emblem { Snack, Drink, Tinder, Jacket, Compass, Lamp, Bag, Peak,
-                    Settings, Journal, Photo, Lock, Party, Flag, Summit, Crest, Leave };
+                    Settings, Journal, Photo, Lock, Party, Flag, Summit, Crest, Leave, Travel, Whistle, Rest };
 inline constexpr Color ivory={250,241,217,255},apricot={255,172,103,255},sage={163,211,193,255};
 extern bool frontMenu;
 void PrepareMenuImages();
@@ -57,6 +60,7 @@ bool Button(float x,float y,float w,float h,const char* s,bool accent=false,bool
 void Meter(float x,float y,float w,float value,Color c);
 void StrokeUI(Vector2 start,Vector2 end,float thickness,Color c);
 void SymbolUI(int id,float x,float y,float size,Color c);
+bool DrawHudIcon(int id,float x,float y,float size,Color tint);
 void GoldCoin(float x,float y,float r);
 void Postcard(int id,float x,float y,bool banner=false);
 

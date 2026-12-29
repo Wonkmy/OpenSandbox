@@ -251,6 +251,16 @@ int DrawClimberModel(const ClimberPose& p,const ClimbSession* scene,Vector3 lamp
         float forearm=arm+.47f+.70f*p.sprint;
         Vector3 elbow=shoulder+Vector3{s*(.060f+.18f*p.slide),-.29f*cosf(arm),.29f*sinf(arm)};
         Vector3 hand=elbow+Vector3{s*.011f,-.255f*cosf(forearm),.255f*sinf(forearm)};
+        if (sign>0 && p.whistle>0)
+        {
+            // 右手拢到嘴边，屈肘向外，左臂仍可摆动。举起相机时让位给握机动作。
+            float lift=p.whistle*(1-Smooth(0,.3f,p.camera));
+            Vector3 mouth=head+gaze*.185f-nod*.061f+across*.043f;
+            elbow=Vector3Lerp(elbow,shoulder+Vector3{.01f,.01f+.11f*gaze.y,.275f},lift);
+            hand=Vector3Lerp(hand,mouth,lift);
+            // 先向外抬手再收近面部，避免手套直线穿过胸前。
+            hand.z+=.18f*4*lift*(1-lift);
+        }
         if (p.camera>.01f)
         {
             // 右手握快门，左手托镜头，收机沿相同路径回到摆臂。

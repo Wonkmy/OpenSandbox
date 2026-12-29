@@ -26,6 +26,7 @@ void LeaveOnlineRoom(bool loadFailed=false);
 void ShutdownMultiplayer();
 
 bool PickingOnlineMountain();
+bool EditingNickname();
 bool LobbyBlocked();
 bool BeginOfflineCards();
 void BrowseRooms();
@@ -34,4 +35,4 @@ int OnlinePlayers(int id);
 const char* MountainPopulation(int id);
 bool DrawOnlineMenu(int& choice);
 ClimbAction DrawRoomPanel(bool result);
-void DrawRoomStatus(float x,float y);
+float DrawRoomStatus(float x,float y);

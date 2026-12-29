@@ -103,6 +103,7 @@ void RoomServer::Leave(Peer peer)
     // 原 session.player.name.clear() 只清昵称。退房后清掉旧服身份，掉线保留的信息已存入原房间。
     session.player={};
     session.ticket={};
+    session.nextWhistle={};
     realm.refreshLobby=true;
 }
 
@@ -113,7 +114,7 @@ void RoomServer::Remove(Peer peer,bool keepSeat)
     {
         auto& room=realms.at(session.realm).rooms[session.mountain][session.room];
         room.held.push_back({session.player,session.ticket,
-            std::chrono::steady_clock::now()+std::chrono::seconds(reconnectSeconds)});
+            std::chrono::steady_clock::now()+std::chrono::seconds(reconnectSeconds),session.nextWhistle});
     }
     Leave(peer);
     sessions[peer]={};
@@ -136,6 +137,7 @@ bool RoomServer::Resume(Peer peer,const Message& request)
     if (seat!=room.held.end())
     {
         session.player=seat->player;
+        session.nextWhistle=seat->nextWhistle;
         room.held.erase(seat);
         room.peers.push_back(peer);
     }
@@ -148,6 +150,7 @@ bool RoomServer::Resume(Peer peer,const Message& request)
         });
         if (old==room.peers.end()) { return false; }
         session.player=sessions[*old].player;
+        session.nextWhistle=sessions[*old].nextWhistle;
         sessions[*old]={};
         network.Drop(*old);
         *old=peer;
@@ -217,6 +220,19 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
         return;
     }
     if (!session.realm || request.realm!=session.realm) { Remove(peer); return; }
+    if (request.op==Op::Whistle)
+    {
+        // 只向当前房间回送，包括本人。各自按听者的位置和天气处理声音。
+        if (session.room==lobby || request.mountain!=session.mountain || request.room!=session.room ||
+            now<session.nextWhistle) { return; }
+        session.nextWhistle=now+std::chrono::seconds(whistleCooldown);
+        const auto& room=realms.at(session.realm).rooms[session.mountain][session.room];
+        request.whistle.id=session.player.id;
+        request.whistle.ms=room.ElapsedMs();
+        const auto signal=Encode(request);
+        for (Peer listener:room.peers) { network.Send(listener,signal); }
+        return;
+    }
     if (request.op==Op::Leave && session.room!=lobby)
     {
         Leave(peer);

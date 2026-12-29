@@ -5,6 +5,7 @@
 #include "Progression.h"
 #include "Settings.h"
 #include "Trial.h"
+#include "Whistle.h"
 #include "raymath.h"
 #include <algorithm>
 #include <cmath>
@@ -23,7 +24,7 @@ int DrawMarkers(float x,float z)
     Label(835,124,TextFormat("当前体力  %.1f",run.energy),20,teal);
     Label(266,163,multiplayer?"标记仅自己可见，退出房间后清除。传送消耗体力。":run.trial?"试玩标记仅本局有效。传送仍会消耗体力，退出后清除。":
         "传送消耗受距离、海拔、高差和负重影响。传送后不计徒步纪录，登顶奖励按步行距离计算。",16,muted);
-    if (!count) { CenterText(640,346,"还没有标记。攀登时按 F 保存当前位置。",22,muted); }
+    if (!count) { CenterText(640,346,TextFormat("还没有标记。攀登时按 %s 保存当前位置。",Shortcut(ActMark)),22,muted); }
     for (int j=0;j<5;j++)
     {
         int i=count-1-markPage*5-j;
@@ -51,7 +52,7 @@ int DrawMarkers(float x,float z)
     if (Button(265,554,110,44,"上一页",false,markPage>0)) { markPage--; }
     CenterText(446,565,TextFormat("%d / %d",markPage+1,pages),19,paper);
     if (Button(517,554,110,44,"下一页",false,markPage+1<pages)) { markPage++; }
-    if (Button(817,554,198,44,"继续攀登") || IsKeyPressed(KEY_ESCAPE)) { return -2; }
+    if (Button(817,554,198,44,"继续攀登") || MenuBack()) { return -2; }
     return -1;
 }
 
@@ -337,8 +338,10 @@ static void DrawTrailMap(float right,float top,float x,float z,Vector3 forward)
     DrawTriangle(at(7,0),at(-4,-4),at(-4,4),teal);
     Box(cx-85,top+13,22,22,ink);
     CenterText(cx-74,top+14,"N",17,paper);
-    Box(cx+55,top+13,28,22,ink);
-    CenterText(cx+69,top+14,"M",17,teal);
+    const char* mapKey=Shortcut(ActMap);
+    float keyWidth=Clamp(MeasureTextEx(uiFont,mapKey,16,1).x+10,28,79);
+    Box(cx+83-keyWidth,top+13,keyWidth,22,ink);
+    CenterText(cx+83-keyWidth*.5f,top+15,mapKey,16,teal);
     SymbolUI(PeakIcon,right-180,top+155,21,gold);
     Label(right-151,top+157,"海拔",16,muted);
     CenterText(right-59,top+155,TextFormat("%.0f m",run.alt),19,paper);
@@ -351,6 +354,172 @@ Vector2 RouteDirection(float x,float z)
     // float ahead=fmaxf(WorldZ(-106),z-6);
     // float ahead=WorldZ(-106); // 原来的固定峰位只服务于程序地形。
     return Vector2Normalize({summitPoint.x-x,summitPoint.z-z});
+}
+
+// 左上角状态卡保留旧版体力、体温和步速计算，只更换定位和底行信息。
+float DrawClimbVitals(float left,float top)
+{
+    float height=multiplayer?131.f:170.f;
+    float bottom=top+height;
+    Tile(left,top,274,height);
+    if (run.resting || (run.recovery>0 && run.energy<100))
+    {
+        Label(left+17,top+13,run.energy>=100?"体力已满":
+            TextFormat("%s  +%.1f / 秒",run.resting?"休息恢复":"原地恢复",run.recovery),17,teal);
+    }
+    else
+    {
+        // 快跑的读数也按基础步行速度换算，随起步和低体力减速同步变化。
+        float speed=run.pace*Lerp(walkSpeed,sprintSpeed,run.sprint)/walkSpeed;
+        Label(left+17,top+13,TextFormat("%s %.0f%%    体力 -%.2f / 米",run.sprint>0?"快跑":"步速",speed*100,run.cost),
+            17,run.pace<.75f?gold:paper);
+    }
+    for (int i=0;i<(multiplayer?1:2);i++)
+    {
+        float y=top+48+39*i;
+        float t=i?Clamp((run.temp-32)/5,0,1):run.energy/100;
+        Color c=(i?run.temp<34:run.energy<22)?Color{255,119,79,255}:i?accents[1]:teal;
+        SymbolUI(i?TempIcon:BoltIcon,left+12,y,26,c);
+        Label(left+45,y-1,i?"体温":"体力",16,muted);
+        Label(left+192,y-2,i?TextFormat("%.1f°C",run.temp):TextFormat("%.0f%%",ceilf(run.energy)),18,paper);
+        Meter(left+46,y+20,205,t,c);
+        for (int k=1;k<5;k++) { Box(left+45+41.f*k,y+20,2,6,ink); }
+    }
+    Box(left+14,bottom-43,246,1,{111,146,167,100});
+    SymbolUI(BagIcon,left+12,bottom-32,19,muted);
+    Label(left+35,bottom-31,multiplayer?"免费物资":TextFormat("%.2f kg",Weight(run.items)),15,paper);
+    float clock=left+(multiplayer?104.f:154.f);
+    SymbolUI(ClockIcon,clock,bottom-32,18,muted);
+    Label(clock+22,bottom-31,TextFormat("%02d:%02d",int(run.seconds)/60,int(run.seconds)%60),15,paper);
+    if (multiplayer)
+    {
+        const char* album=TextFormat("%s 相册",Shortcut(ActJournal));
+        CenterText(left+222,bottom-31,album,fminf(15.f,77.f*15/MeasureTextEx(uiFont,album,15,1).x),teal);
+    }
+    return bottom+10;
+}
+
+// 图标沿用菜单手绘图集。单人最后一格保留休息，多人才显示吹哨。
+static void DrawActionBar(float bottom,bool locked)
+{
+    struct Slot { int action; Emblem icon; const char* name; Color tint; bool available; bool active; };
+    Slot slots[]={
+        // 原物资独立按键取消。只有后四格同时保留原有非物品操作键。
+        {-1,Emblem::Snack,supplies[0],accents[0],true,false},
+        {-1,Emblem::Drink,supplies[1],accents[1],true,false},
+        {-1,Emblem::Tinder,supplies[2],accents[2],true,false},
+        {-1,Emblem::Jacket,supplies[3],accents[3],true,run.coatOn},
+        {-1,Emblem::Lamp,supplies[5],accents[5],run.items[5]>0 && (multiplayer || run.battery>0),run.lampOn},
+        {-1,Emblem::Compass,supplies[4],accents[4],run.items[4]>0,run.guiding},
+        {ActMark,Emblem::Flag,"标记",teal,true,false},
+        {ActTravel,Emblem::Travel,"传送",teal,true,false},
+        {ActBag,Emblem::Bag,"背包",gold,true,false},
+        multiplayer?Slot{ActWhistle,Emblem::Whistle,"吹哨",gold,!run.falling,false}:
+                    Slot{ActRest,Emblem::Rest,run.resting?"继续攀登":"原地休息",gold,!run.falling,run.resting}
+    };
+    for (int i=0;i<4;++i) { slots[i].available=run.items[i]>0 && run.equipped[i]; }
+
+    constexpr int count=int(sizeof(slots)/sizeof(slots[0]));
+    static_assert(count==SlotCount);
+    constexpr float width=72,height=76,gap=6,groupGap=10;
+    constexpr float start=640-(count*width+(count-1)*gap+groupGap)*.5f;
+    float y=bottom-height;
+    float pos[count];
+    int selected=run.selectedSlot;
+    // 分批画底图、图标和文字，避免每格反复切换图集。
+    for (int i=0;i<count;++i)
+    {
+        float x=pos[i]=start+i*(width+gap)+(i>=4?groupGap:0);
+        auto& slot=slots[i];
+        if (!slot.available) { slot.tint={116,136,151,255}; }
+        // 以前按 UIHit 判断悬停。现在只跟随本局选中的格子，空格也保留高亮。
+        DrawInk(Ink::Panel,x,y,width,height,selected==i?Color{48,48,42,248}:Color{11,26,40,223});
+        DrawInk(Ink::Frame,x,y,width,height,selected==i?gold:Fade(muted,.38f));
+        if (selected==i) { DrawInk(Ink::Frame,x-2,y-2,width+4,height+4,gold); }
+    }
+    for (int i=0;i<count;++i)
+    {
+        float size=i<SlotMark?44.f:40.f;
+        DrawEmblem(slots[i].icon,pos[i]+(width-size)*.5f,y+(i<SlotMark?19:27),size,slots[i].tint);
+    }
+    for (int i=0;i<count;++i)
+    {
+        const auto& slot=slots[i];
+        float x=pos[i];
+        if (slot.action>=0)
+        {
+            const char* key=Shortcut(slot.action);
+            float keyWidth=Clamp(MeasureTextEx(uiFont,key,15,1).x+10,22,45);
+            float size=fminf(15.f,(keyWidth-6)*15/MeasureTextEx(uiFont,key,15,1).x);
+            Box(x+6,y+6,keyWidth,19,slot.tint);
+            CenterText(x+6+keyWidth*.5f,y+6+(19-size)*.5f-1,key,size,ink);
+        }
+        if (i<3) { CenterText(x+55,y+8,TextFormat("x%d",run.items[i]),14,slot.available?paper:muted); }
+        if (slot.active) { DrawCircleV(UIPos(x+61,y+15),3.5f*scaleUI,slot.tint); }
+        if (i==SlotLamp && !multiplayer && run.items[5])
+        {
+            Meter(x+7,y+66,width-14,run.battery/LampCapacity(),run.battery<=30?accents[2]:slot.tint);
+        }
+    }
+    // 原悬停提示和按 Tab 查看名称的方式改为选中格常驻标签。
+#if 0
+    bool signal=multiplayer && DrawWhistleHint(pos[count-1],y,width,screen==Climbing && locked && !run.falling);
+    if (hover>=0)
+    {
+        const auto& slot=slots[hover];
+        const char* state="";
+        if (hover<4 && run.items[hover] && !run.equipped[hover]) { state="背包内"; }
+        else if (hover==4 && run.items[5] && !multiplayer) { state=TextFormat("%.0f%%",ceilf(run.battery*100/LampCapacity())); }
+        else if (!slot.available && hover<6) { state="未携带"; }
+        else if (hover==3) { state=run.coatOn?"已穿":"未穿"; }
+        else if (hover==4 || hover==5) { state=slot.active?"开":"关"; }
+        const char* tip=*state?TextFormat("%s    %s",slot.name,state):slot.name;
+        float center=pos[hover]+width*.5f;
+        float w=MeasureTextEx(uiFont,tip,17,1).x+30;
+        Tile(center-w*.5f,y-44,w,36);
+        CenterText(center,y-35,tip,17,paper);
+    }
+    else if (!signal && settings.tips && (run.seconds<10 || !locked))
+    {
+        Tile(378,y-43,524,35);
+        const char* movement=TextFormat("%s %s %s %s 行走    %s 快跑    %s 释放鼠标    %s 隐藏    %s 暂停",
+            Shortcut(ActForward),Shortcut(ActLeft),Shortcut(ActBackward),Shortcut(ActRight),
+            Shortcut(ActSprint),Shortcut(ActCursor),Shortcut(ActHUD),Shortcut(ActPause));
+        if (!locked) { movement=TextFormat("移到图标上查看名称    %s 锁定视角",Shortcut(ActCursor)); }
+        CenterText(640,y-35,movement,fminf(16.f,500.f*16/MeasureTextEx(uiFont,movement,16,1).x),muted);
+    }
+#endif
+    const auto& current=slots[selected];
+    const char* state="";
+    if (selected<4 && run.items[selected] && !run.equipped[selected]) { state="背包内"; }
+    else if (selected==SlotLamp && run.items[5] && !multiplayer) { state=TextFormat("%.0f%%",ceilf(run.battery*100/LampCapacity())); }
+    else if (!current.available && selected<SlotMark) { state="未携带"; }
+    else if (selected==SlotCoat) { state=run.coatOn?"已穿":"未穿"; }
+    else if (selected==SlotLamp || selected==SlotGuide) { state=current.active?"开":"关"; }
+    const char* tip=*state?TextFormat("%s  %s",current.name,state):current.name;
+    const char* use=Shortcut(ActUseSlot);
+    float center=pos[selected]+width*.5f;
+    float chip=MeasureTextEx(uiFont,use,15,1).x+12;
+    float w=MeasureTextEx(uiFont,tip,18,1).x+chip+31;
+    float left=center-w*.5f;
+    Tile(left,y-47,w,36);
+    Box(left+9,y-40,chip,22,gold);
+    CenterText(left+9+chip*.5f,y-37,use,15,ink);
+    Label(left+18+chip,y-39,tip,18,paper);
+    DrawTriangle(UIPos(center-6,y-12),UIPos(center,y-5),UIPos(center+6,y-12),gold);
+
+    // 临时反馈单独放在名称上方，收到哨声和生火提示时也看得清当前选择。
+    bool signal=multiplayer && DrawWhistleHint(pos[SlotSignal],y,width,screen==Climbing && locked && !run.falling);
+    if (!signal && settings.tips && !run.resting && !run.warm && run.temp>=34 && run.energy>=22 &&
+        !run.falling && (run.seconds<10 || !locked))
+    {
+        const char* help=locked?TextFormat("%s / %s 切换物品    %s 使用    %s 快跑    %s 暂停",
+            Shortcut(ActPrevSlot),Shortcut(ActNextSlot),use,Shortcut(ActSprint),Shortcut(ActPause)):
+            TextFormat("%s 锁定视角",Shortcut(ActCursor));
+        float span=fminf(510.f,MeasureTextEx(uiFont,help,16,1).x+28);
+        Tile(640-span*.5f,y-89,span,34);
+        CenterText(640,y-81,help,fminf(16.f,(span-22)*16/MeasureTextEx(uiFont,help,16,1).x),muted);
+    }
 }
 
 void DrawClimbHUD(float z,float x,Vector3 forward,int weatherIcon,const char* skyName,bool automatic,bool locked,bool hud)
@@ -435,6 +604,8 @@ void DrawClimbHUD(float z,float x,Vector3 forward,int weatherIcon,const char* sk
     SymbolUI(ClockIcon,right-179,weatherY+62,18,muted);
     Label(right-151,weatherY+61,TextFormat("%02d:%02d   %s",minute/60,minute%60,night?(multiplayer?"夜间":"夜间降温"):"白天"),17,night?teal:paper);
 
+    // 原左下角状态卡、右下角分散按钮和文字栏改为左上顺排、底部居中图标栏。
+#if 0
     // 状态条只读，低体力和低体温时转为橙红色。
     float lift=multiplayer?39.f:0.f;
     Tile(left,bottom-170+lift,279,170-lift);
@@ -468,18 +639,20 @@ void DrawClimbHUD(float z,float x,Vector3 forward,int weatherIcon,const char* sk
     Label(left+180,bottom-32,TextFormat("%02d:%02d",int(run.seconds)/60,int(run.seconds)%60),17,paper);
 
     Tile(right-330,bottom-137,204,35);
-    CenterText(right-228,bottom-129,"F  标记     G  传送",18,teal);
+    const char* markKeys=TextFormat("%s 标记   %s 传送",Shortcut(ActMark),Shortcut(ActTravel));
+    CenterText(right-228,bottom-129,markKeys,fminf(16.f,190.f*16/MeasureTextEx(uiFont,markKeys,16,1).x),teal);
     if (run.items[4])
     {
         Tile(right-172,bottom-179,172,35);
-        CenterText(right-86,bottom-171,run.guiding?"V  关闭引导仪":"V  开启引导仪",18,gold);
+        CenterText(right-86,bottom-171,TextFormat("%s %s引导仪",Shortcut(ActGuide),run.guiding?"关闭":"开启"),16,gold);
     }
     if (run.items[5])
     {
         float bx=right-330,by=bottom-179;
         Color lampColor=run.battery<=30?accents[2]:run.lampOn?gold:muted;
         Tile(bx,by,151,35);
-        Label(bx+9,by+5,run.lampOn?"L  头灯 开":"L  头灯 关",16,lampColor);
+        const char* lamp=TextFormat("%s 头灯%s",Shortcut(ActLamp),run.lampOn?"开":"关");
+        Label(bx+9,by+5,lamp,fminf(14.f,84.f*14/MeasureTextEx(uiFont,lamp,14,1).x),lampColor);
         if (multiplayer) { CenterText(bx+118,by+6,"常供电",15,lampColor); }
         else
         {
@@ -490,17 +663,18 @@ void DrawClimbHUD(float z,float x,Vector3 forward,int weatherIcon,const char* sk
     }
     Tile(right-119,bottom-137,119,35);
     SymbolUI(BagIcon,right-108,bottom-131,22,gold);
-    Label(right-77,bottom-129,"E  背包",17,paper);
+    const char* bag=TextFormat("%s 背包",Shortcut(ActBag));
+    CenterText(right-44,bottom-128,bag,fminf(14.f,80.f*14/MeasureTextEx(uiFont,bag,14,1).x),paper);
     for (int i=0;i<4;i++)
     {
         float sx=right-330+84*i,sy=bottom-95;
         bool present=run.items[i]>0 && run.equipped[i];
         Color c=present?accents[i]:Color{114,133,150,255};
         Tile(sx,sy,78,95);
-        int key=settings.keys[i+6];
-        bool wide=key>KEY_Z || key==KEY_SPACE;
+        const char* key=Shortcut(ActFood+i);
+        bool wide=MeasureTextEx(uiFont,key,16,1).x>21;
         Box(sx+5,sy+8,wide?37.f:24.f,21,present?c:panel);
-        CenterText(sx+(wide?23.5f:17.f),sy+10,present?KeyLabel(key):"-",wide?13.f:16.f,present?ink:muted);
+        CenterText(sx+(wide?23.5f:17.f),sy+10,present?key:"-",wide?fminf(13.f,34.f*13/MeasureTextEx(uiFont,key,13,1).x):16.f,present?ink:muted);
         const char* amount=i<3?TextFormat("x%d",run.items[i]):(run.coatOn?"已穿":"未穿");
         CenterText(sx+58,sy+10,present?amount:(run.items[i]?"包内":"无"),15,present?paper:muted);
         SymbolUI(i,sx+22,sy+31,34,c);
@@ -510,17 +684,23 @@ void DrawClimbHUD(float z,float x,Vector3 forward,int weatherIcon,const char* sk
     {
         Tile(538,bottom-49,204,49);
         Box(552,bottom-38,55,27,gold);
-        CenterText(579,bottom-34,KeyLabel(settings.keys[5]),16,ink);
+        CenterText(579,bottom-34,Shortcut(ActRest),14,ink);
         Label(624,bottom-35,run.resting?"继续攀登":"原地休息",18,paper);
     }
+    else if (screen==Climbing && locked && !run.falling) { DrawWhistleHint(bottom); }
     if (settings.tips && (run.seconds<10 || !locked))
     {
         Tile(412,bottom-91,456,34);
-        const int* k=settings.keys;
-        CenterText(640,bottom-83,TextFormat("%s %s %s %s 行走    %s 快跑    H 隐藏    Esc 暂停",
-            KeyLabel(k[0]),KeyLabel(k[2]),KeyLabel(k[1]),KeyLabel(k[3]),KeyLabel(k[4])),16,muted);
+        const char* movement=TextFormat("%s %s %s %s 行走    %s 快跑    %s 隐藏    %s 暂停",
+            Shortcut(ActForward),Shortcut(ActLeft),Shortcut(ActBackward),Shortcut(ActRight),
+            Shortcut(ActSprint),Shortcut(ActHUD),Shortcut(ActPause));
+        if (!locked) { movement=TextFormat("%s 锁定视角    %s 隐藏    %s 暂停",Shortcut(ActCursor),Shortcut(ActHUD),Shortcut(ActPause)); }
+        CenterText(640,bottom-83,movement,
+            fminf(16.f,430.f*16/MeasureTextEx(uiFont,movement,16,1).x),muted);
     }
 
+#endif
+    DrawActionBar(bottom,locked);
     const char* tip=nullptr;
     // 休息状态单独显示，避免取暖或低温提示覆盖标题。
     // if (run.resting) { tip="休息中   体力恢复，体温下降"; }
@@ -545,13 +725,13 @@ void DrawClimbHUD(float z,float x,Vector3 forward,int weatherIcon,const char* sk
     if (run.falling) { tip="正在滑落！"; }
     if (tip)
     {
-        Tile(455,bottom-146,370,46);
-        CenterText(640,bottom-134,tip,19,gold);
+        Tile(455,bottom-174,370,46);
+        CenterText(640,bottom-162,tip,19,gold);
     }
     if (run.notice && run.noticeTime>0)
     {
         Tile(471,top+81,338,42);
-        CenterText(640,top+92,run.notice,18,teal);
+        CenterText(640,top+92,run.notice,fminf(18.f,320.f*18/MeasureTextEx(uiFont,run.notice,18,1).x),teal);
         Meter(490,top+119,300,run.noticeTime/2.4f,teal);
     }
     if (run.temp<34 || run.energy<18)

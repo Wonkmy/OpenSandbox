@@ -1,4 +1,5 @@
 #include "MountainMap.h"
+#include "Controls.h"
 #include "Climb.h"
 #include "Multiplayer.h"
 #include "ResourcePack.h"
@@ -458,7 +459,7 @@ bool DrawMountainMap(int id,const ClimbSession* play)
             Vector2 here=project(play->x,play->z);
             const auto& marksHere=CurrentMarks();
             int hover=-1;
-            Vector2 mouse=GetMousePosition();
+            Vector2 mouse=MenuPointer();
             float closest=100*scaleUI*scaleUI;
             for (int i=0;i<int(marksHere.size());i++)
             {
@@ -548,6 +549,6 @@ bool DrawMountainMap(int id,const ClimbSession* play)
         DrawCircleV(UIPos(900,542),3.5f*scaleUI,ink);
         Label(917,532,TextFormat("我的标记  %d",int(CurrentMarks().size())),17,paper);
     }
-    const char* close=play?"继续攀登    M / Esc":"返回选山    Esc";
+    const char* close=play?TextFormat("继续攀登    %s / %s",Shortcut(ActMap),Shortcut(ActBack)):TextFormat("返回选山    %s",Shortcut(ActBack));
     return Button(738,567,312,55,close) || MenuBack() || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT);
 }

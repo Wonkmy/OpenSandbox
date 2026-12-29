@@ -19,6 +19,7 @@
 #include "Wilderness.h"
 #include "Trial.h"
 #include "Sea/SceneShader.h"
+#include "external/glad.h"
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -28,7 +29,7 @@ bool DrawMenuFrame(int& choice)
 {
     PrepareMenuImages();
     frontMenu=true;
-    UpdateRenderPanel(true);
+    // 调试面板需要读更新后的虚拟光标，放到 LayoutUI 之后。
     BeginSceneStats(true);
     BeginDrawing();
     ClearBackground({15,32,50,255});
@@ -37,17 +38,18 @@ bool DrawMenuFrame(int& choice)
     DrawMenuBackdrop();
     LayoutUI();
     UpdateMenuPointer();
+    UpdateRenderPanel(true);
     bool start=false;
     if (settingsOpen) { DrawSettings(); }
     else if (journalOpen)
     {
-        if (IsKeyPressed(KEY_J)) { CloseAlbum(); journalOpen=false; }
+        if (Pressed(ActJournal)) { CloseAlbum(); journalOpen=false; }
         else if (DrawJournal(choice,false)) { journalOpen=false; }
     }
     else { start=DrawMenu(choice); }
-    DrawMenuPointer();
     frontMenu=false;
     DrawRenderPanel(GetScreenWidth(),GetScreenHeight(),0,0,0,0);
+    DrawMenuPointer();
     EndDrawing();
     EndFrameStats();
     return start;
@@ -192,6 +194,57 @@ static void DrawTripodImage(const MountainScene& world,Texture2D image,Rectangle
     EndShaderMode();
 }
 
+// 快门延迟只锁定拍摄模式。退出取景、切换机位或失去焦点时取消，避免补拍。
+static bool ShutterDue(const ClimbSession& play,bool remote,bool ready)
+{
+    if (screen!=Climbing) { trip.printAt=-1; }
+    if (screen!=Climbing || !play.locked || !IsWindowFocused() || (!remote && !trip.camera))
+    {
+        trip.exposeAt=0;
+        return false;
+    }
+    double now=GetTime();
+    if (trip.tripodShot!=remote) { trip.exposeAt=0; }
+    if (trip.exposeAt==0 && Pressed(ActPhoto))
+    {
+        if (!ready) { FieldMessage("上一张照片保存中"); return false; }
+        trip.tripodShot=remote;
+        trip.exposeAt=now+.085;
+    }
+    if (trip.exposeAt==0 || now<trip.exposeAt) { return false; }
+    trip.exposeAt=0;
+    return true;
+}
+
+static void FinishShot(ClimbSession& play,std::vector<PhotoTag> tags)
+{
+    if (!Photograph(play.x,play.z,std::move(tags))) { return; }
+    if (multiplayer) { ++play.shutter; }
+    trip.flash=.15f;
+    cameraShutter.store(true);
+
+    // 在三脚架切回主视角或手持机身覆盖画面之前，直接在显卡上留一份缩图。
+    // 只在首次拍照或分辨率变化时分配，不重复读取屏幕，也不用等待 PNG 写完。
+    auto& photo=play.world.photoPrint;
+    int sw=std::max(1,GetRenderWidth()),sh=std::max(1,GetRenderHeight());
+    float scale=std::min({.5f,1152.f/sw,768.f/sh});
+    int w=std::max(1,int(roundf(sw*scale))),h=std::max(1,int(roundf(sh*scale)));
+    if (!IsRenderTextureValid(photo) || photo.texture.width!=w || photo.texture.height!=h)
+    {
+        if (photo.id) { UnloadRenderTexture(photo); }
+        photo=LoadRenderTexture(w,h);
+    }
+    if (IsRenderTextureValid(photo))
+    {
+        rlBindFramebuffer(RL_DRAW_FRAMEBUFFER,photo.id);
+        glBlitFramebuffer(0,0,sw,sh,0,0,w,h,GL_COLOR_BUFFER_BIT,GL_LINEAR);
+        rlBindFramebuffer(RL_DRAW_FRAMEBUFFER,0);
+        GenTextureMipmaps(&photo.texture);
+        SetTextureFilter(photo.texture,TEXTURE_FILTER_TRILINEAR);
+    }
+    trip.printAt=GetTime();
+}
+
 static void RefreshTripod(ClimbSession& play,bool shoot,int sw,int sh)
 {
     double now=GetTime();
@@ -212,8 +265,7 @@ static void RefreshTripod(ClimbSession& play,bool shoot,int sw,int sh)
 
     // 读回后立即重绘第一人称画面，玩家不会看到切机位，也不会把小窗拍进照片。
     DrawTripodImage(world,target.texture,{0,0,float(sw),float(sh)});
-    Photograph(play.x,play.z,std::move(tags));
-    ++play.shutter;
+    FinishShot(play,std::move(tags));
     BeginTextureMode(preview);
     DrawTexturePro(target.texture,{0,0,float(target.texture.width),-float(target.texture.height)},
                    {0,0,float(preview.texture.width),float(preview.texture.height)},{},0,WHITE);
@@ -309,6 +361,9 @@ static ClimbAction DrawClimbOverlay(ClimbSession& play,float dt,bool showGroundG
         }
     }
     ClimbAction action=ClimbAction::Idle;
+    bool freePointer=(screen!=Climbing && screen!=Entering) || !play.locked;
+    if (freePointer) { UpdateMenuPointer(); }
+    UpdateRenderPanel(freePointer);
     if (settingsOpen) { DrawSettings(); }
     // else if (screen==Menu) { action=DrawMenu(choice)?1:0; } // 已由独立二维界面处理。
     else if (screen==Journal) { if (DrawJournal(mountain,true)) { action=ClimbAction::Resume; } }
@@ -360,7 +415,7 @@ static ClimbAction DrawClimbOverlay(ClimbSession& play,float dt,bool showGroundG
         {
             float y=398;
             Tile(508,y,264,42);
-            CenterText(640,y+11,"X    查看未解锁区域",18,gold);
+            CenterText(640,y+11,TextFormat("%s    查看未解锁区域",Shortcut(ActUse)),18,gold);
         }
     }
     /* 原场景演示面板已由攀登状态面板替代。
@@ -444,7 +499,8 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
         remote=trip.tripodActive=false;
         FieldMessage("无法创建相机预览");
     }
-    if (!remote) { UpdateRenderPanel((screen!=Climbing && screen!=Entering) || !play.locked); }
+    bool expose=ShutterDue(play,remote,readyToShoot);
+    // 统一移到 DrawClimbOverlay 中更新。遥控拍摄跳过整个界面。
     BeginDrawing();
     if (frozen && useScene && frozenWidth>0)
     {
@@ -455,19 +511,15 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
         EndShaderMode();
         ClimbAction action=DrawClimbOverlay(play,dt,false,{},run.footY);
         DrawRenderPanel(frozenWidth,frozenHeight,0,0,0,0);
+        DrawMenuPointer();
         EndDrawing();
         EndFrameStats();
         return action;
     }
-    bool pressed=screen==Climbing && play.locked && IsWindowFocused() && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
-    bool shoot=trip.camera && pressed;
-    if (pressed && (remote || shoot) && !readyToShoot)
-    {
-        FieldMessage("上一张照片保存中");
-        shoot=false;
-    }
+    // bool shoot=trip.camera && pressed; // 原来按下即拍，现在两种机位共用延迟快门。
+    bool shoot=trip.camera && expose;
     BeginRenderTimer(screen==Climbing && IsWindowFocused());
-    if (remote) { RefreshTripod(play,pressed && readyToShoot,sw,sh); }
+    if (remote) { RefreshTripod(play,expose,sw,sh); }
     ApplySceneUniforms(play,beam,groundArrow,guideHeight,false);
     if (useScene)
     {
@@ -507,8 +559,7 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
     // 从后处理完成的画面拍照，随后叠加操作界面和最上层调试面板。
     if (shoot)
     {
-        Photograph(play.x,play.z,std::move(tags));
-        if (multiplayer) { ++play.shutter; }
+        FinishShot(play,std::move(tags));
         // if (timed) { trip.shutterAt=0; } // 手动快门不收架。
     }
 #if 0 // 原定时拍摄需要用整屏暗场掩盖机位切换。现在只让取景小窗短暂变暗。
@@ -529,6 +580,7 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
         DrawRectangleRec({rect.x-2,rect.y-2,rect.width+4,rect.height+4},Fade(BLACK,.72f));
         DrawTripodImage(world,world.tripodPreview.texture,rect);
         if (trip.flash>0) { DrawRectangleRec(rect,Fade(BLACK,trip.flash*5.5f)); }
+        DrawPhotoFeedback(world.photoPrint);
         EndDrawing();
         EndFrameStats();
         return ClimbAction::Idle;
@@ -543,6 +595,8 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
         world.fadeRemaining=fmaxf(0,world.fadeRemaining-dt);
     }
     DrawRenderPanel(useScene?rw:sw,useScene?rh:sh,triangles,vertices,meshCount,snowQuads);
+    if ((screen!=Climbing && screen!=Entering) || !play.locked) { DrawMenuPointer(); }
+    DrawPhotoFeedback(world.photoPrint);
     EndDrawing();
     EndFrameStats();
     if (screen==Entering && world.fadeRemaining<=0)

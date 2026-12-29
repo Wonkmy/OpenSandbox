@@ -71,5 +71,20 @@
 <g transform="translate(0 320)" stroke-width="4">
 <path d="M44 26V11L11 12 9 66 43 67 44 54M28 40L71 39M56 25L71 39 56 54"/>
 </g>
+<!-- 18–20 Return to a mark, signal whistle, rest -->
+<g transform="translate(80 320)" stroke-width="4">
+<path d="M14 42C13 28 24 15 41 15 59 15 71 28 69 43 68 60 53 70 37 66M6 32L14 44 25 34"/>
+<path d="M30 56L40 26 53 55 41 49Z" fill="#fff" stroke-width="2"/>
+<path d="M16 54L19 57M25 62L28 63" stroke-width="3"/>
+</g>
+<g transform="translate(160 320)" stroke-width="4">
+<path d="M7 37L27 31 33 39 41 37 40 29 48 26C62 22 75 34 72 48 69 63 50 70 39 57L32 47 11 51Z"/>
+<circle cx="53" cy="45" r="10" stroke-width="3"/>
+<path d="M45 60Q37 72 32 66 28 61 37 55M34 20L30 9M44 18L49 8M23 24L14 18"/>
+</g>
+<g transform="translate(240 320)" stroke-width="4">
+<path d="M55 59C25 63 19 27 38 14 19 15 7 30 11 48 16 69 42 76 55 59Z"/>
+<path d="M43 29L57 28 44 44 59 43M57 10H69L59 21H71" stroke-width="3.5"/>
+</g>
 </g>
 </svg>

@@ -14,7 +14,8 @@ static bool FieldKey(int k)
     return k==KEY_J || k==KEY_T || k==KEY_C || k==KEY_B || k==KEY_X;
 }
 
-bool CanBind(int k)
+// 只用于读取旧设置；新设置不再将原来的固定快捷键排除在外。
+static bool LegacyBind(int k)
 {
     if (FieldKey(k)) { return false; }
     return (k>=KEY_ZERO && k<=KEY_NINE) ||
@@ -23,6 +24,7 @@ bool CanBind(int k)
         k==KEY_SPACE || k==KEY_LEFT_SHIFT || k==KEY_LEFT_CONTROL || k==KEY_LEFT_ALT;
 }
 
+#if 0 // 原显示函数只覆盖数字、字母和左修饰键，已由 Controls 统一标注键鼠和手柄。
 const char* KeyLabel(int key)
 {
     static const char* digits[]={"0","1","2","3","4","5","6","7","8","9"};
@@ -35,21 +37,25 @@ const char* KeyLabel(int key)
         "N","O","P","Q","R","S","T","U","V","W","X","Y","Z"};
     return letters[key-KEY_A];
 }
+#endif
 
 bool SaveSettings()
 {
     const auto& s=settings;
     // std::ofstream file(SNOW_SAVE("settings.ini")); // 正式版设置独立于 Saves。
     std::ofstream file(settingsFile);
-    file<<"SnowMountain2\n"<<s.fullscreen<<' '<<s.resolution<<' '<<s.vsync<<' '<<s.fps<<' '<<s.brightness<<'\n'
+    file<<"SnowMountain4\n"<<s.fullscreen<<' '<<s.resolution<<' '<<s.vsync<<' '<<s.fps<<' '<<s.brightness<<'\n'
         <<s.render<<' '<<s.aa<<' '<<s.shadows<<' '<<s.particles<<' '<<s.grass<<'\n'
         <<s.master<<' '<<s.wind<<' '<<s.steps<<' '<<s.breath<<' '<<s.click<<'\n'
         <<s.sensitivity<<' '<<s.invert<<' '<<s.fov<<' '<<s.bob<<'\n'
         <<s.hudScale<<' '<<s.map<<' '<<s.compass<<' '<<s.tips<<' '<<s.showFPS<<'\n';
     for (int k:s.keys) { file<<k<<' '; }
+    file<<'\n';
+    for (int k:s.pads) { file<<k<<' '; }
     file<<'\n'<<s.groundGuide<<' '<<s.transparency<<' '<<s.red<<' '<<s.green<<' '<<s.blue<<'\n';
     file<<s.mountainHaze<<'\n';
     file<<s.autoRender<<'\n';
+    file<<s.stickSpeed<<' '<<s.deadzone<<'\n';
     file.close();
     return !file.fail();
 }
@@ -60,7 +66,7 @@ void LoadSettings()
     std::ifstream file(settingsFile);
     GameSettings s;
     std::string version;
-    if (!(file>>version) || (version!="SnowMountain1" && version!="SnowMountain2")) { return; }
+    if (!(file>>version) || (version!="SnowMountain1" && version!="SnowMountain2" && version!="SnowMountain3" && version!="SnowMountain4")) { return; }
     file>>s.fullscreen>>s.resolution>>s.vsync>>s.fps>>s.brightness
         >>s.render>>s.aa>>s.shadows>>s.particles>>s.grass
         >>s.master>>s.wind>>s.steps>>s.breath>>s.click
@@ -68,26 +74,58 @@ void LoadSettings()
         >>s.hudScale>>s.map>>s.compass>>s.tips>>s.showFPS;
     // 旧版只继承移动、快跑和休息，物资启用新默认键。旧 E 冲突时换成空闲键。
     bool legacy=version=="SnowMountain1";
-    for (int i=0;i<(legacy?6:10);i++)
+    bool current=version=="SnowMountain3" || version=="SnowMountain4";
+    if (current)
+    {
+        for (bool pad:{false,true})
+        {
+            int* list=pad?s.pads:s.keys;
+            if (version=="SnowMountain3")
+            {
+                // v3 的 6～9 是物资，14、15 是引导仪和头灯。其余操作原样迁移。
+                int old[35];
+                for (int& key:old) { if (!(file>>key)) { return; } }
+                std::copy_n(old,6,list);
+                std::copy_n(old+10,4,list+ActBag);
+                std::copy(old+16,old+35,list+ActJournal);
+                if (pad)
+                {
+                    // 旧物资的左右键和快门可直接复用，避免覆盖玩家自定义的其他动作。
+                    list[ActPrevSlot]=old[9];
+                    list[ActNextSlot]=old[7];
+                    list[ActUseSlot]=old[22];
+                }
+            }
+            else { for (int i=0;i<ControlCount;++i) { if (!(file>>list[i])) { return; } } }
+            for (int i=0;i<ControlCount;++i)
+            {
+                if (!ValidBinding(i,list[i],pad)) { return; }
+                for (int j=0;j<i;++j) { if (list[j]==list[i] && !CanShare(i,j)) { return; } }
+            }
+        }
+    }
+    else for (int i=0;i<(legacy?6:10);i++)
     {
         // 旧配置中占用新功能键的动作改用空闲键。
         // if (!(file>>s.keys[i]) || (!CanBind(s.keys[i]) && !(legacy && s.keys[i]==KEY_E))) { return; }
+        // v2 多出的四个物资键只读出，不再占用 1～4 等键位。
+        if (i>=ActPrevSlot) { int unused; if (!(file>>unused)) { return; } continue; }
         if (!(file>>s.keys[i])) { return; }
         int k=s.keys[i];
         // 旧配置占用探险键时沿用下方的空闲键迁移，保留其他设置。
         // if (!CanBind(k) && !(legacy && k==KEY_E) && k!=KEY_F && k!=KEY_G && k!=KEY_V && k!=KEY_L) { return; }
-        if (!CanBind(k) && !FieldKey(k) && !(legacy && k==KEY_E) && k!=KEY_F && k!=KEY_G && k!=KEY_V && k!=KEY_L) { return; }
+        if (!LegacyBind(k) && !FieldKey(k) && !(legacy && k==KEY_E) && k!=KEY_F && k!=KEY_G && k!=KEY_V && k!=KEY_L) { return; }
         for (int j=0;j<i;j++) { if (s.keys[i]==s.keys[j]) { return; } }
     }
-    // if (legacy)
+    if (!current)
     {
-        for (int i=0;i<10;i++)
+        // 优先保留玩家已经设置的键位。新增的动作（例如吹哨）才让出被占用的键。
+        for (int i=ActBag;i<ControlCount;++i)
         {
-            // if (s.keys[i]!=KEY_E) { continue; }
-            if (CanBind(s.keys[i])) { continue; }
+            if (std::find(s.keys,s.keys+ActPrevSlot,s.keys[i])==s.keys+ActPrevSlot) { continue; }
             for (int key=KEY_A;key<=KEY_Z;key++)
             {
-                if (CanBind(key) && std::find(s.keys,s.keys+10,key)==s.keys+10) { s.keys[i]=key; break; }
+                if (std::find(s.keys,s.keys+ControlCount,key)==s.keys+ControlCount) { s.keys[i]=key; break; }
             }
         }
     }
@@ -116,6 +154,11 @@ void LoadSettings()
         if ((file>>haze) && haze>=0 && haze<=100) { s.mountainHaze=haze; }
         int automatic;
         if ((file>>automatic) && (automatic==0 || automatic==1)) { s.autoRender=automatic; }
+        if (current)
+        {
+            if (!(file>>s.stickSpeed>>s.deadzone) || s.stickSpeed<20 || s.stickSpeed>250 ||
+                s.deadzone<5 || s.deadzone>40) { return; }
+        }
     }
     settings=s;
 }

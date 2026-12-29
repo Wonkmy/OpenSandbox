@@ -3,6 +3,7 @@
 #include "ClimbSession.h"
 #include "Expedition.h"
 #include "Multiplayer.h"
+#include "Whistle.h"
 #include "SnowNet/RoomClient.h"
 #include "raymath.h"
 #include "rlgl.h"
@@ -240,6 +241,7 @@ void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play)
         self.direction=play.flat;
         self.step=play.stride;
         self.lamp=run.lampOn?1.f:0.f;
+        self.whistle=WhistleGesture(photographer.member.id,photographer.member.slot);
         self.grounded=FloorAt(play.x,play.z,run.footY+.35f,self.ground,self.slope) && fabsf(self.ground-run.footY)<.35f;
         if (!self.grounded) { self.slope={}; }
     }
@@ -268,6 +270,7 @@ void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play)
     {
         Animate(p,now,dt);
         p.pose.look=p.member.look;
+        p.pose.whistle=WhistleGesture(p.member.id,p.member.slot);
         // 在脚下这一层采样，平滑相邻三角面之间的坡度变化，避免膝盖突然弹起。
         auto& pose=p.pose;
         const Vector3 foot=pose.feet;
@@ -350,6 +353,8 @@ static void DrawWorldLabel(Camera3D view,Vector3 anchor,float distance,Font font
     Vector3 right=Vector3Normalize(Vector3CrossProduct(forward,view.up));
     Vector3 down=Vector3CrossProduct(forward,right);
     float unit=2*depth*tanf(view.fovy*DEG2RAD*.5f)/std::max(1,GetScreenHeight());
+    // 昵称和机位标签直接投影到场景中，单独同步 HUD 比例，保持头顶锚点不动。
+    unit*=climbHudFactor;
     float size=Clamp(GetScreenHeight()*.024f,16,27)*(1-.24f*Smooth(12,70,distance));
     float matrix[]={
         right.x*unit,right.y*unit,right.z*unit,0,

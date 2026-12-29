@@ -1,4 +1,5 @@
 #include "Expedition.h"
+#include "Controls.h"
 #include "Climb.h"
 #include "Multiplayer.h"
 #include "ResourcePack.h"
@@ -130,6 +131,7 @@ void LocateVisitSite()
 FieldJob SceneJob(int id,int index)
 {
     FieldJob job=jobs[id][index];
+    if (job.kind==HighMarker) { job.hint=TextFormat("在 %d m 以上按 %s 新建标记",job.target,Shortcut(ActMark)); }
     if (id==2 && job.kind==FindSupplies && !rockSitesAvailable) { job.hint="在两处不同的干地搜寻"; }
     if (job.kind==VisitSite && visits[id]==VisitArea::Shore)
     {
@@ -234,7 +236,7 @@ void ToggleCamp(float x,float z,Vector3 forward)
         if (!clear) { continue; }
         trip.tent=p; trip.across=right;
         run.camping=true; run.resting=true;
-        NotifyClimb("已扎营，按 B 收起帐篷");
+        NotifyClimb(TextFormat("已扎营，按 %s 收起帐篷",Shortcut(ActCamp)));
         return;
     }
     NotifyClimb("前方太陡或有障碍，换个方向扎营");
@@ -355,7 +357,7 @@ void UpdateField(float x,float z,float moved,float dt,bool locked,Vector3 forwar
     }
     trip.atEvent=trip.event>=0 && hypotf(x-trip.eventPlace.x,z-trip.eventPlace.z)<4 &&
         fabsf(run.footY-trip.eventPlace.y)<2;
-    if (!available || trip.atEvent || NearTrialSign(x,z) || moved>.0001f || !IsKeyDown(KEY_X)) { trip.search=0; }
+    if (!available || trip.atEvent || NearTrialSign(x,z) || moved>.0001f || !Held(ActUse)) { trip.search=0; }
     else
     {
         if (trip.search==0)
@@ -367,7 +369,7 @@ void UpdateField(float x,float z,float moved,float dt,bool locked,Vector3 forwar
             }
             if (searched || hypotf(x,startZ-z)<10 || hypotf(x,CampZ()-z)<8 || InWater(x,z))
             {
-                if (IsKeyPressed(KEY_X)) { NotifyClimb(searched?"此处已搜过，换个地方":"请在营地外的干地搜寻"); }
+                if (Pressed(ActUse)) { NotifyClimb(searched?"此处已搜过，换个地方":"请在营地外的干地搜寻"); }
                 CheckJobs(x,z);
                 return;
             }
@@ -463,21 +465,20 @@ bool PhotoReady(bool wait)
     return true;
 }
 
-void Photograph(float x,float z,std::vector<PhotoTag> tags)
+bool Photograph(float x,float z,std::vector<PhotoTag> tags)
 {
+    // 读回和预览都使用后处理完成、还没叠加界面的画面。
+    rlDrawRenderBatchActive();
     // 试玩保留取景、变焦、快门和物种识别，不写相册或收集进度。
     if (run.trial)
     {
         int topic=picturedAnimal<0?landscapeTopic+mountain:picturedAnimal==WildMammal?mountain:4+picturedAnimal;
-        trip.flash=.15f;
-        uiClick.store(true);
+        // trip.flash=.15f; uiClick.store(true); // 改为两种机位共用的快门反馈。
         FieldMessage(TextFormat("取景    %s    /    试玩照片不保存",subjects[topic]));
-        return;
+        return true;
     }
-    // 后处理已完成，尚未画 HUD、取景框和 F4 面板。
-    rlDrawRenderBatchActive();
     Image shot=LoadImageFromScreen();
-    if (!IsImageValid(shot)) { FieldMessage("未能读取照片"); return; }
+    if (!IsImageValid(shot)) { FieldMessage("未能读取照片"); return false; }
     int topic=landscapeTopic+mountain;
     if (picturedAnimal>=0)
     {
@@ -487,9 +488,8 @@ void Photograph(float x,float z,std::vector<PhotoTag> tags)
     }
     albumTopic=topic;
     trip.shotHeight=fmaxf(trip.shotHeight,run.alt);
-    trip.flash=.15f;
-    uiClick.store(true);
-    FieldMessage(TextFormat(multiplayer?"拍摄    %s    /    J 查看相册":"拍摄    %s    /    J 查看图鉴",subjects[topic]));
+    // trip.flash=.15f; uiClick.store(true); // 成功取到图像后统一触发机械快门声。
+    FieldMessage(TextFormat(multiplayer?"拍摄    %s    /    %s 查看相册":"拍摄    %s    /    %s 查看图鉴",subjects[topic],Shortcut(ActJournal)));
     pendingTopic=topic;
     pendingMountain=mountain;
     int before=run.jobGold;
@@ -519,4 +519,5 @@ void Photograph(float x,float z,std::vector<PhotoTag> tags)
         std::filesystem::rename(path+".tmp",path,error);
         return !error && SavePhotoTags(path,tags);
     });
+    return true;
 }

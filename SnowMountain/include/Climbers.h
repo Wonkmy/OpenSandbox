@@ -14,6 +14,7 @@ struct ClimberPose
     float ground=0;
     bool grounded=false;
     float camera=0,zoom=0,flash=0,lamp=0;
+    float whistle=0;
     float yaw=0,pitch=0,step=0,walk=0,sprint=0,slide=0,alpha=0,breath=0;
 };
 

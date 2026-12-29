@@ -5,7 +5,8 @@
 
 namespace
 {
-RenderTexture2D atlas{};
+RenderTexture2D atlas{},hudIcons{};
+constexpr int iconCell=128,iconInset=16,iconSize=iconCell-2*iconInset;
 constexpr int width=1280,height=256;
 constexpr Color night={9,24,39,255},ice={155,219,236,255},glow={255,205,140,255};
 
@@ -197,12 +198,43 @@ void LoadMenuArt()
     EndTextureMode();
     GenTextureMipmaps(&atlas.texture);
     SetTextureFilter(atlas.texture,TEXTURE_FILTER_TRILINEAR);
+
+    // 把原有的山峰、体力、温度和天气符号一次画到大图，缩小时保留斜线和圆弧的覆盖率。
+    hudIcons=LoadRenderTexture((SnowIcon-PeakIcon+1)*iconCell,iconCell);
+    if (!IsRenderTextureValid(hudIcons)) { return; }
+    float savedScale=scaleUI,savedX=ox,savedY=oy;
+    scaleUI=1; ox=oy=0;
+    BeginTextureMode(hudIcons);
+    ClearBackground({255,255,255,0});
+    for (int id=PeakIcon;id<=SnowIcon;++id)
+    {
+        SymbolUI(id,float((id-PeakIcon)*iconCell+iconInset),iconInset,iconSize,id==PeakIcon?gold:WHITE);
+    }
+    EndTextureMode();
+    scaleUI=savedScale; ox=savedX; oy=savedY;
+    GenTextureMipmaps(&hudIcons.texture);
+    SetTextureFilter(hudIcons.texture,TEXTURE_FILTER_TRILINEAR);
+    rlTextureParameters(hudIcons.texture.id,RL_TEXTURE_MIPMAP_BIAS_RATIO,-30);
 }
 
 void UnloadMenuArt()
 {
     if (atlas.id) { UnloadRenderTexture(atlas); }
     atlas={};
+    if (hudIcons.id) { UnloadRenderTexture(hudIcons); hudIcons={}; }
+}
+
+bool DrawHudIcon(int id,float x,float y,float size,Color tint)
+{
+    if (id<PeakIcon || id>SnowIcon || !IsRenderTextureValid(hudIcons)) { return false; }
+    // 峰顶雪帽和山体已分别着色。
+    if (id==PeakIcon && !ColorIsEqual(tint,gold)) { return false; }
+    Rectangle src={float((id-PeakIcon)*iconCell+iconInset),iconInset,iconSize,-iconSize};
+    Rectangle dst=RectUI(x,y,size,size);
+    dst.x=roundf(dst.x); dst.y=roundf(dst.y);
+    dst.width=dst.height=roundf(dst.width);
+    DrawTexturePro(hudIcons.texture,src,dst,{},0,id==PeakIcon?WHITE:tint);
+    return true;
 }
 
 void DrawBanner(Banner art,float x,float y,float w,float h,float opacity)

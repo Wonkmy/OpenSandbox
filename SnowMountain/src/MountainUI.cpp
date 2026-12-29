@@ -11,9 +11,11 @@
 #include "Trial.h"
 #include "Wind.h"
 #include "raymath.h"
+#include "external/glad.h"
 #include <algorithm>
 #include <cmath>
 #include <vector>
+#include <string>
 
 Font uiFont;
 bool guide=false,quitDemo=false;
@@ -34,6 +36,22 @@ void ShowDisconnectNotice()
 // static float volume=.68f;
 float scaleUI,ox,oy;
 
+void FilterUIFont(Font& font)
+{
+    auto& tex=font.texture;
+    if (!tex.id || tex.id==GetFontDefault().texture.id || tex.mipmaps>1) { return; }
+    // 54 像素字形缩成小字时先平均笔画覆盖率。字形间单侧留白 4 像素，
+    // 最多采样到 1/4 层，绘制时收窄透明边，避免把邻字采进来。
+    GenTextureMipmaps(&tex);
+    SetTextureFilter(tex,TEXTURE_FILTER_TRILINEAR);
+    SetTextureWrap(tex,TEXTURE_WRAP_CLAMP);
+    glBindTexture(GL_TEXTURE_2D,tex.id);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,2);
+    glTexParameterf(GL_TEXTURE_2D,GL_TEXTURE_LOD_BIAS,-.35f);
+    glBindTexture(GL_TEXTURE_2D,0);
+    font.glyphPadding=1;
+}
+
 void LoadMountainFont()
 {
     const char* text="°²·、。一上下不与丛东两严个中临为主义之也买于互些交亮人仅仍从仓付以仪件价任休优会传伤位低住体余作佳使例供侧保信修倒值偏停充先光兔入全关内册再写冰决准减出击刃分切初删判别到制刷前剩力功加动助励勿包化北区升半单卖占卡即原去及双反发取受变口只可台右叶吃各合同后向吧启吸吹员呼和品响售商喝囊回围固图在地场均块坠坡垂域基堆塔境增壁声处备复外多夜大天太失头奇奖如始委子字存它安完定实客容密寒察寸对寻导封将小少尚就尺尽局屏展山岩岭岸峡峰崖崽巅川巡左差已币布帐带帧常幕干平并幼序库应底店度座建开式引张强归当录影往征待徒得心快总恢息悬情惊意感慢憩憾戏成我或战戴所手才扎打托扣找把投抗折护报抵拉拍拔拥择拾拿持挂指按挑挡捕换捷探接控推提搜搭携摄撬操擦攀支收改放效敏数整文斗断新方旁旗无旧旱时明易星显晃晕景晰晴暂暖暴更最月有服朗期木未本朵机权杉材束条来松板极林枚果架染柔查柱标栏根格框桌档检棒模横橙次款正此步段母每比气水求池沉没沿法注活流浅测浏海消淡深清渐温渲游湖湾湿源溪溯滑滚满滩漫潭潮瀑火灯灵点烧热焦然照燃燥爬片版牌牧物狐独狼猎獭率玩环现瓶生用由电甸画界畔留登白的盏盖盘目直相省看眩着石硬确碍碎示票离秋种秒移程稍穹空穿窗窜立站算箭箱篷米粒粮索红约级纪纵线终结绕绘给继续绿缓缘缝缩罗置羊群而耗耳背能脉脊脚脱腰自至色节芦花苇草荐荒获菜营落蓝薄藏蛇蛙蜥蜴蝴蝶融行衣补表袋被裂装西要见观觅视览角解警计认让议记设证识试该详语请读调谷负败货质购贴费资赚赤走起超越足跌跑距跟路踪身转轮载较输辨边达过近返还这进远连迹追退送适选透逐途速遇遗遮避部配酬释里重野量金鉴针钟银锁键锯镜长门闭间阔阴附际降限陡除险随隐隔障难雨雪零雾需露静靠面音页顶项顺预领颜额风飘飞食饮饰首高鸟鹭鹿默鼠齿！（），";
@@ -41,6 +59,11 @@ void LoadMountainFont()
     int* codes=LoadCodepoints(text,&n);
     std::vector<int> chars(codes,codes+n);
     UnloadCodepoints(codes);
+    // 随包字体为旧界面子集。把手柄、改键和联机操作补进同一份字表。
+    for (char32_t ch:U"手柄摇杆死区十字吹哨多人三脚架昵称断线重试系统切换确认视角放大缩小照片组合使用其他拨动键盘鼠标按住无法互换占用设置已修改快捷栏滚轮左右选中物品格首尾循环当前执行")
+    {
+        if (ch && std::find(chars.begin(),chars.end(),int(ch))==chars.end()) { chars.push_back(int(ch)); ++n; }
+    }
     for (int c=32;c<=126;c++) { chars.push_back(c); }
     // raylib 逐字线性查找，先放罗盘和调试面板频繁使用的数字及英文。
     std::rotate(chars.begin(),chars.begin()+n,chars.end());
@@ -53,20 +76,38 @@ void LoadMountainFont()
     if (FileExists("Summit.ttf")) { font="Summit.ttf"; }
     uiFont=LoadFontEx(font,54,chars.data(),int(chars.size()));
 #endif
-    SetTextureFilter(uiFont.texture,TEXTURE_FILTER_BILINEAR);
-    // raylib 在 TTF 图集右下角预留 3×3 白块。只取中心像素，双线性过滤不会采到字形。
+    int glyph=uiFont.glyphs && uiFont.glyphCount>0?GetGlyphIndex(uiFont,U'柄'):-1;
+    if (glyph<0 || glyph>=uiFont.glyphCount || uiFont.glyphs[glyph].value!=U'柄' || !uiFont.glyphs[glyph].advanceX)
+    {
+        for (const char* file:{"C:/Windows/Fonts/Deng.ttf","C:/Windows/Fonts/simhei.ttf","C:/Windows/Fonts/msyh.ttc"})
+        {
+            if (!FileExists(file)) { continue; }
+            Font full=LoadFontEx(file,54,chars.data(),int(chars.size()));
+            if (!full.texture.id || full.texture.id==GetFontDefault().texture.id) { continue; }
+            UnloadFont(uiFont);
+            uiFont=full;
+            break;
+        }
+    }
+    // SetTextureFilter(uiFont.texture,TEXTURE_FILTER_BILINEAR); // 直接缩小会漏掉细笔画。
+    FilterUIFont(uiFont);
+    // raylib 在 TTF 图集右下角预留 3×3 白块。只取中心区域，细线也用原图层。
     // 文字、图标和面板共用纹理；回退到默认字体时沿用 raylib 自己的白块。
     Texture2D atlas=uiFont.texture;
     if (atlas.id && atlas.id!=GetFontDefault().texture.id && atlas.width>=3 && atlas.height>=3)
     {
-        SetShapesTexture(atlas,{atlas.width-2.f,atlas.height-2.f,1,1});
+        SetShapesTexture(atlas,{atlas.width-1.625f,atlas.height-1.625f,.25f,.25f});
     }
 }
 
 void LayoutUI()
 {
     scaleUI=fminf(GetScreenWidth()/1280.f,GetScreenHeight()/720.f);
-    if (!frontMenu && (screen==Climbing || screen==Entering)) { scaleUI*=settings.hudScale*.01f; }
+    if (!frontMenu && (screen==Climbing || screen==Entering))
+    {
+        scaleUI*=settings.hudScale*.01f;
+        scaleUI*=climbHudFactor;
+    }
     ox=(GetScreenWidth()-1280*scaleUI)/2;
     oy=(GetScreenHeight()-720*scaleUI)/2;
 }
@@ -96,7 +137,7 @@ void Label(float x,float y,const char* s,float size,Color c)
         else if (ColorIsEqual(c,muted)) { c={171,190,184,255}; }
     }
     Vector2 pos=UIPos(x,y);
-    if (frontMenu) { pos={roundf(pos.x),roundf(pos.y)}; }
+    if (frontMenu || screen==Climbing || screen==Entering) { pos={roundf(pos.x),roundf(pos.y)}; }
     DrawTextEx(uiFont,s,pos,size*scaleUI,scaleUI,c);
 }
 // 调试面板使用窗口坐标，独立于 HUD 缩放，弹窗和 H 键都不改变其层级。
@@ -107,14 +148,16 @@ void UpdateRenderPanel(bool mouseFree)
 {
     static bool dragging=false;
     static Vector2 grab{};
-    if (IsKeyPressed(KEY_F4))
+    if ((!settingsOpen || binding<0) && !EditingNickname() && Pressed(ActStats))
     {
         settings.showFPS=!settings.showFPS;
         if (settingsOpen) { draft.showFPS=settings.showFPS; }
         SaveSettings();
     }
     statsCaptured=false;
-    if (!settings.showFPS || !mouseFree || !IsWindowFocused() || !IsMouseButtonDown(MOUSE_BUTTON_LEFT))
+    // 录入按键时不让确认键拖动面板，其他界面可用手柄拖动。
+    bool allowDrag=mouseFree && IsWindowFocused() && (!settingsOpen || binding<0);
+    if (!settings.showFPS || !allowDrag || !MenuHeld())
     {
         dragging=false;
     }
@@ -128,16 +171,16 @@ void UpdateRenderPanel(bool mouseFree)
         statsRect.x=w-296*s;
         statsRect.y=10*s;
     }
-    Vector2 mouse=GetMousePosition();
-    bool over=mouseFree && CheckCollisionPointRec(mouse,statsRect);
-    if (over && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+    Vector2 mouse=MenuPointer();
+    bool over=allowDrag && CheckCollisionPointRec(mouse,statsRect);
+    if (over && MenuClick())
     {
         dragging=true;
         grab={mouse.x-statsRect.x,mouse.y-statsRect.y};
     }
     if (dragging)
     {
-        if (Vector2LengthSqr(GetMouseDelta())>0) { statsDocked=false; }
+        if (mouse.x!=statsRect.x+grab.x || mouse.y!=statsRect.y+grab.y) { statsDocked=false; }
         statsRect.x=mouse.x-grab.x;
         statsRect.y=mouse.y-grab.y;
     }
@@ -154,6 +197,14 @@ static float padMoveX=0;
 void UpdateMenuPointer()
 {
     padMoveX=0;
+    // 暂停、背包、地图等游戏内界面也使用同一个虚拟光标。
+    padActive=UsingPad() && IsWindowFocused();
+    if (!padActive || (settingsOpen && binding>=0)) { return; }
+    Vector2 stick=MenuStick();
+    float length=Vector2Length(stick);
+    if (length<.001f) { return; }
+    float amount=length;
+#if 0 // 旧版只读 0 号手柄，且只在前台菜单响应，现由 PollControls 统一处理。
     if (!IsGamepadAvailable(0) || !IsWindowFocused() || Vector2LengthSqr(GetMouseDelta())>0 ||
         IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT))
     {
@@ -170,32 +221,34 @@ void UpdateMenuPointer()
     }
     padActive=true;
     float amount=Clamp((length-.22f)/.78f,0.f,1.f);
+#endif
     float step=amount*(150+800*amount)*fminf(GetFrameTime(),.04f)/length;
     float last=padPosition.x;
-    padPosition.x=Clamp(last+stick.x*step,0,1280);
-    padPosition.y=Clamp(padPosition.y+stick.y*step,0,720);
+    // HUD 可独立缩放，攀登时按窗口实际边缘限制光标，缩小后仍能移到最下排。
+    float edgeX=screen==Climbing?-ox/scaleUI:0;
+    float edgeY=screen==Climbing?-oy/scaleUI:0;
+    padPosition.x=Clamp(last+stick.x*step,edgeX,1280-edgeX);
+    padPosition.y=Clamp(padPosition.y+stick.y*step,edgeY,720-edgeY);
     padMoveX=(padPosition.x-last)*scaleUI;
 }
 
 Vector2 MenuPointer()
 {
-    return frontMenu && padActive?UIPos(padPosition.x,padPosition.y):GetMousePosition();
+    return padActive?UIPos(padPosition.x,padPosition.y):GetMousePosition();
 }
-float MenuDragX() { return frontMenu && padActive?padMoveX:GetMouseDelta().x; }
+float MenuDragX() { return padActive?padMoveX:GetMouseDelta().x; }
 bool MenuClick()
 {
-    return IsMouseButtonPressed(MOUSE_BUTTON_LEFT) ||
-        (frontMenu && padActive && IsGamepadButtonPressed(0,GAMEPAD_BUTTON_RIGHT_FACE_DOWN));
+    return IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || (EditingNickname()?PadPressed(ActConfirm):Pressed(ActConfirm));
 }
 bool MenuHeld()
 {
-    return IsMouseButtonDown(MOUSE_BUTTON_LEFT) ||
-        (frontMenu && padActive && IsGamepadButtonDown(0,GAMEPAD_BUTTON_RIGHT_FACE_DOWN));
+    return IsMouseButtonDown(MOUSE_BUTTON_LEFT) || (EditingNickname()?PadHeld(ActConfirm):Held(ActConfirm));
 }
 bool MenuBack()
 {
-    return IsKeyPressed(KEY_ESCAPE) ||
-        (frontMenu && padActive && IsGamepadButtonPressed(0,GAMEPAD_BUTTON_RIGHT_FACE_RIGHT));
+    if (EditingNickname()) { return IsKeyPressed(KEY_ESCAPE) || PadPressed(ActBack); }
+    return Pressed(ActBack);
 }
 void DrawMenuPointer()
 {
@@ -205,13 +258,17 @@ void DrawMenuPointer()
     DrawRing(p,r-2*scaleUI,r+2*scaleUI,0,360,40,ink);
     DrawRing(p,r-scaleUI,r+scaleUI,0,360,40,ivory);
     DrawCircleV(p,2.2f*scaleUI,apricot);
-    CenterText(640,696,"A  确认      B  返回",15,ivory);
+    // 攀登中仅悬停查看名称，不在快捷栏上覆盖菜单的确认、返回提示。
+    if (screen!=Climbing && (!settingsOpen || binding<0))
+    {
+        CenterText(640,696,TextFormat("%s  确认      %s  返回",PadLabel(settings.pads[ActConfirm]),PadLabel(settings.pads[ActBack])),15,ivory);
+    }
 }
 
 bool UIHit(Rectangle rect)
 {
     Vector2 p=MenuPointer();
-    bool captured=frontMenu && padActive?settings.showFPS && CheckCollisionPointRec(p,statsRect):statsCaptured;
+    bool captured=padActive?settings.showFPS && CheckCollisionPointRec(p,statsRect):statsCaptured;
     return !captured && CheckCollisionPointRec(p,rect);
 }
 
@@ -234,7 +291,7 @@ void DrawRenderPanel(int width,int height,int triangles,int vertices,int meshes,
     DrawRectangleRoundedLinesEx(statsRect,.1f,6,s,Fade(statsCaptured?teal:muted,.6f));
     text(10,4,TextFormat("%d FPS",GetFPS()),21,ms>33.34f?Color{255,125,80,255}:teal);
     text(106,7,TextFormat("%.1f ms",ms),17,paper);
-    text(248,7,"F4",16,muted);
+    text(213,7,Shortcut(ActStats),15,muted);
     // 近 120 帧耗时图，黄线约 16.7 ms，超过 33.3 ms 标红。
     for (int i=0;i<120;i++)
     {
@@ -313,7 +370,7 @@ bool Button(float x,float y,float w,float h,const char* s,bool accent,bool enabl
     }
     float width=MeasureTextEx(uiFont,s,22,1).x;
     Label(x+(w-width)/2,y+(h-22)/2,s,22,!enabled?muted:accent?ink:paper);
-    bool pressed=hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    bool pressed=hover && MenuClick();
     if (pressed) { uiClick.store(true); }
     return pressed;
 }
@@ -442,6 +499,7 @@ void StrokeUI(Vector2 start,Vector2 end,float thickness,Color c)
 
 void SymbolUI(int id,float x,float y,float size,Color c)
 {
+    if ((screen==Climbing || screen==Entering) && DrawHudIcon(id,x,y,size,c)) { return; }
     if (frontMenu)
     {
         if (id>=BarIcon && id<=CoatIcon) { DrawEmblem(Emblem(id),x,y,size,c); return; }
@@ -687,22 +745,23 @@ static void DrawGuide()
     // Label(327,184,"从木门出发，跟随方向针穿过林线与雪线，靠近橙色峰旗登顶。",19,muted);
     Label(327,166,"绕过岩壁与断谷，靠近峰旗登顶。夜间降温，注意保暖。",18,muted);
     Label(327,191,"留意预警。落石时横向避让，寒潮时离岸，白障时找背风坡或扎营。",17,gold);
-    auto key=[](int i){ return KeyLabel(settings.keys[i]); };
-    const char* keys[]={TextFormat("%s %s %s %s / %s",key(0),key(2),key(1),key(3),key(4)),key(5),
-        TextFormat("%s   /   %s",key(6),key(7)),TextFormat("%s   /   %s",key(8),key(9)),"E","Esc   /   F11","H   /   Tab"};
-    const char* tips[]={"移动与快跑，停步可缓慢恢复体力","原地休息或继续，休息时注意失温","吃能量棒补充体力，喝热饮回温","消耗生火包取暖，穿脱保暖衣","打开背包，选择携带物资或调整快捷键","暂停或继续，切换全屏","隐藏界面，释放或锁定鼠标"};
+    auto key=[](int i){ return Shortcut(i); };
+    // TextFormat 只保留最近几次的结果，手册中的多组按键需要各自保存。
+    const std::string keys[]={TextFormat("%s %s %s %s / %s",key(0),key(2),key(1),key(3),key(4)),key(5),
+        TextFormat("%s / %s",key(ActPrevSlot),key(ActNextSlot)),key(ActUseSlot),key(ActBag),TextFormat("%s / %s",key(ActPause),key(ActFullscreen)),TextFormat("%s / %s",key(ActHUD),key(ActCursor))};
+    const char* tips[]={"移动与快跑，停步可缓慢恢复体力","原地休息或继续，休息时注意失温","切换快捷栏选中格，首尾循环","使用选中物品，或执行选中操作","打开背包，选择携带或放回物资","暂停或继续，切换全屏","隐藏界面，释放或锁定鼠标"};
     for (int j=0;j<7;j++)
     {
         float y=222.f+37*j;
         Box(326,y,151,32,panel);
-        CenterText(401,y+6,keys[j],fminf(17,137.f/MeasureTextEx(uiFont,keys[j],17,1).x*17),teal);
+        CenterText(401,y+6,keys[j].c_str(),fminf(17,137.f/MeasureTextEx(uiFont,keys[j].c_str(),17,1).x*17),teal);
         Label(505,y+5,tips[j],18);
     }
     // 压缩原手册行距以保留生存说明和新探险键位。
     // Label(327,486,"F 标记    G 消耗体力传送    V 指示峰顶方位    L 开关头灯（开灯耗电）",17,teal);
     // Label(327,516,"坠崖、体力耗尽或体温降至 32°C 将失败。登顶奖励 30 金币。",18,gold);
-    Label(327,482,"M 停步 1 秒后看地图    F 标记    G 消耗体力传送    V 峰顶方位    L 头灯（耗电）",16,teal);
-    Label(327,504,"J 委托和图鉴    T 收起追踪    C 摄影    B 露营    X 长按搜寻或调查奇遇",16,teal);
+    Label(327,482,TextFormat("%s 停步看地图   %s 标记   %s 传送   头灯和引导仪在快捷栏中使用",key(ActMap),key(ActMark),key(ActTravel)),15,teal);
+    Label(327,504,TextFormat("%s 手记   %s 收起追踪   %s 摄影   %s 露营   %s 长按搜寻",key(ActJournal),key(ActTrack),key(ActCamera),key(ActCamp),key(ActUse)),15,teal);
     Label(327,526,"坠崖、体力耗尽或体温降至 32°C 将失败。徒步登顶奖励 30 金币。",16,gold);
     if (Button(490,551,300,54,"返回",true) || MenuBack()) { guide=false; }
 }
@@ -991,7 +1050,7 @@ bool DrawMenu(int& choice)
         if (MenuLink(265,603,164,"游戏设置",Emblem::Settings)) { OpenSettings(); }
         const char* enter=trial?TextFormat("准备试玩    /    %s",routes[choice].name):TextFormat("前往补给站    /    %s",routes[choice].name);
         if (Button(469,596,342,67,enter,true)) { packing=true; }
-        if (MenuLink(844,603,164,"探险手记   J",Emblem::Journal) || IsKeyPressed(KEY_J)) { journalOpen=true; albumTab=false; }
+        if (MenuLink(844,603,164,TextFormat("探险手记  %s",Shortcut(ActJournal)),Emblem::Journal) || Pressed(ActJournal)) { journalOpen=true; albumTab=false; }
         if (MenuLink(1040,603,170,"退出游戏",Emblem::Leave)) { quitDemo=true; }
         return false;
     }
@@ -1150,15 +1209,15 @@ ClimbAction DrawPause()
     if (Button(649,300,207,50,"游戏设置")) { OpenSettings(); }
     Label(426,386,"音量",20);
     static bool dragging=false;
-    if (dragging && !IsMouseButtonDown(MOUSE_BUTTON_LEFT))
+    if (dragging && !MenuHeld())
     {
         dragging=false;
         SaveSettings();
     }
-    if (UIHit(RectUI(492,377,290,40)) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) { dragging=true; }
+    if (UIHit(RectUI(492,377,290,40)) && MenuClick()) { dragging=true; }
     if (dragging)
     {
-        settings.master=int(roundf(100*Clamp((GetMousePosition().x-UIPos(500,0).x)/(272*scaleUI),0,1)));
+        settings.master=int(roundf(100*Clamp((MenuPointer().x-UIPos(500,0).x)/(272*scaleUI),0,1)));
         if (IsAudioDeviceReady()) { SetMasterVolume(settings.master*.01f); }
     }
     float volume=settings.master*.01f;
@@ -1171,7 +1230,7 @@ ClimbAction DrawPause()
         CenterText(640,450,"单次试玩    /    不记录探险进度",18,gold);
         CenterText(640,477,"退出后仍需解锁，再次试玩需重新购票。",16,muted);
         if (Button(424,510,432,52,"结束试玩并返回选山")) { return ClimbAction::ReturnToMenu; }
-        CenterText(640,585,"Esc   继续漫游",15,muted);
+        CenterText(640,585,TextFormat("%s   继续漫游",Shortcut(ActBack)),15,muted);
         return ClimbAction::Idle;
     }
     // CenterText(640,464,"重新出发或返回选山将结束本次攀登",17,muted);
@@ -1192,7 +1251,7 @@ ClimbAction DrawPause()
         screen=Result;
         return ClimbAction::Idle;
     }
-    CenterText(640,585,"Esc   继续攀登",15,muted);
+    CenterText(640,585,TextFormat("%s   继续攀登",Shortcut(ActBack)),15,muted);
     return ClimbAction::Idle;
 }
 
@@ -1242,12 +1301,12 @@ ClimbAction DrawResult()
         CenterText(640,459,"本次漫游已结束，未计入奖励、图鉴或登顶纪录。",17,teal);
         CenterText(640,487,mountain==2?"雾杉峰和银脊山均达成 BEST END 后可正式进入":
             TextFormat("%s达成 BEST END 后可正式进入",routes[mountain-1].name),17,gold);
-        if (Button(475,520,330,56,"返回选山",true) || IsKeyPressed(KEY_ESCAPE)) { return ClimbAction::ReturnToMenu; }
+        if (Button(475,520,330,56,"返回选山",true) || MenuBack()) { return ClimbAction::ReturnToMenu; }
         return ClimbAction::Idle;
     }
-    const char* hint=run.energy<=0?TextFormat("下次在体力见底前按 %s 休息，或按 %s 吃能量棒。",
-        KeyLabel(settings.keys[5]),KeyLabel(settings.keys[6])):"下次带上保暖衣，在火堆附近休息。";
-    if (run.drop>=6 || run.falling) { hint="避开陡崖，按 F 标记安全落脚点。"; }
+    const char* hint=run.energy<=0?TextFormat("下次在体力见底前按 %s 休息，或选中能量棒按 %s 使用。",
+        Shortcut(ActRest),Shortcut(ActUseSlot)):"下次带上保暖衣，在火堆附近休息。";
+    if (run.drop>=6 || run.falling) { hint=TextFormat("避开陡崖，按 %s 标记安全落脚点。",Shortcut(ActMark)); }
     // CenterText(640,472,won?TextFormat("本地最佳    %02d:%02d",bestTimes[mountain]/60,bestTimes[mountain]%60):hint,18,teal);
     // 原结算固定显示登顶 +30，现使用本局实际到账数。
     const char* reward=run.teleported?TextFormat("登顶 +%d 金币    传送不计入徒步纪录",run.summitGold):
@@ -1258,14 +1317,14 @@ ClimbAction DrawResult()
     bool unclaimed=SurveyReady(mountain) && !research[mountain].claimed;
     if (unclaimed && (won || run.returned) && (!won || recordSaved))
     {
-        footer=won?TextFormat("登顶 +%d 金币    返回选山后按 J 领取调查奖励 %d 金币",run.summitGold,surveyReward):
-            TextFormat("返回选山后按 J 领取调查奖励 %d 金币",surveyReward);
+        footer=won?TextFormat("登顶 +%d 金币    返回选山后按 %s 领取调查奖励 %d 金币",run.summitGold,Shortcut(ActJournal),surveyReward):
+            TextFormat("返回选山后按 %s 领取调查奖励 %d 金币",Shortcut(ActJournal),surveyReward);
     }
     CenterText(640,487,footer,17,teal);
     // if (Button(322,520,304,56,"再试一次",true)) { return 1; }
     // if (Button(322,520,304,56,!pack[4]?"再试一次":coins>=guidePrice?"再试一次   -20 金币":"重试（不带引导仪）",true)) { return 1; }
     // if (Button(322,520,304,56,!GearCost()?"再试一次":coins>=GearCost()?TextFormat("再试一次   -%d 金币",GearCost()):"重试（不带付费装备）",true)) { return 1; }
     if (Button(322,520,304,56,"再试一次",true)) { return ClimbAction::Retry; }
-    if (Button(648,520,304,56,"回到主界面") || IsKeyPressed(KEY_ESCAPE)) { return ClimbAction::ReturnToMenu; }
+    if (Button(648,520,304,56,"回到主界面") || MenuBack()) { return ClimbAction::ReturnToMenu; }
     return ClimbAction::Idle;
 }

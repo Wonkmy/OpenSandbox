@@ -15,6 +15,7 @@ inline constexpr std::uint8_t maxRoomPlayers=6;
 inline constexpr std::uint8_t mountainCount=5;
 inline constexpr std::uint8_t lobby=255;
 inline constexpr int reconnectSeconds=30;
+inline constexpr int whistleCooldown=5; // 每名登山者独立计时，单位为秒。
 using ResumeTicket=std::array<std::uint32_t,4>; // 只在本人连接中传输，不写入存档。
 // 山脉下标仍对应单机 routes，房间号在每座山内单独从 0 开始。
 inline constexpr std::array<const char*,mountainCount> mountains={"雾杉峰","银脊山","星落峰","沉月岭","天穹峰"};
@@ -71,10 +72,17 @@ struct EnvironmentInfo
 };
 bool ValidEnvironmentKey(std::string_view key);
 bool ValidGameIp(std::string_view ip);
-enum class Op : std::uint8_t { Counts=1, Join, Roster, Leave, Rejected, World, Resume, Realms, SelectRealm, Environments };
+enum class Op : std::uint8_t { Counts=1, Join, Roster, Leave, Rejected, World, Resume, Realms, SelectRealm, Environments, Whistle };
 enum class Rejection : std::uint8_t { Full=1, BadRoom, BadName, Expired };
 // 单座山总人数可能超过 255。
 using Counts=std::array<std::uint16_t,mountainCount>;
+
+// 一次鸣哨只发一个可靠事件。房间内的身份、时刻由服务端填写。
+struct Whistle
+{
+    std::uint32_t id=0,ms=0;
+    float x=0,y=0,z=0;
+};
 
 struct Message
 {
@@ -94,6 +102,7 @@ struct Message
     Rejection reason=Rejection::Full;
     RoomWorld world;
     Appearance look;
+    Whistle whistle;
 };
 
 enum class Gait : std::uint8_t { Idle, Walk, Run, Slide };

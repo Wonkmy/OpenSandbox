@@ -38,15 +38,15 @@ void ShopIcon(int i,float x,float y,float size,Color c)
 }
 
 bool packing=false;
-static int bagItem=-1,bagKey=0;
-bool bagBinding=false;
+static int bagItem=-1;
+// 旧 bagKey、bagPad、bagBinding 用于单个物资改键，现由整条快捷栏统一控制。
 static const char* bagNote="";
 
 void OpenClimbBackpack()
 {
     screen=Backpack;
     bagItem=-1;
-    bagBinding=false;
+    // bagBinding=false; 已取消逐件改键弹窗。
     bagNote="";
     EnableCursor();
 }
@@ -116,7 +116,7 @@ static bool DrawWorkshop(bool trial)
         receipt=UpgradeGear(slot)?"升级成功，所有山峰生效":"存档失败，升级已取消";
     }
     Label(235,574,"升级对所有山峰生效，售出再购入仍保留。",17,muted);
-    if (Button(826,557,216,52,"返回补给站   Esc") || MenuBack()) { receipt=""; return true; }
+    if (Button(826,557,216,52,TextFormat("返回补给站   %s",Shortcut(ActBack))) || MenuBack()) { receipt=""; return true; }
     return false;
 }
 
@@ -148,7 +148,7 @@ bool DrawBaseShop(int choice)
         std::snprintf(receipt,sizeof(receipt),"入场费未扣除，请检查存档目录");
     }
     const char* units[]={"根","瓶","包","件","台","盏"};
-    const char* benefits[]={"补充 32 点体力","体温回升 1.4°C","生火取暖 24 秒","减缓 38% 失温","V  查看峰顶方位","L  照亮前方山路"};
+    const char* benefits[]={"补充 32 点体力","体温回升 1.4°C","生火取暖 24 秒","减缓 38% 失温","查看峰顶方位","照亮前方山路"};
     const char* tips[]={"体力不足时食用，体力已满时不消耗。","低温时饮用，每瓶可用一次。","点燃后留在火堆附近，休息时也能取暖。",
         "穿上后持续保暖，可重复穿戴。","仅指示方位，遇到断崖请绕行。","每次出发充满电，可连续照明 3 分钟。"};
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{6,17,21,75});
@@ -407,7 +407,7 @@ bool DrawBaseShop(int choice)
         return false;
     }
     if (shopButton(949,588,258,47,"装备升级")) { workshop=true; receipt[0]=0; return false; }
-    if (shopButton(949,646,258,47,trial?"预览本山委托   J":"查看本山委托   J") || (!bagOpen && !confirming && !workshop && IsKeyPressed(KEY_J)))
+    if (shopButton(949,646,258,47,TextFormat("%s本山委托   %s",trial?"预览":"查看",Shortcut(ActJournal))) || (!bagOpen && !confirming && !workshop && Pressed(ActJournal)))
     {
         journalOpen=true; albumTab=false;
         return false;
@@ -476,7 +476,7 @@ bool DrawBackpack(bool shop)
         {
             SymbolUI(i,x+55,295,52,tint);
             CenterText(x+81,355,TextFormat("%s  x%d",supplies[i],run.items[i]),20,paper);
-            const char* state=!run.items[i]?"无物资":run.equipped[i]?TextFormat("快捷键   %s",KeyLabel(settings.keys[i+6])):"背包内";
+            const char* state=!run.items[i]?"无物资":run.equipped[i]?"快捷栏":"背包内";
             CenterText(x+81,399,state,17,tint);
         }
         if (hover && MenuClick())
@@ -489,21 +489,21 @@ bool DrawBackpack(bool shop)
     }
     if (multiplayer)
     {
-        if (items[4]) { Label(293,452,run.guiding?"V  引导仪已开启":"V  引导仪已携带",17,gold); }
-        if (items[5]) { Label(601,452,run.lampOn?"L  头灯 开":"L  头灯 关",17,gold); }
+        if (items[4]) { Label(293,452,run.guiding?"引导仪已开启":"引导仪已携带",17,gold); }
+        if (items[5]) { Label(601,452,run.lampOn?"头灯 开":"头灯 关",17,gold); }
     }
-    if (!multiplayer && !shop && run.items[4]) { Label(293,452,run.guiding?"V  引导仪已开启   0.80 kg":"V  引导仪已携带   0.80 kg",17,gold); }
+    if (!multiplayer && !shop && run.items[4]) { Label(293,452,TextFormat("引导仪%s   0.80 kg",run.guiding?"已开启":"已携带"),17,gold); }
     if (!multiplayer && !shop && run.items[5])
     {
         int left=int(ceilf(run.battery));
-        Label(601,452,TextFormat("L  头灯   %.2f kg    剩余 %02d:%02d",kg[5],left/60,left%60),17,gold);
+        Label(601,452,TextFormat("头灯   %.2f kg    剩余 %02d:%02d",kg[5],left/60,left%60),17,gold);
     }
     const char* tip=shop?"点击物品选择售出数量，按原价的一半回收。":"点击物品调整快捷栏，放回背包不改变负重。";
     if (multiplayer) { tip="点击物品调整快捷栏。"; }
     Label(293,489,bagNote[0]?bagNote:tip,17,muted);
     if (!modal)
     {
-        return Button(792,475,194,51,shop?"关闭背包":"关闭背包   E",true) || MenuBack();
+        return Button(792,475,194,51,shop?"关闭背包":TextFormat("关闭背包   %s",Shortcut(ActBag)),true) || MenuBack();
     }
 
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{4,13,23,176});
@@ -545,18 +545,19 @@ bool DrawBackpack(bool shop)
         }
         return false;
     }
-    if (!bagBinding)
+    // 点击携带直接回到固定格，不再分配独立快捷键。
     {
-        if (Button(792,232,55,42,"X") || IsKeyPressed(KEY_ESCAPE)) { bagItem=-1; return false; }
+        if (Button(792,232,55,42,"X") || MenuBack()) { bagItem=-1; return false; }
         const char* effects[]={"恢复 32 点体力","体温回升 1.4°C","生火取暖 24 秒","穿上后降温减缓 38%"};
         effects[3]=TextFormat("穿上后降温减缓 %d%%",CoatProtection());
         Label(438,308,multiplayer?onlineEffects[i]:effects[i],19,muted);
-        Label(438,352,run.equipped[i]?TextFormat("当前快捷键   %s",KeyLabel(settings.keys[i+6])):"当前在背包内",19,teal);
-        if (Button(435,420,192,54,"携带",true))
+        Label(438,352,run.equipped[i]?TextFormat("快捷栏选中后按 %s 使用",Shortcut(ActUseSlot)):"当前在背包内",19,teal);
+        if (Button(435,420,192,54,"携带",true,!run.equipped[i]))
         {
-            bagBinding=true;
-            bagKey=settings.keys[i+6];
-            bagNote="";
+            run.equipped[i]=true;
+            if (i==3) { run.coatOn=true; }
+            bagNote="已放入快捷栏";
+            bagItem=-1;
         }
         if (Button(647,420,196,54,"放回背包",false,run.equipped[i]))
         {
@@ -567,9 +568,13 @@ bool DrawBackpack(bool shop)
         return false;
     }
 
+#if 0 // 原逐件绑定和按键互换弹窗，改成共用右键使用。
     // 只在确认时更新按键。物资之间允许互换，移动和休息键不能被覆盖。
-    int k=GetKeyPressed();
-    if (IsKeyPressed(KEY_ESCAPE) || Button(435,420,192,54,"取消"))
+    // 按打开弹窗的设备改键，另一套绑定保持不变。左摇杆留给光标。
+    int* list=bagPad?settings.pads:settings.keys;
+    int k=bagPad?ReadBinding(true):GetKeyPressed();
+    if (Pressed(ActConfirm) || (bagPad && k>=stickUp && k<=stickRight)) { k=0; }
+    if (k<0 || MenuBack() || Button(435,420,192,54,"取消"))
     {
         bagBinding=false;
         bagNote="";
@@ -577,27 +582,28 @@ bool DrawBackpack(bool shop)
     }
     if (k)
     {
-        if (!CanBind(k)) { bagNote="此键已保留或不可用，请换一个键。"; }
-        else if (std::find(settings.keys,settings.keys+6,k)!=settings.keys+6)
+        if (!ValidBinding(ActFood+i,k,bagPad)) { bagNote="此键已保留或不可用，请换一个键。"; }
+        else if (std::find(list,list+ActFood,k)!=list+ActFood ||
+                 std::find(list+ActBag,list+ControlCount,k)!=list+ControlCount)
         {
-            bagNote="按键已用于移动或休息，请换一个键。";
+            bagNote="该按键已被占用，请换一个键。";
         }
         else { bagKey=k; bagNote=""; }
     }
     int other=-1;
     for (int j=0;j<4;j++)
     {
-        if (i!=j && settings.keys[6+j]==bagKey) { other=j; }
+        if (i!=j && list[ActFood+j]==bagKey) { other=j; }
     }
     Label(438,306,"按下新的快捷键，或直接确认",19,paper);
     Box(734,289,106,51,panel);
-    CenterText(787,301,KeyLabel(bagKey),23,gold);
-    Label(438,358,bagNote[0]?bagNote:other<0?"支持数字、字母、空格及左侧修饰键":
+    CenterText(787,301,bagPad?PadLabel(bagKey):KeyLabel(bagKey),19,gold);
+    Label(438,358,bagNote[0]?bagNote:other<0?(bagPad?"可按住 LB 或 RB 再按其他键":"支持数字、字母、空格及修饰键"):
         TextFormat("确认后将与%s互换快捷键",supplies[other]),17,muted);
     if (Button(647,420,196,54,"确认携带",true,!bagNote[0]))
     {
-        if (other>=0) { settings.keys[6+other]=settings.keys[6+i]; }
-        settings.keys[6+i]=bagKey;
+        if (other>=0) { list[ActFood+other]=list[ActFood+i]; }
+        list[ActFood+i]=bagKey;
         run.equipped[i]=true;
         if (i==3) { run.coatOn=true; }
         bagNote=SaveSettings()?"已携带，快捷键已保存":"已携带，快捷键仅本次有效";
@@ -605,4 +611,5 @@ bool DrawBackpack(bool shop)
         bagBinding=false;
     }
     return false;
+#endif
 }

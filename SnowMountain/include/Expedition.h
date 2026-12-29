@@ -16,7 +16,9 @@ struct FieldTrip
     Camera3D tripod{};
     // double shutterAt=0; // 旧版到点自动拍照。现在架机和按快门是两个独立操作。
     bool tripodActive=false;
-    double nextPreview=0; // 仅限制小窗刷新频率，左键快门始终重新渲染。
+    double nextPreview=0; // 仅限制小窗刷新频率，曝光时始终重新渲染。
+    double exposeAt=0,printAt=-1; // 本地快门和出片动画，均不阻塞场景或联网更新。
+    bool tripodShot=false;
     int paid[4]={}; // 本局实际领取额，首笔奖励不会在完成后变成再做的价格。
     int tracked=0,seen=0,species=0,finds=0;
     float zoom=1,flash=0,marked=0,shotHeight=0,fireTime=0,campTime=0;
@@ -49,4 +51,4 @@ void DrawFind(float daylight,int& triangles);
 void ResolveEncounter(int option);
 const char* PhotoFolder();
 bool PhotoReady(bool wait=false);
-void Photograph(float x,float z,std::vector<PhotoTag> tags);
+bool Photograph(float x,float z,std::vector<PhotoTag> tags);
