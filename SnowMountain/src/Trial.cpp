@@ -21,7 +21,8 @@ bool DrawTrialConfirm(int id,bool& open)
 {
     const auto& area=trialAreas[id];
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{4,13,23,187});
-    MenuPanel(338,151,604,418,Banner::Summit,90,.12f);
+    MenuPanel(338,151,604,418,Banner::Summit,90,0);
+    DrawPrint(id,RectUI(345,158,590,79),Fade(ivory,.22f));
     SymbolUI(PeakIcon,377,188,35,gold);
     Label(429,188,TextFormat("%s    /    单次试玩",routes[id].name),30,paper);
     Label(378,249,area.view,20,teal);
@@ -32,7 +33,7 @@ bool DrawTrialConfirm(int id,bool& open)
     GoldCoin(392,433,12);
     Label(418,420,TextFormat("试玩票  %d 金币",area.price),21,gold);
     Label(678,422,TextFormat("支付后剩余  %d 金币",coins-area.price),19,paper);
-    if (Button(378,477,192,54,"取消") || IsKeyPressed(KEY_ESCAPE)) { open=false; }
+    if (Button(378,477,192,54,"取消") || MenuBack()) { open=false; }
     else if (Button(585,477,317,54,"确认支付并试玩",true,coins>=area.price))
     {
         // 这里只提交本次请求，加载成功后才扣费。

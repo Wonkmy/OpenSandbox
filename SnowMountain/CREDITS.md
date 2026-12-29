@@ -21,3 +21,5 @@
 
 界面使用 [Noto Sans SC](https://github.com/google/fonts/tree/main/ofl/notosanssc) 的 550 字重子集。字体版权和 SIL Open Font License 见 SnowMountain/Data/OFL.txt。
 游戏使用 raylib，许可见 raylib-LICENSE.txt。
+
+选山、补给站及出发前菜单使用独立绘制的 SVG 插画和图标。矢量图读取与光栅化使用 [NanoSVG](https://github.com/memononen/nanosvg/tree/239e102ec2c691f2902e20ace2ed36ee4a35cfe6)，版权归 Mikko Mononen 所有。源码及许可保留在 vendor/nanosvg。

@@ -87,7 +87,11 @@ void MountainScene::ShowLoading(const char* name,int percent,bool startup)
     }
     ClearBackground({13,29,45,255});
     if (entrance.id) { rlColorMask(true,true,true,false); }
+    frontMenu=true;
     LayoutUI();
+    DrawLoadingPrint(mountain,name,percent,startup);
+    frontMenu=false;
+#if 0 // 旧版使用程序绘制的小卡片和天空，仍保留进度分段及入场渐变。
     float progress=percent*.01f;
     if (startup)
     {
@@ -111,6 +115,10 @@ void MountainScene::ShowLoading(const char* name,int percent,bool startup)
         Label(112,604,stage,20,paper);
         CenterText(1134,600,TextFormat("%d%%",percent),25,teal);
         Meter(112,644,1056,progress,teal);
+    }
+#endif
+    if (!startup)
+    {
         if (entrance.id)
         {
             EndTextureMode();
@@ -123,6 +131,8 @@ void MountainScene::ShowLoading(const char* name,int percent,bool startup)
     DrawRenderPanel(GetScreenWidth(),GetScreenHeight(),0,0,0,0);
     EndDrawing();
     EndFrameStats();
+    // 最后一帧已经保存到 entrance，渐变沿用其纹理。
+    if (!startup && percent==100) { ReleaseLoadingPrint(); }
 }
 
 void MountainScene::ClearScenicMaps()

@@ -24,6 +24,15 @@
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <Import Project="..\SnowMountainNet\SnowNetwork.props" />
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>CJSON_HIDE_SYMBOLS;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <Link>
+      <AdditionalDependencies>iphlpapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
   <ItemGroup>
     <ProjectReference Include="..\SnowMountainNet\SnowMountainNet.vcxproj">
       <Project>{7205B05C-5572-4E98-BF6B-96242CD48260}</Project>
@@ -31,19 +40,25 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="include\RoomServer.h" />
+    <ClInclude Include="..\vendor\cJSON\cJSON.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\main.cpp" />
     <ClCompile Include="src\RoomConfig.cpp" />
     <ClCompile Include="src\RoomServer.cpp" />
+    <ClCompile Include="..\vendor\cJSON\cJSON.c" />
   </ItemGroup>
   <ItemGroup>
     <None Include="README.md" />
-    <None Include="rooms.ini" />
+    <None Include="servers.json" />
     <None Include="CMakeLists.txt" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
-  <Target Name="CopyRoomConfig" AfterTargets="Build" Inputs="$(ProjectDir)rooms.ini" Outputs="$(OutDir)rooms.ini">
-    <Copy SourceFiles="$(ProjectDir)rooms.ini" DestinationFolder="$(OutDir)" />
+  <!-- 环境和房间合并配置，保留部署目录中较新的手工改动。 -->
+  <Target Name="CopyServerConfig" AfterTargets="Build" Inputs="$(ProjectDir)servers.json" Outputs="$(OutDir)servers.json">
+    <Copy SourceFiles="$(ProjectDir)servers.json" DestinationFolder="$(OutDir)" />
+  </Target>
+  <Target Name="CopyJsonLicense" AfterTargets="Build">
+    <Copy SourceFiles="$(ProjectDir)..\vendor\cJSON\LICENSE" DestinationFiles="$(OutDir)cJSON-LICENSE.txt" SkipUnchangedFiles="true" />
   </Target>
 </Project>

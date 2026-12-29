@@ -1,13 +1,13 @@
 #pragma once
 #include "SnowNet/RoomClient.h"
 #include <deque>
+#include <memory>
 
-// 每个环境只有一个入口，游戏服名称与编号由该入口的服务器下发。
-struct ServerEnvironment
+// 每个 IP 独立握手获取游戏服。目录更新顺序时，已连接的会话跟着环境移动。
+struct ServerEnvironment : snow::net::EnvironmentInfo
 {
-    std::string key,name,ip;
-    std::uint16_t port=0;
-    snow::net::RoomClient connection;
+    std::unique_ptr<snow::net::RoomClient> connection;
+    double probeUntil=0;
 
     bool Available() const;
 };
@@ -20,6 +20,7 @@ struct ServerDirectory
     void Open(double now);
     void Close();
     void Refresh(double now);
+    void Probe(int index,double now);
     void StopBrowsing();
     void UpdateProbes(double now);
     bool Checking() const;
@@ -31,6 +32,9 @@ struct ServerDirectory
     snow::net::RoomClient& Client();
 
 private:
+    snow::net::Transport catalog;
+    bool fetching=false;
+    void ProbeRooms(double now);
     std::string preferredKey;
     int preferredRealm=0;
     double checkUntil=0;

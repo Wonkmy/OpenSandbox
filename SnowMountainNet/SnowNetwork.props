@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="..\Shared\BuildPaths.props" />
   <PropertyGroup>
     <NetworkRoot>$(MSBuildThisFileDirectory)</NetworkRoot>
-    <OutDir>$(NetworkRoot)..\build\raylib-dev\$(Configuration)\SnowMountainServer\</OutDir>
-    <IntDir>$(OutDir)obj\$(ProjectName)\</IntDir>
+    <!-- 调试工具和服务端仍可在同一目录启动。网络库和中间文件按通用规则输出。 -->
+    <OutDir Condition="'$(ConfigurationType)'=='Application'">$(RayConfigDir)SnowMountainServer\</OutDir>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
@@ -17,7 +18,7 @@
       <AdditionalDependencies>ws2_32.lib;winmm.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
-  <Target Name="CopyEnetLicense" AfterTargets="Build" Condition="'$(ConfigurationType)'=='StaticLibrary'">
+  <Target Name="CopyEnetLicense" AfterTargets="Build" Condition="'$(MSBuildProjectName)'=='SnowMountainServer'">
     <Copy SourceFiles="$(NetworkRoot)..\vendor\enet\LICENSE" DestinationFiles="$(OutDir)enet-LICENSE.txt" SkipUnchangedFiles="true" />
   </Target>
 </Project>

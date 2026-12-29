@@ -78,7 +78,7 @@ void LoadOnlineFont()
     if (!fontBytes) { return; }
     std::vector<int> chars;
     for (int i=0;i<uiFont.glyphCount;++i) { chars.push_back(uiFont.glyphs[i].value); }
-    for (char32_t ch:U"房号闲彼名免好务器址端昵称符粘者己申其他据联致同步岸阵雨登山者造型形象头部冲锋衣裤子鞋短发侧分髻卷络腮胡轻量拼色连帽绗缝长款直筒工装束脚护膝宽松越野靴高帮雪地徒步一键随机恢复上次独立选择和颜眉须五官成套切换拖动旋转身全细节填写仅限保存继续取消修改确认无法写入三脚架定时合影进入镜头站位剩余秒原图带导出显示隐藏自己失败成功本机没有标签照昵称本次键使用镜头队友正在请走入画幅内外定时合影文件夹份到人部多请确认拍摄我的机位附近合影已在画幅内架设收回预览创建网络连接中断恢复等待原地保留席位尝试次立即重试放弃重连退出本局剩余秒正在高延迟稳定失效关闭超时重新选房异常稍后服务器数据无效或版本致响应可用名额已满离开断线位置背包地图标记不变当前进度自动第将较有为与检查场景加载请选择山脉存在更换有效字符作为局域网自定义最近暂无记录同一台电脑填省略默认用例如服务器的（）。：游戏服获取列表原请重新选启该与队友相同再和连接设置换当前请选择未开启选服请求发送失败正在进入此地址换服断开关闭正式测试本地服当前无可用服务器暂时关闭或正在维护重新连接返回主界面秒后自动检查检测环境切换已选繁忙离线就绪存放头像修改请输入昵称点击填写选择队友同一未开放保留正在进入确认保存新造型上次不可用其他刷新获取中在线选择下次支持短暂网络异常仅限本次取消")
+    for (char32_t ch:U"区域忙碌房号闲彼名免好务器址端昵称符粘者己申其他据联致同步岸阵雨登山者造型形象头部冲锋衣裤子鞋短发侧分髻卷络腮胡轻量拼色连帽绗缝长款直筒工装束脚护膝宽松越野靴高帮雪地徒步一键随机恢复上次独立选择和颜眉须五官成套切换拖动旋转身全细节填写仅限保存继续取消修改确认无法写入三脚架定时合影进入镜头站位剩余秒原图带导出显示隐藏自己失败成功本机没有标签照昵称本次键使用镜头队友正在请走入画幅内外定时合影文件夹份到人部多请确认拍摄我的机位附近合影已在画幅内架设收回预览创建网络连接中断恢复等待原地保留席位尝试次立即重试放弃重连退出本局剩余秒正在高延迟稳定失效关闭超时重新选房异常稍后服务器数据无效或版本致响应可用名额已满离开断线位置背包地图标记不变当前进度自动第将较有为与检查场景加载请选择山脉存在更换有效字符作为局域网自定义最近暂无记录同一台电脑填省略默认用例如服务器的（）。：游戏服获取列表原请重新选启该与队友相同再和连接设置换当前请选择未开启选服请求发送失败正在进入此地址换服断开关闭正式测试本地服当前无可用服务器暂时关闭或正在维护重新连接返回主界面秒后自动检查检测环境切换已选繁忙离线就绪存放头像修改请输入昵称点击填写选择队友同一未开放保留正在进入确认保存新造型上次不可用其他刷新获取中在线选择下次支持短暂网络异常仅限本次取消")
     {
         if (ch && std::find(chars.begin(),chars.end(),int(ch))==chars.end()) { chars.push_back(int(ch)); }
     }
@@ -241,15 +241,16 @@ void DrawRooms(int choice)
     const auto& list=client.Rooms()[choice];
     int pages=std::max(1,(int(list.size())+roomsPerPage-1)/roomsPerPage);
     roomPage=std::clamp(roomPage-int(GetMouseWheelMove()),0,pages-1);
-    if (Button(70,56,148,48,"返回选山") || IsKeyPressed(KEY_ESCAPE))
+    if (Button(70,56,148,48,"返回选山") || MenuBack())
     {
         notice.clear();
         page=Page::Mountains;
         return;
     }
-    Label(255,37,routes[choice].name,42);
+    DrawMenuHeading(255,37,routes[choice].name,42);
+    DrawInk(Ink::Line,70,124,1140,2,Fade(ivory,.3f));
     Label(258,92,TextFormat("%02d 服    /    %s",client.RealmId(),MountainPopulation(choice)),20,teal);
-    Label(70,138,notice.empty()?"选择房间，准备完成后加入":notice.c_str(),20,notice.empty()?paper:gold);
+    Label(70,138,notice.empty()?"选择房间":notice.c_str(),20,notice.empty()?ivory:apricot);
     const int first=roomPage*roomsPerPage;
     for (int i=0;i<roomsPerPage && first+i<int(list.size());++i)
     {
@@ -259,8 +260,9 @@ void DrawRooms(int choice)
         Rectangle card=RectUI(x,y,273,72);
         bool hover=!full && UIHit(card);
         Color tint=full?muted:info.players?gold:teal;
-        Tile(x,y,273,72);
-        if (hover) { DrawRectangleRoundedLinesEx(card,.12f,8,2*scaleUI,paper); }
+        DrawInk(Ink::Panel,x-2,y-2,277,76,hover?Color{39,68,68,255}:Color{16,35,41,241});
+        DrawInk(Ink::Frame,x,y,273,72,hover?apricot:Fade(sage,.19f));
+        DrawEmblem(Emblem::Party,x+143,y+14,22,tint);
         Label(x+16,y+10,TextFormat("%02d 号房",first+i+1),23,full?muted:paper);
         const char* status=full?"已满":info.players?"攀登中":"空闲";
         if (info.held) { status=TextFormat(full?"已满  保留 %d":"保留 %d 席",info.held); }
@@ -269,7 +271,7 @@ void DrawRooms(int choice)
         Box(x+156,y+47,98,4,panel);
         if (info.held) { Box(x+156,y+47,98.f*(info.players+info.held)/info.capacity,4,Fade(gold,.48f)); }
         if (info.players) { Box(x+156,y+47,98.f*info.players/info.capacity,4,tint); }
-        if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+        if (hover && MenuClick())
         {
             uiClick.store(true);
             room=first+i;
@@ -298,8 +300,9 @@ void DrawKit(int choice)
         page=Page::Rooms;
         return;
     }
-    if (Button(70,54,148,48,"返回房间") || IsKeyPressed(KEY_ESCAPE)) { page=Page::Rooms; return; }
-    Label(252,37,"出发背包",40);
+    if (Button(70,54,148,48,"返回房间") || MenuBack()) { page=Page::Rooms; return; }
+    DrawMenuHeading(252,37,"出发背包",40);
+    DrawInk(Ink::Line,70,124,1140,2,Fade(ivory,.3f));
     Label(255,88,TextFormat("%s    /    %02d 号房",routes[choice].name,room+1),20,teal);
     PrepareNames(nickname);
     DrawName(563,57,nickname,24);
@@ -312,7 +315,8 @@ void DrawKit(int choice)
         int& count=onlinePack[i];
         Tile(x,y,364,166);
         Color tint=count?accents[i]:muted;
-        ShopIcon(i,x+23,y+23,49,tint);
+        DrawInk(Ink::Brush,x+16,y+31,68,28,Fade(tint,.12f));
+        ShopIcon(i,x+22,y+15,56,count?ivory:tint);
         Label(x+93,y+18,supplies[i],26,tint);
         Label(x+93,y+55,onlineEffects[i],17,paper);
         Box(x+22,y+87,320,1,Fade(muted,.3f));
@@ -450,7 +454,28 @@ bool UpdateMultiplayer()
         return true;
     }
     // 只有进大厅和打开选服窗口时探测其他环境，联机场景仍只更新本服。
-    if (directory.active<0 || page==Page::Realms) { directory.UpdateProbes(GetTime()); }
+    if (directory.active<0 || page==Page::Realms)
+    {
+        // 环境列表重排时按标识跟随当前标签，不能直接沿用旧下标。
+        bool inLobby=directory.active>=0;
+        std::string tabKey;
+        if (page==Page::Realms && environmentTab<int(directory.entries.size()))
+        {
+            tabKey=directory.entries[environmentTab].key;
+        }
+        directory.UpdateProbes(GetTime());
+        if (inLobby && directory.active<0) { return false; }
+        if (!tabKey.empty() && (environmentTab>=int(directory.entries.size()) ||
+            directory.entries[environmentTab].key!=tabKey))
+        {
+            environmentTab=std::max(0,directory.active);
+            for (int i=0;i<int(directory.entries.size());++i)
+            {
+                if (directory.entries[i].key==tabKey) { environmentTab=i; break; }
+            }
+            realmPage=0;
+        }
+    }
     if (directory.active<0)
     {
         if (!directory.Checking()) { checkedOnce=true; }
@@ -757,10 +782,10 @@ static void DrawProfile()
 {
     ReadNickname(draftName);
     PrepareNames(draftName);
-    Label(69,39,"自定义形象",38);
+    DrawMenuHeading(69,39,"自定义形象",38);
     // if (Button(531,37,181,48,"连接设置")) { EditServer(); return; } // 物理地址仅由项目配置。
     if (Button(737,37,170,48,"多人相册")) { journalOpen=true; }
-    Label(299,54,"MULTIPLAYER    /    01",17,teal);
+    DrawInk(Ink::Line,287,64,394,3,Fade(sage,.34f));
     MenuPanel(516,115,696,542,Banner::Survey,105);
     Label(542,137,"本次昵称",19,teal);
     Label(680,139,"1 至 12 个字符    /    Ctrl + V 粘贴",16,muted);
@@ -777,7 +802,7 @@ static void DrawProfile()
     const char* hint=!notice.empty()?notice.c_str():!valid && !draftName.empty()?"昵称无效":
         "确认后保存造型和颜色，昵称仅限本次。";
     Label(542,557,hint,16,notice.empty()?muted:gold);
-    if (Button(542,587,166,49,"取消") || IsKeyPressed(KEY_ESCAPE))
+    if (Button(542,587,166,49,"取消") || MenuBack())
     {
         page=Page::Mountains;
         notice.clear();
@@ -897,54 +922,96 @@ static void DrawRealms()
 
 }
 #endif
-// 选服叠在五山大厅上，环境标签只显示名称，探测不占任何房间席位。
+// 状态文字和灯色共用一个判断。即使配置为开启，实际连接失败也不能亮绿灯。
+struct EnvironmentIndicator { const char* text; Color color; };
+static EnvironmentIndicator EnvironmentLight(const ServerEnvironment& entry)
+{
+    using snow::net::EnvironmentStatus;
+    if (entry.status==EnvironmentStatus::Closed) { return {"未开启",{136,155,165,255}}; }
+    if (entry.connection->Status()==State::Connecting) { return {"检测中",teal}; }
+    if (!entry.Available()) { return {"不可用",{246,125,103,255}}; }
+    if (entry.status==EnvironmentStatus::Busy) { return {"忙碌",gold}; }
+    return {"开启",{86,233,158,255}};
+}
+
+// 关闭的环境仍可点开查看原因，不显示游戏服或占用房间席位。
 static void DrawRealms(int& choice)
 {
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{0,5,10,191});
     MenuPanel(114,70,1052,592,Banner::Signal,112,.14f);
-    Label(159,99,"选择游戏服",34,paper);
+    DrawMenuHeading(159,99,"选择区域",34);
     bool inLobby=directory.active>=0;
-    Label(161,147,inLobby?"选择与队友相同的环境和游戏服":"上次选择不可用，请选择其他游戏服",18,inLobby?muted:gold);
+    Label(161,147,inLobby?"请选择与队友相同的区域和游戏服":"上次选择不可用，请重新选择区域和游戏服",18,inLobby?muted:gold);
 
     // 每页四个环境，服名仍按当前页面动态取字。
     int total=int(directory.entries.size());
+    // 重查目录时服务端可能已关闭或删去部分环境。
+    if (!total) { page=Page::Mountains; return; }
+    environmentTab=std::clamp(environmentTab,0,total-1);
     int first=environmentTab/4*4,tabs=std::min(4,total-first);
-    auto& entry=directory.entries[environmentTab];
-    const auto& list=entry.connection.Realms();
-    constexpr int pageSize=12;
-    int pages=std::max(1,(int(list.size())+pageSize-1)/pageSize);
-    realmPage=std::clamp(realmPage-int(GetMouseWheelMove()),0,pages-1);
-    int begin=realmPage*pageSize,count=std::min(pageSize,int(list.size())-begin);
-    std::string glyphs;
-    for (int i=first;i<first+tabs;++i) { glyphs+=directory.entries[i].name; }
-    for (int i=0;i<count;++i) { glyphs+=list[begin+i].name; }
-    PrepareNames(glyphs);
-
+    // 先处理标签，再查询该 IP 的游戏服名单。点击当帧也不能拿旧列表配新环境。
     int tab=environmentTab;
     if (total>4)
     {
         if (Button(151,191,42,48,"<",false,first>0)) { tab=first-4; }
         if (Button(1087,191,42,48,">",false,first+tabs<total)) { tab=first+4; }
     }
+    auto tabX=[&](int offset){ return 640.f-tabs*109.f+218*offset; };
+    if (MenuClick())
+    {
+        for (int i=0;i<tabs;++i)
+        {
+            if (!UIHit(RectUI(tabX(i),187,206,54))) { continue; }
+            tab=first+i;
+            directory.Probe(tab,GetTime());
+            break;
+        }
+    }
+    if (tab!=environmentTab)
+    {
+        environmentTab=tab;
+        realmPage=0;
+        notice.clear();
+        first=tab/4*4;
+        tabs=std::min(4,total-first);
+    }
+    auto& entry=directory.entries[environmentTab];
+    const auto& list=entry.connection->Realms();
+    constexpr int pageSize=12;
+    const int visibleCount=entry.Available()?int(list.size()):0;
+    int pages=std::max(1,(visibleCount+pageSize-1)/pageSize);
+    realmPage=std::clamp(realmPage-int(GetMouseWheelMove()),0,pages-1);
+    int begin=realmPage*pageSize,count=std::min(pageSize,visibleCount-begin);
+    std::string glyphs;
+    for (int i=first;i<first+tabs;++i) { glyphs+=directory.entries[i].name; }
+    for (int i=0;i<count;++i) { glyphs+=list[begin+i].name; }
+    PrepareNames(glyphs);
+
     for (int i=0;i<tabs;++i)
     {
         const auto& e=directory.entries[first+i];
-        float x=640.f-tabs*109.f+218*i;
+        float x=tabX(i);
         bool selected=first+i==environmentTab;
-        if (Button(x,187,206,54,"",selected)) { tab=first+i; }
-        Color dot=e.Available()?Color{68,218,153,255}:e.connection.Status()==State::Connecting?gold:Color{117,135,148,255};
+        // 原来在画按钮时才修改 tab，导致切换当帧沿用上一环境的游戏服和页数。
+        Button(x,187,206,54,"",selected);
+        auto light=EnvironmentLight(e);
         DrawCircleV(UIPos(x+21,214),9*scaleUI,ink);
-        DrawCircleV(UIPos(x+21,214),5*scaleUI,dot);
-        DrawRealmName(e.name,x+42,214,151,21,selected?ink:paper);
+        DrawCircleV(UIPos(x+21,214),5*scaleUI,light.color);
+        DrawRealmName(e.name,x+36,214,101,20,selected?ink:paper);
+        CenterText(x+168,206,light.text,15,selected?ink:light.color);
     }
-    if (tab!=environmentTab) { environmentTab=tab; realmPage=0; notice.clear(); }
     Box(154,258,972,1,Fade(muted,.25f));
     if (!entry.Available())
     {
-        const char* reason=!entry.port?"该环境暂未开放":entry.connection.Status()==State::Connecting?"正在检测服务器":"该环境暂无可用服务器";
+        // 旧版仅凭空 IP 判断未开放。现在区分主动关闭、不可用和检测中的节点。
+        const char* reason=entry.status==snow::net::EnvironmentStatus::Closed?"该区域暂未开启":
+            entry.connection->Status()==State::Connecting?"正在检测服务器":"该区域当前不可用";
         CenterText(640,398,reason,24,muted);
     }
+    const Color realmLight=EnvironmentLight(entry).color;
     int columns=std::min(4,std::max(1,count)),rows=(count+columns-1)/columns;
+    // 排满三行时缩小标题，避开第一排卡片，保留原点击区域。
+    DrawMenuHeading(159,rows==3?260.f:277.f,"选择游戏服",rows==3?19.f:30.f);
     float width=count<=2?342.f:226.f;
     float left=640-(columns*(width+18)-18)*.5f;
     for (int i=0;i<count;++i)
@@ -953,13 +1020,12 @@ static void DrawRealms(int& choice)
         float x=left+(i%columns)*(width+18),y=381.f-(rows-1)*49.f+i/columns*98.f;
         Rectangle card=RectUI(x,y,width,84);
         bool hover=UIHit(card),current=directory.active==environmentTab && lastRealm.id==info.id;
-        Tile(x,y,width,84);
-        Box(x+2,y+2,width-4,80,hover?Color{28,74,85,255}:Color{17,47,62,255});
-        DrawTriangle(UIPos(x+width-144,y+81),UIPos(x+width-4,y+81),UIPos(x+width-56,y+14),Fade(teal,.09f));
-        DrawTriangle(UIPos(x+width-172,y+81),UIPos(x+width-57,y+81),UIPos(x+width-112,y+42),Fade(teal,.08f));
-        DrawRectangleRoundedLinesEx(card,.12f,8,(hover || current?2.f:1.f)*scaleUI,hover?gold:current?teal:Fade(teal,.42f));
+        // 旧版三角形底纹改为雪岭版画，保留当前服对勾和状态灯。
+        DrawInk(Ink::Panel,x-2,y-2,width+4,88,hover?Color{39,69,71,255}:Color{11,29,35,255});
+        DrawMargin(Banner::Summit,x+6,y+4,width-12,76,current?.26f:.16f);
+        DrawInk(Ink::Frame,x,y,width,84,hover?apricot:current?sage:Fade(sage,.38f));
         DrawCircleV(UIPos(x+27,y+42),11*scaleUI,ink);
-        DrawCircleV(UIPos(x+27,y+42),5*scaleUI,{86,233,158,255});
+        DrawCircleV(UIPos(x+27,y+42),5*scaleUI,realmLight);
         Label(x+51,y+11,TextFormat("%02d 服",info.id),16,teal);
         if (current)
         {
@@ -972,7 +1038,7 @@ static void DrawRealms(int& choice)
             for (Vector2 point:{a,b,c}) { DrawCircleV(point,2*scaleUI,tick); }
         }
         DrawRealmName(info.name,x+50,y+53,width-(current?118:68),25,hover?paper:gold);
-        if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+        if (hover && MenuClick())
         {
             uiClick.store(true);
             notice.clear();
@@ -993,7 +1059,7 @@ static void DrawRealms(int& choice)
     }
     if (!notice.empty()) { CenterText(640,563,notice.c_str(),16,gold); }
     if (Button(157,583,144,49,"刷新",false,!directory.Checking())) { directory.Refresh(GetTime()); }
-    if (Button(939,583,182,49,inLobby?"返回选山":"返回主界面") || IsKeyPressed(KEY_ESCAPE))
+    if (Button(939,583,182,49,inLobby?"返回选山":"返回主界面") || MenuBack())
     {
         if (!inLobby) { ExitMultiplayer(choice); return; }
         directory.StopBrowsing();
@@ -1022,7 +1088,7 @@ static void DrawUnavailable(int& choice)
         CenterText(640,394,waiting?"正在重新连接":TextFormat("%d 秒后自动检查",left),17,teal);
     }
     if (Button(395,459,233,58,"重新连接",true,!waiting && !entering)) { directory.Refresh(GetTime()); }
-    if (Button(652,459,233,58,"返回主界面") || IsKeyPressed(KEY_ESCAPE)) { ExitMultiplayer(choice); }
+    if (Button(652,459,233,58,"返回主界面") || MenuBack()) { ExitMultiplayer(choice); }
 }
 
 // 头像跟随发型和冲锋衣配色，点击后才加载可旋转的人物预览。
@@ -1062,7 +1128,7 @@ void DrawLobbyControls(int& choice)
     constexpr float fieldX=262,fieldWidth=228;
     constexpr float nameX=fieldX+14,nameWidth=fieldWidth-58;
     Rectangle field=RectUI(fieldX,596,fieldWidth,67);
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+    if (MenuClick())
     {
         if (UIHit(field)) { nameFocus=true; nameBlinkStart=GetTime(); notice.clear(); }
         else if (notice.empty()) { nameFocus=false; }
@@ -1076,6 +1142,7 @@ void DrawLobbyControls(int& choice)
         if (IsKeyPressed(KEY_ENTER)) { nameFocus=false; }
     }
     const auto& entry=directory.entries[directory.active];
+    const Color light=EnvironmentLight(entry).color;
     std::string server=entry.name+"  /  "+lastRealm.name;
     PrepareNames(server+nickname);
     // F4 停靠时用两行显示环境和服名，避开居中的模式按钮。
@@ -1085,14 +1152,14 @@ void DrawLobbyControls(int& choice)
     bool change=Button(x,53,w,58,"");
     if (compact)
     {
-        DrawCircleV(UIPos(x+17,70),5*scaleUI,{86,233,158,255});
+        DrawCircleV(UIPos(x+17,70),5*scaleUI,light);
         DrawRealmName(entry.name,x+29,70,68,16,muted);
         Label(x+105,62,"换服",16,teal);
         DrawRealmName(lastRealm.name,x+14,93,w-28,18,paper);
     }
     else
     {
-        DrawCircleV(UIPos(x+21,82),5*scaleUI,{86,233,158,255});
+        DrawCircleV(UIPos(x+21,82),5*scaleUI,light);
         DrawRealmName(server,x+37,82,w-112,21,paper);
         Label(x+w-61,72,"换服",18,teal);
     }
@@ -1109,12 +1176,12 @@ void DrawLobbyControls(int& choice)
     // 操作提示优先，悬停主按钮时才说明下一步。
     // const char* hint=nickname.empty()?"请输入本次昵称，选择山脉查看房间":"所有山脉均已开放    /    选择山脉查看房间";
     // CenterText(640,566,notice.empty()?hint:notice.c_str(),17,notice.empty()?muted:gold);
-    if (!notice.empty()) { CenterText(640,554,notice.c_str(),18,gold); }
-    else if (UIHit(RectUI(502,596,276,67))) { CenterText(640,554,"下一步，选择房间",17,muted); }
+    if (!notice.empty()) { CenterText(640,566,notice.c_str(),18,gold); }
+    else if (UIHit(RectUI(502,596,276,67))) { CenterText(640,566,"下一步，选择房间",17,muted); }
     bool edit=Button(70,596,180,67,"");
     DrawAvatar();
     Box(fieldX,596,fieldWidth,67,ink);
-    DrawRectangleRoundedLinesEx(field,.12f,8,scaleUI,nameFocus?teal:Fade(muted,.35f));
+    DrawInk(Ink::Frame,fieldX,596,fieldWidth,67,nameFocus?sage:Fade(muted,.4f));
     if (!nickname.empty() && Button(fieldX+fieldWidth-39,614,30,31,"x"))
     {
         nickname.clear();
@@ -1146,28 +1213,26 @@ void DrawLobbyControls(int& choice)
     // 主按钮统一为游戏入口，仍先校验昵称并进入选房页。
     // if (Button(502,596,276,67,TextFormat("选择%s的房间",routes[choice].name),true)) { BrowseRooms(); }
     bool start=Button(502,596,276,67,"",true);
-    CenterText(623,616,"开始游戏",26,ink);
+    DrawMenuHeading(571,615,"开始游戏",26,ink);
     Vector2 tip=UIPos(710,629);
     StrokeUI(UIPos(688,629),tip,2.5f*scaleUI,ink);
     StrokeUI(UIPos(701,620),tip,2.5f*scaleUI,ink);
     StrokeUI(UIPos(701,638),tip,2.5f*scaleUI,ink);
     if (start) { BrowseRooms(); }
-    auto secondary=[](float left,float width,const char* text)
-    {
-        bool pressed=Button(left,602,width,55,"");
-        CenterText(left+width*.5f,620,text,18,UIHit(RectUI(left,602,width,55))?paper:muted);
-        return pressed;
-    };
-    if (secondary(790,122,"设置")) { OpenSettings(); }
-    if (secondary(924,122,"相册")) { journalOpen=true; }
-    if (secondary(1058,152,"退出联机") || IsKeyPressed(KEY_ESCAPE)) { ExitMultiplayer(choice); }
+    // 旧 secondary 的三个按钮改与单人共用图标底栏。
+    if (MenuLink(790,602,122,"设置",Emblem::Settings)) { OpenSettings(); }
+    if (MenuLink(924,602,122,"相册",Emblem::Photo)) { journalOpen=true; }
+    if (MenuLink(1058,602,152,"退出联机",Emblem::Leave) || MenuBack()) { ExitMultiplayer(choice); }
 }
 
 bool DrawOnlineMenu(int& choice)
 {
     auto& client=directory.Client();
-    DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{7,19,31,115});
-    DrawBanner(page==Page::Kit?Banner::Camp:page==Page::Name?Banner::Survey:Banner::Summit,0,-30,1280,205,.12f);
+    DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{6,17,21,61});
+    if (page==Page::Rooms || page==Page::Kit)
+    {
+        DrawMargin(page==Page::Kit?Banner::Camp:Banner::Summit,646,21,564,99,.44f);
+    }
     auto state=client.Status();
     if (state==State::Joining || state==State::Leaving || state==State::Connecting || state==State::Selecting)
     {
@@ -1177,7 +1242,7 @@ bool DrawOnlineMenu(int& choice)
         CenterText(640,278,title,30,paper);
         CenterText(640,328,TextFormat("%02d 服",client.RealmId()),19,teal);
         // 原来连接期间允许打开地址设置，当前只允许主动退出多人模式。
-        if (Button(531,373,218,49,"退出联机") || IsKeyPressed(KEY_ESCAPE)) { ExitMultiplayer(choice); }
+        if (Button(531,373,218,49,"退出联机") || MenuBack()) { ExitMultiplayer(choice); }
         return false;
     }
     // 只有收到服务器的同房名单才开始加载，准备页不占用房间名额。

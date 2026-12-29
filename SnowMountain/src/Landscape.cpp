@@ -772,7 +772,8 @@ std::string MountainSurfacePath()
     std::string path=paths[mountain];
 #ifdef SNOW_DEV_TERRAIN_CACHE
     // 发布工具固定从项目 Data 读取，绝不选取运行目录或旧缓存里的副本。
-    if (FileExists("../../../../../../SnowMountain.vcxproj"))
+    // 原根目录的工程文件现与 Data 同级。Debug 的工作目录和模型优先级保持不变。
+    if (FileExists("../../../../../../SnowMountain/SnowMountain.vcxproj"))
     {
         std::string source="../../../../../../SnowMountain/Data/"+path;
         std::error_code error;

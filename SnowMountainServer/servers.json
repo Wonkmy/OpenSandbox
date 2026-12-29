@@ -1,0 +1,43 @@
+{
+  "defaults": {
+    "rooms": 20,
+    "capacity": 6
+  },
+  "environments": [
+    {
+      "id": "live",
+      "name": "亚洲",
+      "status": "closed",
+      "ip": "",
+      "realms": []
+    },
+    {
+      "id": "test",
+      "name": "欧洲",
+      "status": "open",
+      "ip": "192.168.49.103",
+      "realms": [
+        { "id": 1, "name": "云海之巅" },
+        { "id": 2, "name": "长夜星河" },
+        { "id": 3, "name": "松风雪谷" }
+      ]
+    },
+    {
+      "id": "local",
+      "name": "大洋洲",
+      "status": "open",
+      "ip": "127.0.0.1",
+      "realms": [
+        { "id": 1, "name": "云海之巅" },
+        { "id": 2, "name": "长夜星河" }
+      ]
+    },
+    {
+      "id": "bt",
+      "name": "北美洲",
+      "status": "closed",
+      "ip": "",
+      "realms": []
+    }
+  ]
+}

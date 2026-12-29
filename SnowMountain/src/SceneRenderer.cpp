@@ -26,12 +26,17 @@
 // 准备阶段仅绘制二维界面，不创建或提交山体。
 bool DrawMenuFrame(int& choice)
 {
+    PrepareMenuImages();
+    frontMenu=true;
     UpdateRenderPanel(true);
     BeginSceneStats(true);
     BeginDrawing();
     ClearBackground({15,32,50,255});
-    DrawRectangleGradientV(0,0,GetScreenWidth(),GetScreenHeight(),{25,48,73,255},{67,97,117,255});
+    // 原来的纯色渐变由整幅山谷版画替代。
+    // DrawRectangleGradientV(0,0,GetScreenWidth(),GetScreenHeight(),{25,48,73,255},{67,97,117,255});
+    DrawMenuBackdrop();
     LayoutUI();
+    UpdateMenuPointer();
     bool start=false;
     if (settingsOpen) { DrawSettings(); }
     else if (journalOpen)
@@ -40,6 +45,8 @@ bool DrawMenuFrame(int& choice)
         else if (DrawJournal(choice,false)) { journalOpen=false; }
     }
     else { start=DrawMenu(choice); }
+    DrawMenuPointer();
+    frontMenu=false;
     DrawRenderPanel(GetScreenWidth(),GetScreenHeight(),0,0,0,0);
     EndDrawing();
     EndFrameStats();

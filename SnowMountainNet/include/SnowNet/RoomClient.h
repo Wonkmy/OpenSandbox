@@ -10,7 +10,7 @@ enum class State { Offline, Connecting, RealmList, Selecting, Lobby, Joining, In
 class RoomClient
 {
 public:
-    bool Connect(const char* ip,std::uint16_t port=defaultPort);
+    bool Connect(const char* ip,std::string_view environment={});
     const std::vector<RealmInfo>& Realms() const { return realms; }
     std::uint8_t RealmId() const { return realm; }
     bool SelectRealm(std::uint8_t id);
@@ -55,7 +55,8 @@ private:
     std::vector<Motion> movements;
     std::string error;
     std::string serverIp;
-    std::uint16_t serverPort=0;
+    std::string environmentKey;
+    // std::uint16_t serverPort=0; // 首次连接与断线重连都固定使用 gamePort。
     ResumeTicket ticket{};
     unsigned rosterRevision=0;
     int attempts=0;

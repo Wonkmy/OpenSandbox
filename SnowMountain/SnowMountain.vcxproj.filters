@@ -15,204 +15,213 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="SnowMountain\src\BaseShop.cpp">
+    <ClCompile Include="src\BaseShop.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\Biomes.cpp">
+    <ClCompile Include="src\Biomes.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\Climb.cpp">
+    <ClCompile Include="src\Climb.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\ClimbHUD.cpp">
+    <ClCompile Include="src\ClimbHUD.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\ClimbSession.cpp">
+    <ClCompile Include="src\ClimbSession.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\Expedition.cpp">
+    <ClCompile Include="src\Expedition.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\Progression.cpp">
+    <ClCompile Include="src\Progression.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\JournalUI.cpp">
+    <ClCompile Include="src\JournalUI.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\Landscape.cpp">
+    <ClCompile Include="src\Landscape.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\MountainMesh.cpp">
+    <ClCompile Include="src\MountainMesh.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\TerrainCache.cpp">
+    <ClCompile Include="src\TerrainCache.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\ResourcePack.cpp">
+    <ClCompile Include="src\ResourcePack.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\TerrainSites.cpp">
+    <ClCompile Include="src\TerrainSites.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\main.cpp">
+    <ClCompile Include="src\main.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\MountainMap.cpp">
+    <ClCompile Include="src\MountainMap.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\MountainScene.cpp">
+    <ClCompile Include="src\MountainScene.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\Climbers.cpp">
+    <ClCompile Include="src\Climbers.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\Outfit.cpp">
+    <ClCompile Include="src\Outfit.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\GroupPhoto.cpp">
+    <ClCompile Include="src\GroupPhoto.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\ClimberModel.cpp">
+    <ClCompile Include="src\ClimberModel.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\Multiplayer.cpp">
+    <ClCompile Include="src\Multiplayer.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\ServerDirectory.cpp">
+    <ClCompile Include="src\ServerDirectory.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\MountainUI.cpp">
+    <ClCompile Include="src\MountainUI.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\MenuArt.cpp">
+    <ClCompile Include="src\MenuIllustrations.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\RenderStats.cpp">
+    <ClCompile Include="src\MenuArt.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\SceneBatch.cpp">
+    <ClCompile Include="src\RenderStats.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\SceneRenderer.cpp">
+    <ClCompile Include="src\SceneBatch.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\Settings.cpp">
+    <ClCompile Include="src\SceneRenderer.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\SettingsUI.cpp">
+    <ClCompile Include="src\Settings.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\Wildlife.cpp">
+    <ClCompile Include="src\SettingsUI.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\Wind.cpp">
+    <ClCompile Include="src\Wildlife.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\Wilderness.cpp">
+    <ClCompile Include="src\Wind.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="SnowMountain\src\Trial.cpp">
+    <ClCompile Include="src\Wilderness.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Trial.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="SnowMountain\include\BaseShop.h">
+    <ClInclude Include="include\BaseShop.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\Biomes.h">
+    <ClInclude Include="include\Biomes.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\Climb.h">
+    <ClInclude Include="include\Climb.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\ClimbHUD.h">
+    <ClInclude Include="include\ClimbHUD.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\ClimbSession.h">
+    <ClInclude Include="include\ClimbSession.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\Expedition.h">
+    <ClInclude Include="include\Expedition.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\Progression.h">
+    <ClInclude Include="include\Progression.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\JournalUI.h">
+    <ClInclude Include="include\JournalUI.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\Landscape.h">
+    <ClInclude Include="include\Landscape.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\MountainMesh.h">
+    <ClInclude Include="include\MountainMesh.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\TerrainCache.h">
+    <ClInclude Include="include\TerrainCache.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\ResourcePack.h">
+    <ClInclude Include="include\ResourcePack.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\MountainMap.h">
+    <ClInclude Include="include\MountainMap.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\MountainScene.h">
+    <ClInclude Include="include\MountainScene.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\Outfit.h">
+    <ClInclude Include="include\Outfit.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\GroupPhoto.h">
+    <ClInclude Include="include\GroupPhoto.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\Climbers.h">
+    <ClInclude Include="include\Climbers.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\Multiplayer.h">
+    <ClInclude Include="include\Multiplayer.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\ServerDirectory.h">
+    <ClInclude Include="include\ServerDirectory.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\MountainUI.h">
+    <ClInclude Include="include\MountainUI.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\RenderStats.h">
+    <ClInclude Include="include\RenderStats.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\SceneBatch.h">
+    <ClInclude Include="include\SceneBatch.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\SceneRenderer.h">
+    <ClInclude Include="include\SceneRenderer.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\Settings.h">
+    <ClInclude Include="include\Settings.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\SettingsUI.h">
+    <ClInclude Include="include\SettingsUI.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\Wildlife.h">
+    <ClInclude Include="include\Wildlife.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\Wind.h">
+    <ClInclude Include="include\Wind.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\Wilderness.h">
+    <ClInclude Include="include\Wilderness.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="SnowMountain\include\Trial.h">
+    <ClInclude Include="include\Trial.h">
       <Filter>头文件</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="SnowMountain\Summit.rc">
+    <ResourceCompile Include="Summit.rc">
       <Filter>资源文件</Filter>
     </ResourceCompile>
-    <Image Include="SnowMountain\Summit.ico">
+    <Image Include="Summit.ico">
       <Filter>资源文件</Filter>
     </Image>
-    <None Include="SnowMountain\Data\servers.ini">
-      <Filter>资源文件</Filter>
-    </None>
+    <None Include="Data\ui_alps.svg"><Filter>资源文件</Filter></None>
+    <None Include="Data\ui_emblems.svg"><Filter>资源文件</Filter></None>
+    <None Include="Data\ui_ink.svg"><Filter>资源文件</Filter></None>
+    <None Include="Data\ui_lake.svg"><Filter>资源文件</Filter></None>
+    <None Include="Data\ui_margins.svg"><Filter>资源文件</Filter></None>
+    <None Include="Data\ui_mist.svg"><Filter>资源文件</Filter></None>
+    <None Include="Data\ui_ridge.svg"><Filter>资源文件</Filter></None>
+    <None Include="Data\ui_spires.svg"><Filter>资源文件</Filter></None>
+    <None Include="Data\ui_summit.svg"><Filter>资源文件</Filter></None>
   </ItemGroup>
 </Project>

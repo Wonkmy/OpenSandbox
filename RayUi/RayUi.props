@@ -2,10 +2,10 @@
   <!-- 在应用项目的编译和链接设置之后导入，raylib 仍由应用链接。 -->
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory);$(MSBuildThisFileDirectory)vendor\raygui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)include;$(RayRoot)vendor\raygui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
-      <AdditionalDependencies>$(MSBuildThisFileDirectory)build\raylib-dev\$(Configuration)\RayUi.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>$(RayLibDir)RayUi.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -19,7 +19,7 @@
   <Target Name="CopyRayUiAssets" AfterTargets="Build" Condition="'$(UseRayUiLayout)' == 'true'">
     <MakeDir Directories="$(OutDir)Assets\UI" />
     <ItemGroup>
-      <RayUiAsset Include="$(ProjectDir)Assets\UI\**\*" Exclude="$(ProjectDir)Assets\UI\**\*.tmp" />
+      <RayUiAsset Include="$(RayRoot)Assets\UI\**\*" Exclude="$(RayRoot)Assets\UI\**\*.tmp" />
     </ItemGroup>
     <Copy SourceFiles="@(RayUiAsset)" DestinationFiles="@(RayUiAsset->'$(OutDir)Assets\UI\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
   </Target>

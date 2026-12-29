@@ -21,28 +21,27 @@
     <UseDebugLibraries Condition="'$(Configuration)'=='Release'">false</UseDebugLibraries>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <Import Project="BuildPaths.props" />
   <PropertyGroup>
     <TargetName>raylib</TargetName>
-    <OutDir>$(ProjectDir)build\raylib-dev\$(Configuration)\</OutDir>
-    <IntDir>$(OutDir)obj\$(ProjectName)\</IntDir>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
       <LanguageStandard_C>stdc11</LanguageStandard_C>
-      <AdditionalIncludeDirectories>vendor\raylib\src;vendor\raylib\src\external\glfw\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>..\vendor\raylib\src;..\vendor\raylib\src\external\glfw\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>PLATFORM_DESKTOP;GRAPHICS_API_OPENGL_33;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalOptions>/utf-8 /bigobj %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="vendor\raylib\src\rcore.c" />
-    <ClCompile Include="vendor\raylib\src\rglfw.c" />
-    <ClCompile Include="vendor\raylib\src\rshapes.c" />
-    <ClCompile Include="vendor\raylib\src\rtextures.c" />
-    <ClCompile Include="vendor\raylib\src\rtext.c" />
-    <ClCompile Include="vendor\raylib\src\rmodels.c" />
-    <ClCompile Include="vendor\raylib\src\raudio.c" />
-    <ClInclude Include="vendor\raylib\src\raylib.h" />
+    <ClCompile Include="..\vendor\raylib\src\rcore.c" />
+    <ClCompile Include="..\vendor\raylib\src\rglfw.c" />
+    <ClCompile Include="..\vendor\raylib\src\rshapes.c" />
+    <ClCompile Include="..\vendor\raylib\src\rtextures.c" />
+    <ClCompile Include="..\vendor\raylib\src\rtext.c" />
+    <ClCompile Include="..\vendor\raylib\src\rmodels.c" />
+    <ClCompile Include="..\vendor\raylib\src\raudio.c" />
+    <ClInclude Include="..\vendor\raylib\src\raylib.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

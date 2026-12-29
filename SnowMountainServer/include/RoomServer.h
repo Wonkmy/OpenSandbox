@@ -6,11 +6,27 @@
 
 namespace snow::net
 {
+// 启动时把配置展开成每座山各房间的人数上限，服务端运行期间不再读取文件。
+struct RealmConfig
+{
+    std::uint8_t id=0;
+    std::string name;
+    std::array<std::vector<std::uint8_t>,mountainCount> capacities;
+};
+
+struct EnvironmentConfig
+{
+    EnvironmentInfo info;
+    std::vector<RealmConfig> realms;
+};
+
+bool LoadServerConfig(const std::filesystem::path& file,std::vector<EnvironmentConfig>& entries);
+
 class RoomServer
 {
 public:
-    bool Start(std::uint16_t port,const std::filesystem::path& config);
-    bool Update();
+    bool Start(const EnvironmentConfig& config,const char* bindIp);
+    bool Update(std::uint32_t waitMs=0);
 
 private:
     struct Session
@@ -57,13 +73,14 @@ private:
     // std::uint32_t nextId=1; // 全局流水号改为每服独立分配。
     Transport network;
 
-    bool LoadRooms(const std::filesystem::path& config);
+    // bool LoadRooms(const std::filesystem::path& config); // 原来每个环境重复读取同一份房间配置。
     Bytes Occupancy(std::uint8_t id) const;
     void Handle(Peer peer,const Bytes& data,bool realtime);
     void Leave(Peer peer);
     void Remove(Peer peer,bool keepSeat=false);
     bool Resume(Peer peer,const Message& request);
     unsigned consecutiveErrors=0;
+    std::chrono::steady_clock::time_point retryAfter{};
     void Publish(std::uint8_t id,Realm& realm);
     void PublishWorlds();
     std::chrono::steady_clock::time_point nextWorldCheck{};

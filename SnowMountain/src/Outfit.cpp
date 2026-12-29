@@ -66,11 +66,11 @@ static void PreviewOutfit(const snow::net::Appearance& look,int part)
     static float angle=.28f;
     static bool close=false,drag=false;
     auto area=RectUI(68,118,422,404);
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) { drag=UIHit(area); }
-    else if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) { drag=false; }
+    if (MenuClick()) { drag=UIHit(area); }
+    else if (!MenuHeld()) { drag=false; }
     // 正面朝向镜头时，原 angle+=GetMouseDelta().x*.012f/scaleUI 会向反方向转。
     // 按下当帧不计入拖动，避免鼠标进入预览区时的位移让模型跳转。
-    else if (drag) { angle=std::remainder(angle-GetMouseDelta().x*.012f/scaleUI,2*PI); }
+    else if (drag) { angle=std::remainder(angle-MenuDragX()*.012f/scaleUI,2*PI); }
     if (Button(91,530,98,35,"转身")) { angle=std::remainder(angle+PI,2*PI); }
     if (Button(367,530,100,35,close?"全身":"细节")) { close=!close; }
     CenterText(278,539,"拖动旋转",16,muted);
@@ -148,6 +148,9 @@ void DrawOutfit(snow::net::Appearance& look,const snow::net::Appearance& saved)
         {"越野鞋","短靴","高帮靴","雪地靴","徒步鞋"}
     };
     MenuPanel(67,115,424,542,Banner::Summit,113);
+    // 深色山景在角色预览层之后，不遮挡转身或局部放大。
+    DrawPrint(1,RectUI(75,123,408,448),Fade(ivory,.19f));
+    DrawInk(Ink::Line,92,566,374,3,Fade(sage,.4f));
     if (Button(91,582,180,52,"一键随机"))
     {
         for (int i=0;i<4;i++)
@@ -178,15 +181,15 @@ void DrawOutfit(snow::net::Appearance& look,const snow::net::Appearance& saved)
         float x=542.f+(i%12)*54,y=449.f+(i/12)*52;
         auto cell=RectUI(x,y,44,41);
         bool hover=UIHit(cell);
-        if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+        if (hover && MenuClick())
         {
             look.color[part]=static_cast<unsigned char>(i);
             uiClick.store(true);
         }
-        DrawRectangleRounded(cell,.24f,6,OutfitColor(i));
+        DrawInk(Ink::Brush,x,y,44,41,OutfitColor(i));
         if (look.color[part]==i || hover)
         {
-            DrawRectangleRoundedLinesEx(RectUI(x-2,y-2,48,45),.24f,6,2*scaleUI,look.color[part]==i?gold:paper);
+            DrawInk(Ink::Frame,x-3,y-3,50,47,look.color[part]==i?apricot:ivory);
         }
         if (look.color[part]==i)
         {

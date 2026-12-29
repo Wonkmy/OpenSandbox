@@ -207,6 +207,12 @@ void UnloadMenuArt()
 
 void DrawBanner(Banner art,float x,float y,float w,float h,float opacity)
 {
+    if (frontMenu)
+    {
+        // 手绘题花只占标题右侧，保留透明底。
+        DrawMargin(art,x,y,w,h,opacity);
+        return;
+    }
     if (!atlas.id) { return; }
     // 保留太阳、罗盘的比例。超宽标题栏靠右排图，给左侧标题留白。
     float dw=fminf(w,h*5.6f),dh=fminf(h,w/4.6f);
@@ -216,6 +222,15 @@ void DrawBanner(Banner art,float x,float y,float w,float h,float opacity)
 
 void MenuPanel(float x,float y,float w,float h,Banner art,float header,float opacity)
 {
+    if (frontMenu)
+    {
+        DrawInk(Ink::Panel,x-5,y+3,w+10,h+9,{5,13,16,139});
+        DrawInk(Ink::Panel,x-4,y-3,w+8,h+6,{16,35,40,254});
+        DrawBanner(art,x+7,y+6,w-14,header,opacity);
+        DrawInk(Ink::Frame,x+1,y+1,w-2,h-2,Fade(ivory,.22f));
+        DrawInk(Ink::Line,x+25,y+4,69,5,apricot);
+        return;
+    }
     // 独立弹窗比普通 Tile 更实，避免底层卡片、昵称或按钮透过来。
     Box(x,y+5,w,h,{2,9,17,96});
     Box(x,y,w,h,{11,26,40,249});

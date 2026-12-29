@@ -29,7 +29,8 @@ void RoomClient::Disconnect()
     rooms={};
     ClearRoom();
     serverIp.clear();
-    serverPort=0;
+    environmentKey.clear();
+    // serverPort=0; // 取消客户端可变游戏端口。
     deadline=retryAt=attemptEnd={};
     error.clear();
 }
@@ -49,12 +50,13 @@ void RoomClient::WaitForReply(State pending)
     network.Flush();
 }
 
-bool RoomClient::Connect(const char* ip,std::uint16_t port)
+bool RoomClient::Connect(const char* ip,std::string_view environment)
 {
     Disconnect();
-    if (!network.Connect(ip,port)) { return Fail("无法建立连接，请检查服务器 IPv4 地址和端口"); }
+    if (!ip || !ValidGameIp(ip) || !network.Connect(ip,gamePort)) { return Fail("无法连接游戏服务器"); }
     serverIp=ip;
-    serverPort=port;
+    environmentKey=environment;
+    // serverPort=port; // 只记住入房的 IP 和环境，禁止重连时跟随其他环境。
     WaitForReply(State::Connecting);
     return true;
 }
@@ -111,7 +113,7 @@ void RoomClient::UpdateReconnect()
     }
     if (now<retryAt) { return; }
     ++attempts;
-    dialing=network.Connect(serverIp.c_str(),serverPort);
+    dialing=network.Connect(serverIp.c_str(),gamePort);
     if (!dialing) { ConnectionLost(); return; }
     attemptEnd=now+std::chrono::seconds(4);
 }
@@ -211,6 +213,9 @@ bool RoomClient::Receive(const Bytes& bytes)
     if (msg.op==Op::Realms)
     {
         if (state!=State::Connecting && state!=State::Reconnecting) { return false; }
+        // 原 IP 可能已分给另一个环境，核对身份后才能选服或发送续接凭据。
+        if (!environmentKey.empty() && msg.environment!=environmentKey) { return Fail("服务器环境已变更"); }
+        environmentKey=msg.environment;
         realms=std::move(msg.realms);
         if (state==State::Connecting) { state=State::RealmList; return true; }
 

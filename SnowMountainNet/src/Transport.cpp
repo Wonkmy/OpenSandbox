@@ -22,19 +22,25 @@ Transport::~Transport()
     Close();
 }
 
-bool Transport::Open(std::uint16_t listenPort,std::size_t capacity)
+bool Transport::Open(std::uint16_t listenPort,std::size_t capacity,const char* bindIp)
 {
     Close();
     if (enet_initialize()!=0) { return false; }
     ENetAddress address{ENET_HOST_ANY,listenPort};
+    if (bindIp && enet_address_set_host_ip(&address,bindIp)!=0)
+    {
+        enet_deinitialize();
+        return false;
+    }
     // 原来只开一个可靠通道。通道 1 单独传有序、无需重发的移动数据。
+    // 旧版 listening?&address:nullptr 允许服务端绑定动态端口。现在只有客户端传入 0。
     host=enet_host_create(listenPort?&address:nullptr,capacity,2,0,0);
     if (!host)
     {
         enet_deinitialize();
         return false;
     }
-    // v8 名单上限 44 + 255 * (4 + 1 + 8 + 1 + 48)，游戏服列表最多 6 + 255 * 50，均小于 16 KiB。
+    // 名单、游戏服列表和环境目录均限制在 16 KiB 内。
     // host->maximumPacketSize=512;
     // host->maximumWaitingData=16*1024;
     host->maximumPacketSize=16*1024;
@@ -42,9 +48,15 @@ bool Transport::Open(std::uint16_t listenPort,std::size_t capacity)
     return true;
 }
 
-bool Transport::Listen(std::uint16_t port,std::size_t capacity)
+bool Transport::Listen(std::uint16_t port,std::size_t capacity,const char* bindIp)
 {
-    return port && capacity && Open(port,capacity);
+    // return port && capacity && Open(port,capacity); // 原先要求指定固定端口。
+    return port && capacity && Open(port,capacity,bindIp) && ListeningPort()==port;
+}
+
+std::uint16_t Transport::ListeningPort() const
+{
+    return host?host->address.port:0;
 }
 
 bool Transport::Connect(const char* ip,std::uint16_t port)

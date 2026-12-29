@@ -22,21 +22,26 @@ static int Run(std::vector<std::string> args)
         args.erase(args.begin()+1,args.begin()+3);
     }
     const char* ip=args.size()>1?args[1].c_str():"127.0.0.1";
-    auto port=args.size()>2?ParsePort(args[2]):defaultPort;
+    // 兼容旧命令中的 27850 占位，不能借此切换到其他端口。
+    if (args.size()>2 && ParsePort(args[2])!=gamePort)
+    {
+        std::fprintf(stderr,"游戏端口固定为 UDP %u。\n",unsigned(gamePort));
+        return 1;
+    }
     // 旧格式“山脉 昵称”仍进入 01 号房。只指定山脉时持续查看该山的房间列表。
     // int room=args.size()==5?ParsePort(args[3]):0;
     int mountain=args.size()>=4?ParsePort(args[3]):0;
     int room=args.size()==6?ParsePort(args[4]):1;
-    if (!port || args.size()>6 || (args.size()>=4 && (mountain<1 || mountain>mountainCount)) || !room)
+    if (args.size()>6 || (args.size()>=4 && (mountain<1 || mountain>mountainCount)) || !room)
     {
-        std::fprintf(stderr,"用法：SnowMountainRoomConsole [--realm 服号] [IPv4] [端口] [山脉编号 1-5] [房间编号 昵称]\n");
+        std::fprintf(stderr,"用法：SnowMountainRoomConsole [--realm 服号] [IPv4] [27850] [山脉编号 1-5] [房间编号 昵称]\n");
         return 1;
     }
     std::signal(SIGINT,[](int){ stopping=1; });
     std::signal(SIGTERM,[](int){ stopping=1; });
-    std::printf("连接 %s:%d，按 Ctrl+C 离开。\n",ip,port);
+    std::printf("连接 %s:%u，按 Ctrl+C 离开。\n",ip,unsigned(gamePort));
     RoomClient client;
-    if (!client.Connect(ip,port)) { std::fprintf(stderr,"%s\n",client.Error().c_str()); return 1; }
+    if (!client.Connect(ip)) { std::fprintf(stderr,"%s\n",client.Error().c_str()); return 1; }
     State previous=State::Offline;
     Counts counts{};
     RoomList list;

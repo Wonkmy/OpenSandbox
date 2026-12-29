@@ -1,4 +1,6 @@
 /build/
 /out/
+/Publish/
+/Local/
 /.vs/
 *.vcxproj.user

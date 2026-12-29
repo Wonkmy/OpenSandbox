@@ -6,23 +6,48 @@
 
 namespace snow::net
 {
-bool RoomServer::Start(std::uint16_t port,const std::filesystem::path& config)
+bool RoomServer::Start(const EnvironmentConfig& config,const char* bindIp)
 {
-    if (!LoadRooms(config)) { return false; }
-    if (!network.Listen(port,sessions.size()))
+    // if (!LoadRooms(config)) { return false; } // 各环境只创建自身配置中的游戏服和房间。
+    std::size_t total=0;
+    for (const auto& spec:config.realms)
     {
-        std::fprintf(stderr,"无法监听 UDP %d，请检查端口是否被占用。\n",port);
+        auto& realm=realms[spec.id];
+        realm.name=spec.name;
+        std::printf("[%02u 服] %s\n",unsigned(spec.id),spec.name.c_str());
+        for (int i=0;i<mountainCount;++i)
+        {
+            auto& rooms=realm.rooms[i];
+            rooms.resize(spec.capacities[i].size());
+            unsigned seats=0;
+            for (std::size_t r=0;r<rooms.size();++r)
+            {
+                rooms[r].capacity=spec.capacities[i][r];
+                seats+=rooms[r].capacity;
+            }
+            total+=seats;
+            std::printf("  %s  %zu 间房，共 %u 人\n",mountains[i],rooms.size(),seats);
+        }
+    }
+    // 各服可使用不同人数配置，按真实名额求和后再为大厅预留连接。
+    sessions.resize(std::min(total+64,maxConnections));
+    std::printf("游戏服 %zu 个，共 %zu 个登山名额，含大厅的连接上限 %zu\n",realms.size(),total,sessions.size());
+    if (total>=maxConnections) { std::printf("注意：名额总和超过本环境可同时连接的人数。\n"); }
+    // if (!network.Listen(port,sessions.size())) // 同机多 IP 时按地址绑定，不能让第一个环境占用所有网卡。
+    if (!network.Listen(gamePort,sessions.size(),bindIp))
+    {
+        std::fprintf(stderr,"无法监听 UDP %s:%u，请检查 IP 和端口。\n",bindIp?bindIp:"0.0.0.0",unsigned(gamePort));
         return false;
     }
     Message list{Op::Realms};
+    list.environment=config.info.key;
     for (const auto& [id,realm]:realms)
     {
         list.realms.push_back({id,realm.name});
-        std::printf("[%02d 服] %s\n",id,realm.name.c_str());
     }
     realmList=Encode(list);
     if (realmList.empty()) { return false; }
-    // 房间规格共享同一份配置，启动时只打印一次。
+#if 0 // 原来所有游戏服共用房间规格。现在逐服打印各山的实际房间数。
     const auto& rooms=realms.begin()->second.rooms;
     for (int i=0;i<mountainCount;++i)
     {
@@ -30,6 +55,7 @@ bool RoomServer::Start(std::uint16_t port,const std::filesystem::path& config)
         for (const auto& room:rooms[i]) { seats+=room.capacity; }
         std::printf("%d  %s  %zu 间房，共 %u 人\n",i+1,mountains[i],rooms[i].size(),seats);
     }
+#endif
     return true;
 }
 
@@ -231,7 +257,7 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
             // 低 8 位保留服号，让换服前滞留的位置包不会匹配到新服的玩家。
             session.player.id=(realm.nextId++ << 8) | session.realm;
             // 只分配站位号，具体落脚点由客户端在地形加载后计算。
-            std::array<bool,255> used{};
+            std::array<bool,maxRoomPlayers> used{};
             for (Peer occupant:room.peers) { used[sessions[occupant].player.slot]=true; }
             for (const auto& seat:room.held) { used[seat.player.slot]=true; }
             session.player.slot=static_cast<std::uint8_t>(std::find(used.begin(),used.end(),false)-used.begin());
@@ -354,19 +380,26 @@ void RoomServer::PublishWorlds()
     }
 }
 
-bool RoomServer::Update()
+bool RoomServer::Update(std::uint32_t waitMs)
 {
-    // 空闲时阻塞等待，活动时按批次处理，避免一直轮询占满 CPU。
+    // 网络异常时只让当前环境暂缓重试，不阻塞其他环境。
+    if (consecutiveErrors && std::chrono::steady_clock::now()<retryAfter)
+    {
+        if (waitMs) { std::this_thread::sleep_until(retryAfter); }
+        return true;
+    }
     for (int i=0;i<128;++i)
     {
-        auto event=network.Poll(i==0?20:0);
+        // auto event=network.Poll(i==0?20:0); // 等待统一放在目录循环，避免每个环境额外等待 20 毫秒。
+        auto event=network.Poll(i==0?waitMs:0);
         if (event.type==Event::None) { consecutiveErrors=0; break; }
         // 旧版单次收包错误就 return false，短时网卡异常不应让所有房间退出。
         if (event.type==Event::Error)
         {
             if (++consecutiveErrors==1) { std::fprintf(stderr,"收包异常，正在恢复网络服务。\n"); }
             if (consecutiveErrors>reconnectSeconds*10) { return false; }
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            // std::this_thread::sleep_for(std::chrono::milliseconds(100)); // 多环境共用主循环。
+            retryAfter=std::chrono::steady_clock::now()+std::chrono::milliseconds(100);
             break;
         }
         consecutiveErrors=0;

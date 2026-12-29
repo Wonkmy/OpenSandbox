@@ -31,7 +31,8 @@ public:
     Transport(const Transport&)=delete;
     Transport& operator=(const Transport&)=delete;
 
-    bool Listen(std::uint16_t port,std::size_t capacity);
+    bool Listen(std::uint16_t port,std::size_t capacity,const char* bindIp=nullptr);
+    std::uint16_t ListeningPort() const;
     bool Connect(const char* ip,std::uint16_t port);
     Event Poll(std::uint32_t waitMs=0);
     bool Send(Peer peer,const Bytes& bytes,bool realtime=false);
@@ -43,6 +44,6 @@ public:
 
 private:
     _ENetHost* host=nullptr;
-    bool Open(std::uint16_t listenPort,std::size_t capacity);
+    bool Open(std::uint16_t listenPort,std::size_t capacity,const char* bindIp=nullptr);
 };
 }

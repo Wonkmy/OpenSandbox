@@ -10,7 +10,7 @@
     </ProjectConfiguration>
   </ItemGroup>
   <PropertyGroup Label="Globals">
-    <ProjectGuid>{8AC2B438-F92E-3003-B620-CDD7ABFB17FD}</ProjectGuid>
+    <ProjectGuid>{38665A6F-CCE8-4D3C-A22D-BAA173438BB7}</ProjectGuid>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
@@ -21,35 +21,42 @@
     <UseDebugLibraries Condition="'$(Configuration)'=='Release'">false</UseDebugLibraries>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
-  <PropertyGroup>
-    <OutDir>$(ProjectDir)build\raylib-dev\$(Configuration)\</OutDir>
-    <IntDir>$(OutDir)obj\$(ProjectName)\</IntDir>
-  </PropertyGroup>
+  <Import Project="..\Shared\BuildPaths.props" />
   <ItemDefinitionGroup>
     <ClCompile>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>vendor\raylib\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <LanguageStandard_C>stdc11</LanguageStandard_C>
+      <AdditionalIncludeDirectories>$(ProjectDir);..\Shared;..\Sea;..\vendor\glm;..\vendor\raylib\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalOptions>/utf-8 /bigobj %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
       <!-- 先解析 raylib 的 CloseWindow，避免链接到 user32 的同名函数。 -->
-      <AdditionalDependencies>$(OutDir)raylib.lib;opengl32.lib;winmm.lib;gdi32.lib;user32.lib;shell32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>$(RayLibDir)raylib.lib;opengl32.lib;winmm.lib;gdi32.lib;user32.lib;shell32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
-  <PropertyGroup>
-    <UseRayUiLayout>true</UseRayUiLayout>
-  </PropertyGroup>
-  <Import Project="RayUi.props" />
+  <Import Project="..\RayUi\RayUi.props" />
   <ItemGroup>
+    <ClInclude Include="..\Sea\SceneShader.h" />
+    <ClCompile Include="Battle.cpp" />
+    <ClInclude Include="Battle.h" />
+    <ClInclude Include="Config.h" />
     <ClCompile Include="main.cpp" />
-    <None Include="Assets\UI\demo.json" />
+    <ClCompile Include="..\Sea\Sea.cpp" />
+    <ClInclude Include="..\Sea\Sea.h" />
     <!-- 项目引用保留构建依赖，链接顺序由上方显式指定。 -->
-    <ProjectReference Include="raylib.vcxproj">
+    <ProjectReference Include="..\Shared\raylib.vcxproj">
       <Project>{B2E34A9D-277B-45CA-81B2-CEBF3BD11DB6}</Project>
       <LinkLibraryDependencies>false</LinkLibraryDependencies>
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ItemGroup>
+    <SeaData Include="..\Sea\Assets\**\*"><Folder>Assets</Folder></SeaData>
+    <SeaData Include="..\Sea\Shaders\**\*"><Folder>Shaders</Folder></SeaData>
+  </ItemGroup>
+  <Target Name="CopySeaData" AfterTargets="Build">
+    <Copy SourceFiles="@(SeaData)" DestinationFiles="@(SeaData->'$(OutDir)Sea\%(Folder)\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

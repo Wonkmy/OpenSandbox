@@ -10,41 +10,43 @@
     </ProjectConfiguration>
   </ItemGroup>
   <PropertyGroup Label="Globals">
-    <ProjectGuid>{07F72913-D342-422D-85F0-671DA1CF57D6}</ProjectGuid>
+    <ProjectGuid>{8AC2B438-F92E-3003-B620-CDD7ABFB17FD}</ProjectGuid>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <PropertyGroup Label="Configuration">
-    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <ConfigurationType>Application</ConfigurationType>
     <PlatformToolset>v143</PlatformToolset>
     <UseDebugLibraries Condition="'$(Configuration)'=='Debug'">true</UseDebugLibraries>
     <UseDebugLibraries Condition="'$(Configuration)'=='Release'">false</UseDebugLibraries>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
-  <PropertyGroup>
-    <TargetName>RayUi</TargetName>
-    <OutDir>$(ProjectDir)build\raylib-dev\$(Configuration)\</OutDir>
-    <IntDir>$(OutDir)obj\$(ProjectName)\</IntDir>
-  </PropertyGroup>
+  <Import Project="..\Shared\BuildPaths.props" />
   <ItemDefinitionGroup>
     <ClCompile>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <LanguageStandard_C>stdc11</LanguageStandard_C>
-      <AdditionalIncludeDirectories>vendor\raylib\src;vendor\raygui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>CJSON_HIDE_SYMBOLS;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>..\vendor\raylib\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalOptions>/utf-8 /bigobj %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <!-- 先解析 raylib 的 CloseWindow，避免链接到 user32 的同名函数。 -->
+      <AdditionalDependencies>$(RayLibDir)raylib.lib;opengl32.lib;winmm.lib;gdi32.lib;user32.lib;shell32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
   </ItemDefinitionGroup>
+  <PropertyGroup>
+    <UseRayUiLayout>true</UseRayUiLayout>
+  </PropertyGroup>
+  <Import Project="..\RayUi\RayUi.props" />
   <ItemGroup>
-    <ClInclude Include="Ui.h" />
-    <ClInclude Include="UiLayout.h" />
-    <ClInclude Include="vendor\cJSON\cJSON.h" />
-    <ClCompile Include="vendor\cJSON\cJSON.c" />
-    <ClCompile Include="UiLayout.cpp" />
-    <ClCompile Include="UiPaths.cpp" />
-    <ClInclude Include="vendor\raygui\raygui.h" />
-    <ClCompile Include="Ui.cpp" />
-    <ClCompile Include="Gui.c" />
+    <ClCompile Include="main.cpp" />
+    <None Include="..\Assets\UI\demo.json" />
+    <!-- 项目引用保留构建依赖，链接顺序由上方显式指定。 -->
+    <ProjectReference Include="..\Shared\raylib.vcxproj">
+      <Project>{B2E34A9D-277B-45CA-81B2-CEBF3BD11DB6}</Project>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

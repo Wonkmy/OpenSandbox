@@ -2,7 +2,15 @@
 
 使用安装了 C++ 桌面开发组件的 VS2022 打开根目录的 RaylibDemo.sln，选择 Debug x64。右键 RayUiEditor 或 RaylibDemo，选择“设为启动项目”，按 F5。两者默认使用 [Assets/UI/demo.json](Assets/UI/demo.json)。
 
-解决方案包含 [raylib 6.2](https://github.com/raysan5/raylib/tree/6.2) 和 RayUi 两个静态库、四个示例程序及独立的 RayUiEditor。布局读写使用随库编译的 [cJSON 1.7.19](vendor/cJSON/LICENSE)。
+解决方案包含 [raylib 6.2](https://github.com/raysan5/raylib/tree/6.2)、RayUi、四个示例程序、RayUiEditor 和《雪境之巅》的客户端、网络库、服务端及联机工具。布局读写使用随库编译的 [cJSON 1.7.19](vendor/cJSON/LICENSE)。
+
+## 工程与输出
+
+- 从根目录的 [RaylibDemo.sln](RaylibDemo.sln) 打开解决方案。各项目的 VS 工程文件与源码放在一起。共享相机、raylib 库工程和 [VS 输出路径](Shared/BuildPaths.props) 放在 `Shared/`。
+- [SnowMountain](SnowMountain/) 是游戏客户端，服务端使用 [servers.json](SnowMountainServer/servers.json)。联机配置和操作见[服务端说明](SnowMountainServer/README.md)。
+- VS 的可执行程序放在 `build/raylib-dev/<配置>/<项目>/`，联机工具与服务器同目录。静态库在该配置的 `lib/`，中间文件在 `build/raylib-dev/obj/<配置>/<项目>/`。Debug 游戏存档和照片仍在客户端程序旁，清理时请保留。
+- 双击 [publish.bat](publish.bat) 发布正式版。成功后 `Publish/` 只保留本次成品、ZIP 和清单，分发时使用 `Publish/雪境之巅_Win64.zip`。具体流程见[山体编辑与正式版发布](SnowMountain/山体模型编辑.md)。
+- `Local/` 存放本机制作素材、依赖源码副本和旧配置备份。不参与编译、发布或 Git 提交。
 
 ## RayUiEditor
 
@@ -11,7 +19,7 @@
 3. 点击左侧组件添加到画布。在画布或图层列表选中组件，拖动移动，拖右下角调整尺寸。滚轮缩放，右键平移，Home 复位。默认吸附 8 像素，按住左 Alt 可按 1 像素调整。坐标原点为设计稿左上角。
 4. 右侧输入唯一组件 ID，按回车或点击框外确认。ID 区分大小写，最长 96 个 UTF-8 字节，不能含空白或分号。点击颜色或背景的色块，在色盘中调整颜色和不透明度，点击应用或按 Esc 撤销。也可手填 `#RRGGBB` 或 `#RRGGBBAA`。列表文字用分号分隔。
 5. 点击图片或字体旁的“浏览”，选择 PNG、BMP、GIF、QOI 图片或 TTF、OTF 字体。Image、Panel 和 Button 也支持按住 Shift 拖入图片。九宫格边距四边相同，0 为普通拉伸。保存时记录相对于 JSON 的资源路径，跨盘使用绝对路径。资源不会嵌入 JSON，发布时须一并携带。
-6. 点击预览可体验控件，Esc 返回设计稿。保存后，正在运行的 Demo 每半秒检查一次文件变化。预览只展示控件交互，游戏点击逻辑在 [main.cpp](main.cpp) 中。
+6. 点击预览可体验控件，Esc 返回设计稿。保存后，正在运行的 Demo 每半秒检查一次文件变化。预览只展示控件交互，游戏点击逻辑在 [main.cpp](RaylibDemo/main.cpp) 中。
 
 ### 布局路径与发布
 
@@ -25,7 +33,7 @@ if (!shopLayout.load("Assets/UI/shop.json"))
 }
 ```
 
-- 在本工程的 `build` 目录运行时，若上级工程目录存在与 EXE 同名的 `.vcxproj`，相对路径从该工程目录解析，直接读取编辑器保存的源文件。独立运行时从 EXE 所在目录解析。两者都不依赖启动时的工作目录。可用 `UiLayout::resolvePath("Assets/UI/shop.json")` 查看实际路径。
+- 在本工程的 `build` 目录运行时，Windows 版通过 `<项目名>/<项目名>.vcxproj` 定位仓库根目录，直接读取编辑器保存的源文件。独立运行时从 EXE 所在目录解析。可用 `UiLayout::resolvePath("Assets/UI/shop.json")` 查看实际路径。
 - 只有需要布局的项目才在导入 `RayUi.props` 前的 `PropertyGroup` 中设置 `<UseRayUiLayout>true</UseRayUiLayout>`。构建时会将 `Assets/UI` 复制到输出目录并保留子目录结构。发布前重新生成，并将 EXE 和对应资源一起分发。仅使用基础控件的项目无需设置。
 - 图片、字体相对各自的 JSON 查找。建议也放在 `Assets/UI` 下。外部文件和跨盘绝对路径不会自动打包。另存为会更新资源引用，游戏代码中的布局文件名需要自行同步。
 
@@ -54,11 +62,11 @@ if (button && title && button->clicked)
 
 ## RayUi 共享界面
 
-1. 已链接 raylib 的项目在 `.vcxproj` 的编译、链接设置之后、`Microsoft.Cpp.targets` 之前导入 `<Import Project="RayUi.props" />`。子目录按实际相对路径填写。属性表包含项目引用、头文件路径和静态库链接设置。
-2. 包含 [Ui.h](Ui.h)，在 `InitWindow` 后调用 `InitUi()`。需要额外中文字形时改用 `InitUiWithText("项目用到的文字")`。源文件使用 UTF-8。
+1. 参考 [RaylibDemo.vcxproj](RaylibDemo/RaylibDemo.vcxproj)，在 `Microsoft.Cpp.props` 后导入 `..\Shared\BuildPaths.props`。在编译和链接设置之后、`Microsoft.Cpp.targets` 之前导入 `..\RayUi\RayUi.props`。子目录按实际相对路径填写。
+2. 包含 [Ui.h](RayUi/include/Ui.h)，在 `InitWindow` 后调用 `InitUi()`。需要额外中文字形时改用 `InitUiWithText("项目用到的文字")`。源文件使用 UTF-8。
 3. 在绘制循环中调用 `Panel`、`TextAt`、`UiSlider`、`UiListView`、`UiTextBox`、`GuiButton`、`GuiCheckBox` 等。C++ 原有的 `Slider` 布局和 F3 统计面板仍可用。关闭窗口前调用 `UnloadUi()`。
 
-上述直接绘制接口可供 C 和 C++ 使用。C++ 项目也可包含 [UiLayout.h](UiLayout.h)，通过 `UiLayout` 加载和绘制 JSON 界面。中文显示范围由加载的字形决定。
+上述直接绘制接口可供 C 和 C++ 使用。C++ 项目也可包含 [UiLayout.h](RayUi/include/UiLayout.h)，通过 `UiLayout` 加载和绘制 JSON 界面。中文显示范围由加载的字形决定。
 
 [raygui](https://github.com/raysan5/raygui/tree/592ca12771d9c473cf8ea6a6533481e2184d3c4c) 的实现只在 RayUi 项目中编译一次。应用项目不要再编译 `Gui.c` 或定义 `RAYGUI_IMPLEMENTATION`。
 

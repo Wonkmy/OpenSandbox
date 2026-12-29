@@ -4,13 +4,13 @@ $root=Split-Path $PSScriptRoot -Parent
 # 旧版把工具和分发文件混放在 out\SnowDemo 下。
 # $work=Join-Path $root ('out\SnowDemo\'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 # $bin=Join-Path $work 'SnowMountain'
-# 旧版按时间戳保留每次发布。现在仅在临时目录完成本次构建，成功后整体替换 Latest。
+# 旧版按时间戳保留每次发布。现在只在中间文件目录准备成品，成功后整体替换 Publish。
 # $stamp=Get-Date -Format 'yyyyMMdd-HHmmss-fff'
 # $work=Join-Path $root "build\raylib-dev\Package\$stamp"
 # $release=Join-Path $root "out\SnowRelease\$stamp"
-$packageRoot=Join-Path $root 'build\raylib-dev\Package'
-$publishRoot=Join-Path $root 'out\SnowRelease'
-$latest=Join-Path $publishRoot 'Latest'
+$packageRoot=Join-Path $root 'build\raylib-dev\obj\Publish'
+# 旧版 $latest=Join-Path $root 'out\SnowRelease\Latest'。现在 Publish 本身就是唯一的正式版。
+$latest=Join-Path $root 'Publish'
 $work=Join-Path $packageRoot ([guid]::NewGuid().ToString('N'))
 $release=Join-Path $work 'Latest'
 $previous=Join-Path $work 'Previous'
@@ -31,7 +31,8 @@ function Assert-SnowPublishPath([string]$Path) {
 
 Assert-SnowPublishPath $work
 Assert-SnowPublishPath $latest
-New-Item -ItemType Directory -Path $packageRoot,$publishRoot -Force | Out-Null
+# 成品全部就绪才替换 Publish。此处只创建编译工作目录。
+New-Item -ItemType Directory -Path $packageRoot -Force | Out-Null
 $installed=$false
 $oldTemp,$oldTmp,$oldPath,$oldInclude,$oldLib,$oldTelemetry=$env:TEMP,$env:TMP,$env:PATH,$env:INCLUDE,$env:LIB,$env:VSCMD_SKIP_SENDTELEMETRY
 # 防止同时双击发布造成两套密钥或成品互相覆盖。
@@ -67,8 +68,9 @@ try {
         if ($LASTEXITCODE) { throw '图标编译失败' }
         # 原来仅编译 main.cpp。拆分后直接沿用 VS 工程的源文件清单，避免遗漏模块。
         # & cl.exe @flags Summit.res /std:c++20 /EHsc "/I$root" "$PSScriptRoot\main.cpp" @objects "/Fe:$bin\SnowMountain.exe" /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup /OPT:REF /OPT:ICF opengl32.lib winmm.lib gdi32.lib user32.lib shell32.lib
-        [xml]$project=Get-Content -LiteralPath "$root\SnowMountain.vcxproj" -Raw -Encoding UTF8
-        $gameSources=$project.Project.ItemGroup.ClCompile | Where-Object { $_.Include } | ForEach-Object { Join-Path $root $_.Include }
+        # 工程从仓库根目录迁入 SnowMountain，源文件清单也相对该目录解析。
+        [xml]$project=Get-Content -LiteralPath "$PSScriptRoot\SnowMountain.vcxproj" -Raw -Encoding UTF8
+        $gameSources=$project.Project.ItemGroup.ClCompile | Where-Object { $_.Include } | ForEach-Object { Join-Path $PSScriptRoot $_.Include }
         $gameSources+=@("$net\src\Transport.cpp","$net\src\RoomProtocol.cpp","$net\src\RoomClient.cpp")
         $flags+="/I$net\include"
         $objects+='ws2_32.lib'
@@ -153,8 +155,8 @@ try {
     Assert-SnowPublishPath $latest
     if (Test-Path -LiteralPath $latest) {
         # 本地旧版可能留下存档和照片，打完 ZIP 再保留供首次迁移，不带给玩家。
-        if (!(Test-Path -LiteralPath $latest -PathType Container)) { throw 'Latest 路径被文件占用。' }
-        if (Get-ChildItem -LiteralPath $latest -Recurse -Force -Attributes ReparsePoint) { throw 'Latest 中有链接，已停止替换。' }
+        if (!(Test-Path -LiteralPath $latest -PathType Container)) { throw 'Publish 路径被文件占用。' }
+        if (Get-ChildItem -LiteralPath $latest -Recurse -Force -Attributes ReparsePoint) { throw 'Publish 中有链接，已停止替换。' }
         foreach ($dir in $latest,(Join-Path $latest 'SnowMountain')) {
             if (!(Test-Path -LiteralPath $dir -PathType Container)) { continue }
             $target=if ($dir -eq $latest) { $release } else { $bin }

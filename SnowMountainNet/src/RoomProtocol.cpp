@@ -1,6 +1,7 @@
 #include "SnowNet/RoomProtocol.h"
 #include <algorithm>
 #include <bit>
+#include <charconv>
 #include <cmath>
 
 namespace snow::net
@@ -15,7 +16,10 @@ namespace snow::net
 // static constexpr std::uint8_t version=5; // v6 不再传定时快门时间。
 // static constexpr std::uint8_t version=6; // v7 名单附带本人的重连凭据。
 // static constexpr std::uint8_t version=7; // v8 先选游戏服，再收该服的房间目录。
-static constexpr std::uint8_t version=8;
+// static constexpr std::uint8_t version=8; // v9 新增环境目录，游戏服握手带上环境标识。
+// static constexpr std::uint8_t version=9; // v10 环境目录由动态端口改为 IPv4。
+// static constexpr std::uint8_t version=10; // v11 在每个环境的地址后增加一个状态字节。
+static constexpr std::uint8_t version=11;
 
 // 普通移动包 39 字节，三脚架只附加位置和朝向共 20 字节。
 static constexpr std::size_t motionBytes=39;
@@ -121,6 +125,31 @@ bool ValidNickname(std::string_view name)
     return visible;
 }
 
+bool ValidEnvironmentKey(std::string_view key)
+{
+    return !key.empty() && key.size()<=32 &&
+        key.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")==key.npos;
+}
+
+// 配置和收包用同一套 IPv4 校验。只接受点分十进制单播地址，禁止附带端口。
+bool ValidGameIp(std::string_view ip)
+{
+    if (ip.size()<7 || ip.size()>15) { return false; }
+    const char* part=ip.data();
+    const char* end=part+ip.size();
+    for (int i=0;i<4;++i)
+    {
+        unsigned value=0;
+        auto [next,error]=std::from_chars(part,end,value);
+        if (error!=std::errc{} || value>255 || (next-part>1 && *part=='0')) { return false; }
+        if (!i && (!value || value>=224)) { return false; }
+        if (i==3) { return next==end; }
+        if (next==end || *next!='.') { return false; }
+        part=next+1;
+    }
+    return false;
+}
+
 // 整数按高字节在前写入，不在网络上传输编译器对齐后的 C++ 结构体。
 Bytes Encode(const Message& msg)
 {
@@ -135,9 +164,34 @@ Bytes Encode(const Message& msg)
         data.insert(data.end(),look.style.begin(),look.style.end());
         data.insert(data.end(),look.color.begin(),look.color.end());
     };
+    auto putText=[&](const std::string& text)
+    {
+        data.push_back(static_cast<std::uint8_t>(text.size()));
+        data.insert(data.end(),text.begin(),text.end());
+    };
     switch (msg.op)
     {
+    case Op::Environments:
+        // 不同环境可以位于不同主机。游戏端口不进入网络消息。
+        if (msg.realm || msg.environments.size()>255) { return {}; }
+        data.push_back(static_cast<std::uint8_t>(msg.environments.size()));
+        for (const auto& env:msg.environments)
+        {
+            if (!ValidEnvironmentKey(env.key) || !ValidNickname(env.name) ||
+                env.status>EnvironmentStatus::Unavailable || (env.Enabled() && !ValidGameIp(env.ip))) { return {}; }
+            putText(env.key);
+            putText(env.name);
+            // 原先用两个字节写入 env.port，现与名称一样按长度写入地址。
+            // 关闭或不可用的环境可保留配置中的 IP，目录只公布可连接的地址。
+            if (env.Enabled()) { putText(env.ip); }
+            else { data.push_back(0); }
+            data.push_back(static_cast<std::uint8_t>(env.status));
+        }
+        if (data.size()>16*1024) { return {}; }
+        break;
     case Op::Realms:
+        if (msg.realm || !ValidEnvironmentKey(msg.environment)) { return {}; }
+        putText(msg.environment);
         if (msg.realms.empty() || msg.realms.size()>255) { return {}; }
         data.push_back(static_cast<std::uint8_t>(msg.realms.size()));
         for (const auto& info:msg.realms)
@@ -209,7 +263,7 @@ bool Decode(const Bytes& data,Message& msg)
     if (data.size()<5 || data[0]!='S' || data[1]!='M' || data[2]!=version) { return false; }
     msg=Message{static_cast<Op>(data[3])};
     msg.realm=data[4];
-    if ((msg.op==Op::Realms)!=(msg.realm==0)) { return false; }
+    if ((msg.op==Op::Realms || msg.op==Op::Environments)!=(msg.realm==0)) { return false; }
     std::size_t pos=7;
     auto getId=[&]()
     {
@@ -224,14 +278,46 @@ bool Decode(const Bytes& data,Message& msg)
         for (auto& v:look.color) { v=data[index++]; if (v>=24) { return false; } }
         return true;
     };
+    auto readText=[&](std::string& text)
+    {
+        if (pos>=data.size()) { return false; }
+        auto length=data[pos++];
+        if (length>data.size()-pos) { return false; }
+        text.assign(data.begin()+pos,data.begin()+pos+length);
+        pos+=length;
+        return true;
+    };
     switch (msg.op)
     {
-    case Op::Realms:
+    case Op::Environments:
     {
-        if (data.size()<6 || !data[5]) { return false; }
-        std::array<bool,256> seen{};
+        if (data.size()<6) { return false; }
         pos=6;
         for (int i=0;i<data[5];++i)
+        {
+            EnvironmentInfo env;
+            if (!readText(env.key) || !ValidEnvironmentKey(env.key) ||
+                !readText(env.name) || !ValidNickname(env.name) || !readText(env.ip) ||
+                pos>=data.size() || data[pos]>static_cast<std::uint8_t>(EnvironmentStatus::Unavailable)) { return false; }
+            env.status=static_cast<EnvironmentStatus>(data[pos++]);
+            if (env.Enabled() ? !ValidGameIp(env.ip) : !env.ip.empty()) { return false; }
+            for (const auto& other:msg.environments)
+            {
+                if (env.key==other.key || env.name==other.name || (!env.ip.empty() && env.ip==other.ip)) { return false; }
+            }
+            msg.environments.push_back(env);
+        }
+        return pos==data.size();
+    }
+    case Op::Realms:
+    {
+        // 旧版 data[5] 直接记录游戏服数量。现在先校验服务端实际所属的环境。
+        pos=5;
+        if (!readText(msg.environment) || !ValidEnvironmentKey(msg.environment) || pos>=data.size()) { return false; }
+        auto count=data[pos++];
+        if (!count) { return false; }
+        std::array<bool,256> seen{};
+        for (int i=0;i<count;++i)
         {
             if (data.size()-pos<2) { return false; }
             auto id=data[pos++],length=data[pos++];
@@ -264,7 +350,7 @@ bool Decode(const Bytes& data,Message& msg)
                 room.players=data[pos++];
                 room.capacity=data[pos++];
                 room.held=data[pos++];
-                if (!room.capacity || room.players+room.held>room.capacity) { return false; }
+                if (!room.capacity || room.capacity>maxRoomPlayers || room.players+room.held>room.capacity) { return false; }
             }
         }
         return pos==data.size();
@@ -316,7 +402,7 @@ bool Decode(const Bytes& data,Message& msg)
     while (pos<data.size())
     {
         // 单间容量通过大厅下发，解码时先守住协议上限，客户端再核对实际容量。
-        if (data.size()-pos<14 || msg.members.size()>=255) { return false; }
+        if (data.size()-pos<14 || msg.members.size()>=maxRoomPlayers) { return false; }
         auto id=getId();
         auto slot=data[pos++];
         Appearance look;

@@ -8,15 +8,17 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="include\RoomServer.h"><Filter>头文件</Filter></ClInclude>
+    <ClInclude Include="..\vendor\cJSON\cJSON.h"><Filter>头文件</Filter></ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\main.cpp"><Filter>源文件</Filter></ClCompile>
     <ClCompile Include="src\RoomConfig.cpp"><Filter>源文件</Filter></ClCompile>
     <ClCompile Include="src\RoomServer.cpp"><Filter>源文件</Filter></ClCompile>
+    <ClCompile Include="..\vendor\cJSON\cJSON.c"><Filter>源文件</Filter></ClCompile>
   </ItemGroup>
   <ItemGroup>
     <None Include="README.md"><Filter>说明</Filter></None>
-    <None Include="rooms.ini"><Filter>配置文件</Filter></None>
+    <None Include="servers.json"><Filter>配置文件</Filter></None>
     <None Include="CMakeLists.txt"><Filter>说明</Filter></None>
   </ItemGroup>
 </Project>

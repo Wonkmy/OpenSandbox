@@ -159,7 +159,7 @@ static void DrawAlbum(int id)
             state=TextFormat("首次收录 +%d 金币",PhotoPay(id,i));
         }
         CenterText(x+w*.5f,y+30,state,13,i==albumTopic?ink:found?teal:muted);
-        if (over && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) { SelectPhoto(i,0); uiClick.store(true); }
+        if (over && MenuClick()) { SelectPhoto(i,0); uiClick.store(true); }
     }
     UpdateAlbumPreview();
     auto& list=pages[albumTopic];
@@ -243,7 +243,7 @@ static void DrawJobs(int id,bool active)
         Label(909,y+11,TextFormat("+%d",pay),18,gold);
         CenterText(915,y+37,i==4?"登顶":done?"已获得":first?"首次":"再次",14,muted);
         CenterText(1041,y+23,preview?"未解锁":!active?(i==4?"最终目标":first?"可选":"已记录"):done?"已完成":selected?"追踪中":"追踪",18,c);
-        if (over && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+        if (over && MenuClick())
         {
             trip.tracked=i; trip.folded=false; uiClick.store(true);
         }
@@ -298,15 +298,25 @@ bool DrawJournal(int id,bool active)
     MenuPanel(128,65,1024,592,multiplayer || albumTab?Banner::Summit:Banner::Survey,79,.13f);
     if (multiplayer)
     {
-        Label(165,95,"多人相册",32,paper);
+        if (frontMenu)
+        {
+            DrawEmblem(Emblem::Photo,164,91,38,apricot);
+            DrawMenuHeading(215,95,"多人相册",32);
+        }
+        else { Label(165,95,"多人相册",32,paper); }
         DrawAlbum(id);
-        if (Button(929,588,185,45,"返回   Esc") || IsKeyPressed(KEY_ESCAPE))
+        if (Button(929,588,185,45,"返回   Esc") || MenuBack())
         {
             rlDrawRenderBatchActive(); CloseAlbum(); return true;
         }
         return false;
     }
-    Label(165,95,"探险手记",32,paper);
+    if (frontMenu)
+    {
+        DrawEmblem(Emblem::Journal,164,91,38,apricot);
+        DrawMenuHeading(215,95,"探险手记",32);
+    }
+    else { Label(165,95,"探险手记",32,paper); }
     if (Button(384,88,163,46,"本山委托",!albumTab && !surveyTab)) { albumTab=surveyTab=false; }
     if (Button(558,88,163,46,"摄影图鉴",albumTab)) { albumTab=true; surveyTab=false; }
     bool pending=false;
@@ -320,7 +330,7 @@ bool DrawJournal(int id,bool active)
     if (surveyTab) { DrawResearch(id); }
     else if (albumTab) { DrawAlbum(id); }
     else { DrawJobs(id,active); }
-    if (Button(929,588,185,45,"返回   Esc") || IsKeyPressed(KEY_ESCAPE))
+    if (Button(929,588,185,45,"返回   Esc") || MenuBack())
     {
         rlDrawRenderBatchActive(); CloseAlbum(); return true;
     }

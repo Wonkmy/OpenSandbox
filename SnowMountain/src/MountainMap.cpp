@@ -363,9 +363,8 @@ bool DrawMapBadge(int id,float x,float y,bool interactive)
     constexpr float width=112,height=36;
     Rectangle button=RectUI(x,y,width,height);
     bool hover=interactive && UIHit(button);
-    Box(x,y+2,width,height,Fade(ink,.55f));
-    Box(x,y,width,height,hover?Color{24,72,82,255}:Color{10,29,43,242});
-    DrawRectangleRoundedLinesEx(button,.12f,6,scaleUI,hover?paper:Fade(teal,.72f));
+    DrawInk(Ink::Brush,x-1,y,width+2,height,hover?Color{35,76,75,255}:Color{9,29,34,220});
+    if (hover) { DrawInk(Ink::Frame,x,y,width,height,ivory); }
     if (map.image.id)
     {
         float scale=fminf(22/map.bounds.width,24/map.bounds.height);
@@ -374,12 +373,12 @@ bool DrawMapBadge(int id,float x,float y,bool interactive)
     }
     // 原“地图”容易被当成静态标签，改为明确的操作提示。
     CenterText(x+60,y+10,"查看详情",16,paper);
-    Color arrow=hover?paper:teal;
+    Color arrow=hover?apricot:sage;
     Vector2 tip=UIPos(x+103,y+14);
     StrokeUI(UIPos(x+94,y+23),tip,2*scaleUI,arrow);
     StrokeUI(UIPos(x+95,y+14),tip,2*scaleUI,arrow);
     StrokeUI(tip,UIPos(x+103,y+22),2*scaleUI,arrow);
-    if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) { uiClick.store(true); return true; }
+    if (hover && MenuClick()) { uiClick.store(true); return true; }
     return false;
 }
 
@@ -389,8 +388,16 @@ bool DrawMountainMap(int id,const ClimbSession* play)
     if (!map.area) { BuildMap(id,play!=nullptr); }
     const auto& route=routes[id];
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{4,12,22,192});
-    Box(183,69,914,582,ink);
-    DrawBanner(Banner::Survey,713,88,360,120,.11f);
+    if (frontMenu)
+    {
+        MenuPanel(183,69,914,582,Banner::Survey,145,.21f);
+        DrawInk(Ink::Frame,203,89,498,542,Fade(sage,.72f));
+    }
+    else
+    {
+        Box(183,69,914,582,ink);
+        DrawBanner(Banner::Survey,713,88,360,120,.11f);
+    }
     Rectangle frame=RectUI(207,93,490,534);
     DrawRectangleRec(frame,mapBackground);
     DrawRectangleLinesEx(frame,scaleUI,Fade(muted,.35f));
@@ -499,7 +506,8 @@ bool DrawMountainMap(int id,const ClimbSession* play)
     else { CenterText(452,344,"地图暂不可用",22,muted); }
 
     Label(737,112,TextFormat("0%d    /    山脉平面图",id+1),19,teal);
-    Label(735,147,route.name,42,paper);
+    if (frontMenu) { DrawMenuHeading(735,147,route.name,42); }
+    else { Label(735,147,route.name,42,paper); }
     Box(738,211,312,1,Fade(muted,.25f));
     Label(738,234,"主山体占地",18,muted);
     Label(738,262,TextFormat("约 %d m²",map.area),30,paper);
@@ -516,10 +524,8 @@ bool DrawMountainMap(int id,const ClimbSession* play)
         float angle=atan2f(map.summit.x,startZ-map.summit.y)*RAD2DEG;
         if (fabsf(angle)<=90) { Label(738,385,TextFormat("北偏%s %.1f°",angle<0?"西":"东",fabsf(angle)),28,gold); }
         else { Label(738,385,TextFormat("方位 %.1f°",angle<0?angle+360:angle),28,gold); }
-        if (multiplayer)
-        {
-            Label(738,421,TextFormat("纵深 %.0f m     峰顶 %.0f°C",MountainMapDepth(id),profiles[id].topTemp),17,muted);
-        }
+        // 单人和多人都在详情里查看地形参数。
+        Label(738,421,TextFormat("纵深 %.0f m     峰顶 %.0f°C",MountainMapDepth(id),profiles[id].topTemp),17,muted);
     }
     Label(738,454,"海拔分区",18,muted);
     if (play)
@@ -543,5 +549,5 @@ bool DrawMountainMap(int id,const ClimbSession* play)
         Label(917,532,TextFormat("我的标记  %d",int(CurrentMarks().size())),17,paper);
     }
     const char* close=play?"继续攀登    M / Esc":"返回选山    Esc";
-    return Button(738,567,312,55,close) || IsKeyPressed(KEY_ESCAPE) || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT);
+    return Button(738,567,312,55,close) || MenuBack() || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT);
 }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- 以属性表定位仓库，单独生成项目时也不依赖 VS 的解决方案工作目录。 -->
+  <PropertyGroup>
+    <RayRoot>$(MSBuildThisFileDirectory)..\</RayRoot>
+    <RayBuildDir>$(RayRoot)build\raylib-dev\</RayBuildDir>
+    <RayConfigDir>$(RayBuildDir)$(Configuration)\</RayConfigDir>
+    <RayLibDir>$(RayConfigDir)lib\</RayLibDir>
+    <OutDir>$(RayConfigDir)$(MSBuildProjectName)\</OutDir>
+    <OutDir Condition="'$(ConfigurationType)'=='StaticLibrary'">$(RayLibDir)</OutDir>
+    <IntDir>$(RayBuildDir)obj\$(Configuration)\$(MSBuildProjectName)\</IntDir>
+  </PropertyGroup>
+</Project>

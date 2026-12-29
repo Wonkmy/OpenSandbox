@@ -15,6 +15,7 @@
 // 商品货架和背包共用图标。指南针、头灯与山峰和天气图标分开绘制。
 void ShopIcon(int i,float x,float y,float size,Color c)
 {
+    if (frontMenu && i>=0 && i<6) { DrawEmblem(Emblem(i),x,y,size,c); return; }
     if (i<4) { SymbolUI(i,x,y,size,c); return; }
     auto p=[&](float a,float b){ return UIPos(x+a*size,y+b*size); };
     float r=scaleUI*size;
@@ -62,7 +63,7 @@ static bool DrawWorkshop(bool trial)
     const Color tint[]={teal,gold,accents[1],accents[5]};
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{4,13,23,192});
     MenuPanel(196,82,888,556,Banner::Camp,80,.13f);
-    Label(234,108,"装备升级",33,paper);
+    DrawMenuHeading(234,108,"装备升级",33);
     Label(433,121,TextFormat("完成不同委托    %d / 20",TotalJobs()),18,teal);
     GoldCoin(850,132,12);
     Label(874,118,TextFormat("%d 金币",coins),22,gold);
@@ -72,14 +73,14 @@ static bool DrawWorkshop(bool trial)
         float y=186+i*89.f;
         Rectangle card=RectUI(234,y,270,79);
         bool over=UIHit(card);
-        if (over && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) { slot=i; receipt=""; uiClick.store(true); }
+        if (over && MenuClick()) { slot=i; receipt=""; uiClick.store(true); }
         Box(234,y,270,79,i==slot?ColorLerp(panel,tint[i],.15f):panel);
-        DrawRectangleRoundedLinesEx(card,.12f,6,scaleUI*(slot==i?2:1),i==slot?tint[i]:over?paper:Fade(muted,.18f));
+        DrawInk(Ink::Frame,234,y,270,79,i==slot?apricot:over?ivory:Fade(muted,.18f));
         if (i==PackStraps) { SymbolUI(BagIcon,254,y+20,38,tint[i]); }
         else if (i==TentLining)
         {
-            DrawTriangle(UIPos(273,y+20),UIPos(251,y+57),UIPos(295,y+57),tint[i]);
-            DrawTriangle(UIPos(273,y+33),UIPos(265,y+57),UIPos(281,y+57),ink);
+            // 旧三角轮廓替换为手绘雪峰徽记。
+            DrawEmblem(Emblem::Peak,251,y+17,44,tint[i]);
         }
         else { ShopIcon(i==CoatLining?3:5,252,y+18,42,tint[i]); }
         Label(311,y+12,names[i],22,paper);
@@ -115,7 +116,7 @@ static bool DrawWorkshop(bool trial)
         receipt=UpgradeGear(slot)?"升级成功，所有山峰生效":"存档失败，升级已取消";
     }
     Label(235,574,"升级对所有山峰生效，售出再购入仍保留。",17,muted);
-    if (Button(826,557,216,52,"返回补给站   Esc") || IsKeyPressed(KEY_ESCAPE)) { receipt=""; return true; }
+    if (Button(826,557,216,52,"返回补给站   Esc") || MenuBack()) { receipt=""; return true; }
     return false;
 }
 
@@ -150,25 +151,25 @@ bool DrawBaseShop(int choice)
     const char* benefits[]={"补充 32 点体力","体温回升 1.4°C","生火取暖 24 秒","减缓 38% 失温","V  查看峰顶方位","L  照亮前方山路"};
     const char* tips[]={"体力不足时食用，体力已满时不消耗。","低温时饮用，每瓶可用一次。","点燃后留在火堆附近，休息时也能取暖。",
         "穿上后持续保暖，可重复穿戴。","仅指示方位，遇到断崖请绕行。","每次出发充满电，可连续照明 3 分钟。"};
-    DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{6,17,29,213});
-    DrawBanner(Banner::Camp,0,-34,1280,204,.12f);
+    DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{6,17,21,75});
+    DrawInk(Ink::Line,55,94,1168,3,Fade(sage,.36f));
     // Esc 优先关闭最上层弹窗。
-    if (shopButton(55,31,132,44,"返回选山") || (!bagOpen && !confirming && !workshop && IsKeyPressed(KEY_ESCAPE)))
+    if (shopButton(55,31,132,44,"返回选山") || (!bagOpen && !confirming && !workshop && MenuBack()))
     {
         // packing=false; quantity=1; receipt[0]=0;
         packing=false; quantity=1; receipt[0]=0;
         return false;
     }
-    Label(215,22,trial?"试玩补给站":"基地补给站",39,paper);
+    DrawMenuHeading(215,22,trial?"试玩补给站":"基地补给站",36);
     Label(219,67,"B A S E   C A M P    /    S U P P L Y",13,gold);
     // 山名作为主标题，海拔和时间单独排在下方。
     // SymbolUI(PeakIcon,639,35,32,paper);
     // Label(682,39,TextFormat("%s   %d m    /    09:00 出发",routes[choice].name,routes[choice].peak),21);
     // 山峰信息整体对齐 1280 宽设计画布的中心。
-    Box(490,8,300,85,ink);
+    DrawInk(Ink::Brush,483,8,314,84,Fade(ink,.90f));
     float titleX=640-(56+MeasureTextEx(uiFont,routes[choice].name,50,1).x)*.5f;
     SymbolUI(PeakIcon,titleX,16,44,paper);
-    Label(titleX+56,12,routes[choice].name,50,paper);
+    DrawMenuHeading(titleX+56,12,routes[choice].name,50);
     CenterText(640,64,TextFormat("%d m    /    09:00 出发",routes[choice].peak),21,muted);
     bool docked=settings.showFPS && statsDocked;
     float walletX=docked?800.f:1030.f;
@@ -176,7 +177,7 @@ bool DrawBaseShop(int choice)
     GoldCoin(walletX+31,54,14);
     CenterText(walletX+114,38,TextFormat("%d 金币",coins),25,gold);
 
-    Box(55,101,1168,67,{21,43,59,245});
+    DrawInk(Ink::Panel,51,99,1176,71,{15,35,39,235});
     // if (!selling)
     {
         Label(76,122,"天气",20,muted);
@@ -207,7 +208,9 @@ bool DrawBaseShop(int choice)
     // }
 
     Label(57,184,"补给货架",24,paper);
-    Label(190,189,"选择商品查看详情",16,muted);
+    // 选中状态和右栏实物插图已说明浏览关系。
+    // Label(190,189,"选择商品查看详情",16,muted);
+    DrawInk(Ink::Line,175,197,564,2,Fade(ivory,.32f));
     // // 背包只排列已拥有的物品，售罄后自动切换到剩余物品。
     // int slot=0;
     for (int i=0;i<6;i++)
@@ -219,14 +222,14 @@ bool DrawBaseShop(int choice)
         Color tint=accents[i];
         Rectangle card=RectUI(x,y,222,167);
         bool hover=!bagOpen && !confirming && !workshop && UIHit(card);
-        if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+        if (hover && MenuClick())
         {
             selected=i; quantity=1; receipt[0]=0; uiClick.store(true);
         }
-        Box(x,y,222,167,ColorLerp({14,32,49,255},tint,selected==i?.16f:.06f));
-        DrawRectangleRoundedLinesEx(card,.12f,8,(selected==i?2:1)*scaleUI,selected==i?gold:hover?paper:Fade(tint,.23f));
-        DrawCircleV(UIPos(x+111,y+47),39*scaleUI,Fade(tint,.09f));
-        ShopIcon(i,x+83,y+19,56,tint);
+        DrawInk(Ink::Panel,x-2,y-2,226,171,selected==i?Color{38,62,61,255}:Color{16,35,39,247});
+        DrawInk(Ink::Frame,x,y,222,167,selected==i?apricot:hover?ivory:Fade(sage,.27f));
+        DrawInk(Ink::Brush,x+63,y+30,96,45,Fade(tint,.10f));
+        ShopIcon(i,x+76,y+10,70,selected==i?apricot:ivory);
         Label(x+13,y+10,i<3?"消耗品":"装备",15,muted);
         // if (pack[i]) { Label(x+162,y+10,"已携带",15,teal); }
     // if (selling && pack[i]>limit[i]) { Label(x+162,y+10,"超限",15,gold); }
@@ -246,8 +249,7 @@ bool DrawBaseShop(int choice)
     // return false;
     // }
     int i=selected;
-    Box(772,184,451,384,{12,29,44,250});
-    DrawBanner(Banner::Summit,774,189,447,100,.09f);
+    MenuPanel(772,184,451,384,Banner::Camp,115,.16f);
     ShopIcon(i,795,205,56,accents[i]);
     Label(871,200,supplies[i],29,paper);
     // 原名称旁的数量移到说明行右侧，明确标示背包持有量。
@@ -391,14 +393,14 @@ bool DrawBaseShop(int choice)
     for (int n=0;n<6;n++) { if (pack[n]>limit[n]) { overweight=true; } }
     bool hover=!bagOpen && !confirming && !workshop && UIHit(RectUI(55,587,310,109));
     Box(55,587,310,109,hover?Color{32,63,79,255}:ink);
-    DrawRectangleRoundedLinesEx(RectUI(55,587,310,109),.12f,8,scaleUI,hover?teal:Fade(teal,.45f));
+    DrawInk(Ink::Frame,55,587,310,109,hover?apricot:Fade(sage,.45f));
     SymbolUI(BagIcon,76,603,26,teal);
     Label(111,606,"打开背包",20,paper);
     Label(220,606,TextFormat("%.2f / 10 kg",load),19,overweight?gold:teal);
     Meter(79,639,260,load/10,overweight?gold:teal);
     float penalty=LoadPenalty(load);
     Label(79,657,overweight?"物资超限，请打开背包售出":TextFormat("步速 -%.0f%%    体力消耗 +%.0f%%",penalty*loadSlow*100,penalty*loadCost*100),16,overweight?gold:muted);
-    if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+    if (hover && MenuClick())
     {
         // selling=true; quantity=1; receipt[0]=0; uiClick.store(true);
         bagOpen=true; bagItem=-1; bagNote=""; receipt[0]=0; uiClick.store(true);
@@ -439,7 +441,8 @@ bool DrawBackpack(bool shop)
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{4,13,23,158});
     MenuPanel(254,158,772,404,Banner::Camp,82);
     SymbolUI(BagIcon,290,192,34,gold);
-    Label(336,193,"登山背包",28);
+    if (frontMenu) { DrawMenuHeading(336,193,"登山背包",28); }
+    else { Label(336,193,"登山背包",28); }
     if (shop)
     {
         GoldCoin(589,210,10);
@@ -461,7 +464,8 @@ bool DrawBackpack(bool shop)
         bool hover=!modal && items[i]>0 && UIHit(cell);
         Color tint=items[i]?accents[i]:muted;
         Box(x,275,w,166,hover?Color{52,78,99,255}:panel);
-        if (hover) { DrawRectangleRoundedLinesEx(cell,.12f,6,2*scaleUI,tint); }
+        if (frontMenu) { DrawInk(Ink::Frame,x,275,w,166,hover?apricot:Fade(muted,.22f)); }
+        else if (hover) { DrawRectangleRoundedLinesEx(cell,.12f,6,2*scaleUI,tint); }
         if (shop)
         {
             ShopIcon(i,cx-22,299,44,items[i]?tint:Fade(muted,.35f));
@@ -475,7 +479,7 @@ bool DrawBackpack(bool shop)
             const char* state=!run.items[i]?"无物资":run.equipped[i]?TextFormat("快捷键   %s",KeyLabel(settings.keys[i+6])):"背包内";
             CenterText(x+81,399,state,17,tint);
         }
-        if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+        if (hover && MenuClick())
         {
             bagItem=i;
             sellCount=1;
@@ -499,7 +503,7 @@ bool DrawBackpack(bool shop)
     Label(293,489,bagNote[0]?bagNote:tip,17,muted);
     if (!modal)
     {
-        return Button(792,475,194,51,shop?"关闭背包":"关闭背包   E",true) || IsKeyPressed(KEY_ESCAPE);
+        return Button(792,475,194,51,shop?"关闭背包":"关闭背包   E",true) || MenuBack();
     }
 
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{4,13,23,176});
@@ -512,7 +516,7 @@ bool DrawBackpack(bool shop)
     {
         int unit=price[i]/2;
         Label(673,248,TextFormat("持有 %d 件",pack[i]),19,muted);
-        if (Button(792,232,55,42,"X") || IsKeyPressed(KEY_ESCAPE)) { bagItem=-1; return false; }
+        if (Button(792,232,55,42,"X") || MenuBack()) { bagItem=-1; return false; }
         Label(438,306,"售出数量",21,paper);
         if (Button(577,297,44,43,"-",false,sellCount>1)) { sellCount--; }
         if (Button(705,297,44,43,"+",false,sellCount<pack[i])) { sellCount++; }

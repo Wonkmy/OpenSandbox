@@ -3,16 +3,24 @@ project(SnowMountainServer LANGUAGES C CXX)
 
 # 独立构建，不引入单机解决方案、图形库或场景烘焙工具。
 add_subdirectory(../SnowMountainNet "${CMAKE_CURRENT_BINARY_DIR}/net")
-add_executable(SnowMountainServer src/main.cpp src/RoomServer.cpp src/RoomConfig.cpp)
+add_executable(SnowMountainServer src/main.cpp src/RoomServer.cpp src/RoomConfig.cpp ../vendor/cJSON/cJSON.c)
+target_compile_definitions(SnowMountainServer PRIVATE CJSON_HIDE_SYMBOLS _CRT_SECURE_NO_WARNINGS)
 target_include_directories(SnowMountainServer PRIVATE include)
 target_link_libraries(SnowMountainServer PRIVATE SnowMountainNet)
-configure_file(../vendor/enet/LICENSE enet-LICENSE.txt COPYONLY)
-configure_file(rooms.ini rooms.ini COPYONLY)
-if(CMAKE_CONFIGURATION_TYPES)
-    add_custom_command(TARGET SnowMountainServer POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/rooms.ini" "$<TARGET_FILE_DIR:SnowMountainServer>/rooms.ini"
-        VERBATIM)
+if(WIN32)
+    target_link_libraries(SnowMountainServer PRIVATE iphlpapi)
 endif()
+# 只部署一份联机配置。改动 JSON 时无需重新链接程序也能同步到各配置的输出目录。
+if(CMAKE_CONFIGURATION_TYPES)
+    set(server_dirs ${CMAKE_CONFIGURATION_TYPES})
+else()
+    set(server_dirs ".")
+endif()
+foreach(dir IN LISTS server_dirs)
+    configure_file(servers.json "${dir}/servers.json" COPYONLY)
+    configure_file(../vendor/enet/LICENSE "${dir}/enet-LICENSE.txt" COPYONLY)
+    configure_file(../vendor/cJSON/LICENSE "${dir}/cJSON-LICENSE.txt" COPYONLY)
+endforeach()
 
 option(SNOW_ROOM_CONSOLE "Build the manual room client" ON)
 if(SNOW_ROOM_CONSOLE)

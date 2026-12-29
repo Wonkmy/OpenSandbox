@@ -6,7 +6,10 @@
 
 namespace snow::net
 {
-inline constexpr std::uint16_t defaultPort=27850;
+// 所有环境的游戏端口统一，目录只下发 IP，不允许覆盖端口。
+inline constexpr std::uint16_t gamePort=27850;
+inline constexpr std::uint16_t directoryPort=27849;
+inline constexpr std::uint8_t maxRoomPlayers=6;
 // 旧版一座山只有一个固定的六人房，现由服务器下发各山的房间列表。
 // inline constexpr std::uint8_t roomCount=5,roomCapacity=6;
 inline constexpr std::uint8_t mountainCount=5;
@@ -56,7 +59,19 @@ struct RealmInfo
     std::uint8_t id=0;
     std::string name;
 };
-enum class Op : std::uint8_t { Counts=1, Join, Roster, Leave, Rejected, World, Resume, Realms, SelectRealm };
+// 环境状态来自服务端。忙碌仅作提示，能否进入具体房间仍由实际余位决定。
+enum class EnvironmentStatus : std::uint8_t { Closed, Open, Busy, Unavailable };
+struct EnvironmentInfo
+{
+    std::string key,name;
+    // std::uint16_t port=0; // 旧目录按端口区分同机环境。
+    std::string ip;
+    EnvironmentStatus status=EnvironmentStatus::Closed;
+    bool Enabled() const { return status==EnvironmentStatus::Open || status==EnvironmentStatus::Busy; }
+};
+bool ValidEnvironmentKey(std::string_view key);
+bool ValidGameIp(std::string_view ip);
+enum class Op : std::uint8_t { Counts=1, Join, Roster, Leave, Rejected, World, Resume, Realms, SelectRealm, Environments };
 enum class Rejection : std::uint8_t { Full=1, BadRoom, BadName, Expired };
 // 单座山总人数可能超过 255。
 using Counts=std::array<std::uint16_t,mountainCount>;
@@ -66,6 +81,8 @@ struct Message
     Op op;
     std::uint8_t realm=0;
     std::vector<RealmInfo> realms;
+    std::string environment;
+    std::vector<EnvironmentInfo> environments;
     // Counts counts{}; // 旧协议仅包含五个总人数。
     RoomDirectory rooms;
     std::uint8_t mountain=lobby;

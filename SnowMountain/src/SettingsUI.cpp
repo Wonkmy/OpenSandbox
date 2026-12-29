@@ -72,7 +72,8 @@ void ApplyPendingSettings(Shader land,Shader display)
 static int activeSlider=-1;
 static void SettingRow(float y,const char* title)
 {
-    Box(420,y,666,48,panel);
+    if (frontMenu) { DrawInk(Ink::Line,420,y+47,666,2,Fade(sage,.24f)); }
+    else { Box(420,y,666,48,panel); }
     Label(440,y+12,title,20);
 }
 
@@ -90,7 +91,7 @@ static void SwitchRow(float y,const char* title,int& value)
 {
     SettingRow(y,title);
     bool over=UIHit(RectUI(941,y,127,48));
-    if (over && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+    if (over && MenuClick())
     {
         value=!value;
         uiClick.store(true);
@@ -104,10 +105,10 @@ static void SliderRow(float y,const char* title,int& value,int low=0,int high=10
 {
     SettingRow(y,title);
     bool over=UIHit(RectUI(660,y,310,48));
-    if (over && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) { activeSlider=int(y); }
+    if (over && MenuClick()) { activeSlider=int(y); }
     if (activeSlider==int(y))
     {
-        float t=Clamp((GetMousePosition().x-UIPos(672,0).x)/(286*scaleUI),0,1);
+        float t=Clamp((MenuPointer().x-UIPos(672,0).x)/(286*scaleUI),0,1);
         value=low+int(roundf(t*(high-low)));
     }
     float t=float(value-low)/(high-low);
@@ -119,22 +120,35 @@ static void SliderRow(float y,const char* title,int& value,int low=0,int high=10
 void DrawSettings()
 {
     bool capturing=binding>=0;
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) { settingsNote=""; }
-    if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) { activeSlider=-1; }
+    if (MenuClick()) { settingsNote=""; }
+    if (!MenuHeld()) { activeSlider=-1; }
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{4,13,24,147});
     MenuPanel(168,50,944,620,Banner::Survey,84,.14f);
-    Label(202,81,"游戏设置",32,paper);
+    if (frontMenu)
+    {
+        DrawEmblem(Emblem::Settings,199,77,39,apricot);
+        DrawMenuHeading(252,81,"游戏设置",32);
+    }
+    else { Label(202,81,"游戏设置",32,paper); }
     Label(924,92,"S E T T I N G S",15,muted);
     Box(196,140,888,1,Fade(muted,.3f));
     const char* tabs[]={"显示","画质","声音","操作","按键","界面","地面引导"};
     for (int i=0;i<7;i++)
     {
-        if (Button(195,169.f+56*i,194,48,tabs[i],settingsPage==i))
+        if (frontMenu && settingsPage!=i)
         {
-            settingsPage=i;
-            binding=activeSlider=-1;
-            settingsNote="";
+            float y=169.f+56*i;
+            bool hover=UIHit(RectUI(195,y,194,48));
+            if (hover) { DrawInk(Ink::Brush,195,y,194,48,Fade(sage,.12f)); }
+            CenterText(292,y+13,tabs[i],20,hover?ivory:muted);
+            if (!hover || !MenuClick()) { continue; }
+            uiClick.store(true);
         }
+        else if (!Button(195,169.f+56*i,194,48,tabs[i],settingsPage==i)) { continue; }
+        // 仍按原逻辑结束按键监听和滑动。
+        settingsPage=i;
+        binding=activeSlider=-1;
+        settingsNote="";
     }
     const char* hint="";
     auto& s=draft;
@@ -204,7 +218,7 @@ void DrawSettings()
         if (binding>=0)
         {
             int k=GetKeyPressed();
-            if (k==KEY_ESCAPE) { binding=-1; settingsNote=""; }
+            if (k==KEY_ESCAPE || MenuBack()) { binding=-1; settingsNote=""; }
             else if (CanBind(k))
             {
                 // 已占用的按键直接对调，保证每个动作都有按键。
@@ -251,7 +265,7 @@ void DrawSettings()
         for (int i=0;i<5;i++)
         {
             float x=648.f+52*i;
-            if (UIHit(RectUI(x,470,42,36)) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+            if (UIHit(RectUI(x,470,42,36)) && MenuClick())
             {
                 s.red=colors[i].r; s.green=colors[i].g; s.blue=colors[i].b;
                 uiClick.store(true);
@@ -276,7 +290,7 @@ void DrawSettings()
         binding=-1;
         settingsNote="已恢复默认值，点击应用后生效。";
     }
-    if (Button(674,596,178,50,"取消") || (!capturing && IsKeyPressed(KEY_ESCAPE)))
+    if (Button(674,596,178,50,"取消") || (!capturing && MenuBack()))
     {
         settingsOpen=false;
         binding=-1;

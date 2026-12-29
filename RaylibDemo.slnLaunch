@@ -7,7 +7,7 @@
         "Action": "Start"
       },
       {
-        "Path": "SnowMountain.vcxproj",
+        "Path": "SnowMountain\\SnowMountain.vcxproj",
         "Action": "Start"
       }
     ]

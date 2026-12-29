@@ -66,7 +66,7 @@ void LoadMountainFont()
 void LayoutUI()
 {
     scaleUI=fminf(GetScreenWidth()/1280.f,GetScreenHeight()/720.f);
-    if (screen==Climbing || screen==Entering) { scaleUI*=settings.hudScale*.01f; }
+    if (!frontMenu && (screen==Climbing || screen==Entering)) { scaleUI*=settings.hudScale*.01f; }
     ox=(GetScreenWidth()-1280*scaleUI)/2;
     oy=(GetScreenHeight()-720*scaleUI)/2;
 }
@@ -76,11 +76,28 @@ Rectangle RectUI(float x,float y,float w,float h)
 }
 void Box(float x,float y,float w,float h,Color c)
 {
+    if (frontMenu && w>=45 && h>=28)
+    {
+        if (ColorIsEqual(c,panel)) { c={35,57,61,231}; }
+        if (ColorIsEqual(c,ink)) { c={12,29,34,240}; }
+        DrawInk(Ink::Panel,x-2,y-2,w+4,h+4,c);
+        return;
+    }
+    if (frontMenu && w>80 && h<=2) { DrawInk(Ink::Line,x,y,w,h+1,c); return; }
     DrawRectangleRounded(RectUI(x,y,w,h),.12f,6,c);
 }
 void Label(float x,float y,const char* s,float size,Color c)
 {
-    DrawTextEx(uiFont,s,{ox+x*scaleUI,oy+y*scaleUI},size*scaleUI,scaleUI,c);
+    if (frontMenu)
+    {
+        if (ColorIsEqual(c,paper)) { c=ivory; }
+        else if (ColorIsEqual(c,teal)) { c=sage; }
+        else if (ColorIsEqual(c,gold)) { c=apricot; }
+        else if (ColorIsEqual(c,muted)) { c={171,190,184,255}; }
+    }
+    Vector2 pos=UIPos(x,y);
+    if (frontMenu) { pos={roundf(pos.x),roundf(pos.y)}; }
+    DrawTextEx(uiFont,s,pos,size*scaleUI,scaleUI,c);
 }
 // 调试面板使用窗口坐标，独立于 HUD 缩放，弹窗和 H 键都不改变其层级。
 Rectangle statsRect{};
@@ -129,9 +146,73 @@ void UpdateRenderPanel(bool mouseFree)
     statsCaptured=over || dragging;
 }
 
+// 用设计坐标保存虚拟光标，缩放窗口时不移动系统鼠标。
+static bool padActive=false;
+static Vector2 padPosition={640,360};
+static float padMoveX=0;
+
+void UpdateMenuPointer()
+{
+    padMoveX=0;
+    if (!IsGamepadAvailable(0) || !IsWindowFocused() || Vector2LengthSqr(GetMouseDelta())>0 ||
+        IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT))
+    {
+        padActive=false;
+        return;
+    }
+    Vector2 stick={GetGamepadAxisMovement(0,GAMEPAD_AXIS_LEFT_X),GetGamepadAxisMovement(0,GAMEPAD_AXIS_LEFT_Y)};
+    float length=Vector2Length(stick);
+    if (length<.22f)
+    {
+        if (IsGamepadButtonPressed(0,GAMEPAD_BUTTON_RIGHT_FACE_DOWN) ||
+            IsGamepadButtonPressed(0,GAMEPAD_BUTTON_RIGHT_FACE_RIGHT)) { padActive=true; }
+        return;
+    }
+    padActive=true;
+    float amount=Clamp((length-.22f)/.78f,0.f,1.f);
+    float step=amount*(150+800*amount)*fminf(GetFrameTime(),.04f)/length;
+    float last=padPosition.x;
+    padPosition.x=Clamp(last+stick.x*step,0,1280);
+    padPosition.y=Clamp(padPosition.y+stick.y*step,0,720);
+    padMoveX=(padPosition.x-last)*scaleUI;
+}
+
+Vector2 MenuPointer()
+{
+    return frontMenu && padActive?UIPos(padPosition.x,padPosition.y):GetMousePosition();
+}
+float MenuDragX() { return frontMenu && padActive?padMoveX:GetMouseDelta().x; }
+bool MenuClick()
+{
+    return IsMouseButtonPressed(MOUSE_BUTTON_LEFT) ||
+        (frontMenu && padActive && IsGamepadButtonPressed(0,GAMEPAD_BUTTON_RIGHT_FACE_DOWN));
+}
+bool MenuHeld()
+{
+    return IsMouseButtonDown(MOUSE_BUTTON_LEFT) ||
+        (frontMenu && padActive && IsGamepadButtonDown(0,GAMEPAD_BUTTON_RIGHT_FACE_DOWN));
+}
+bool MenuBack()
+{
+    return IsKeyPressed(KEY_ESCAPE) ||
+        (frontMenu && padActive && IsGamepadButtonPressed(0,GAMEPAD_BUTTON_RIGHT_FACE_RIGHT));
+}
+void DrawMenuPointer()
+{
+    if (!padActive) { return; }
+    Vector2 p=MenuPointer();
+    float r=(MenuHeld()?7.f:10.f)*scaleUI;
+    DrawRing(p,r-2*scaleUI,r+2*scaleUI,0,360,40,ink);
+    DrawRing(p,r-scaleUI,r+scaleUI,0,360,40,ivory);
+    DrawCircleV(p,2.2f*scaleUI,apricot);
+    CenterText(640,696,"A  确认      B  返回",15,ivory);
+}
+
 bool UIHit(Rectangle rect)
 {
-    return !statsCaptured && CheckCollisionPointRec(GetMousePosition(),rect);
+    Vector2 p=MenuPointer();
+    bool captured=frontMenu && padActive?settings.showFPS && CheckCollisionPointRec(p,statsRect):statsCaptured;
+    return !captured && CheckCollisionPointRec(p,rect);
 }
 
 void DrawRenderPanel(int width,int height,int triangles,int vertices,int meshes,int snow)
@@ -183,6 +264,47 @@ bool Button(float x,float y,float w,float h,const char* s,bool accent,bool enabl
 {
     Rectangle r=RectUI(x,y,w,h);
     bool hover=interactive && enabled && UIHit(r);
+    // 单独的箭头和加减号只画圆头笔画，仍用整个按钮区域响应点击。
+    if ((s[0]=='<' || s[0]=='>' || s[0]=='+' || s[0]=='-') && s[1]=='\0')
+    {
+        Color color=!enabled?Color{83,106,110,255}:hover?apricot:frontMenu?ivory:paper;
+        float half=fminf(r.width,r.height)*.24f;
+        float cx=r.x+r.width*.5f,cy=r.y+r.height*.5f;
+        float radius=1.9f*scaleUI;
+        if (s[0]=='+' || s[0]=='-')
+        {
+            DrawRectangleRounded({cx-half,cy-radius,2*half,2*radius},1.f,6,color);
+            if (s[0]=='+') { DrawRectangleRounded({cx-radius,cy-half,2*radius,2*half},1.f,6,color); }
+        }
+        else
+        {
+            float dx=(s[0]=='>'?1.f:-1.f)*half*.54f;
+            Vector2 top={cx-dx,cy-half},tip={cx+dx,cy},bottom={cx-dx,cy+half};
+            StrokeUI(top,tip,2*radius,color);
+            StrokeUI(tip,bottom,2*radius,color);
+            DrawCircleV(top,radius,color);
+            DrawCircleV(tip,radius,color);
+            DrawCircleV(bottom,radius,color);
+        }
+        bool pressed=hover && MenuClick();
+        if (pressed) { uiClick.store(true); }
+        return pressed;
+    }
+    if (frontMenu)
+    {
+        // 手绘按钮只改变笔触与颜色，命中区域和焦点不随悬停变化。
+        Color fill=accent?(hover?ivory:apricot):(hover?Color{60,88,86,255}:Color{36,58,61,245});
+        if (!enabled) { fill={36,52,54,174}; }
+        DrawInk(accent?Ink::Brush:Ink::Panel,x-2,y-1,w+4,h+2,fill);
+        if (enabled && !accent) { DrawInk(Ink::Frame,x-1,y-1,w+2,h+2,Fade(ivory,hover?.72f:.20f)); }
+        float size=h>=55?22.f:h>=40?19.f:17.f;
+        float span=MeasureTextEx(uiFont,s,size,1).x;
+        if (span>w-14 && span>0) { size*=std::max(1.f,w-14)/span; }
+        CenterText(x+w*.5f,y+(h-size)*.5f-1,s,size,!enabled?Fade(muted,.72f):accent?ink:hover?WHITE:ivory);
+        bool pressed=hover && MenuClick();
+        if (pressed) { uiClick.store(true); }
+        return pressed;
+    }
     Box(x,y,w,h,!enabled?panel:accent?(hover?paper:gold):(hover?Color{56,86,110,255}:panel));
     if (enabled && w>55)
     {
@@ -195,6 +317,20 @@ bool Button(float x,float y,float w,float h,const char* s,bool accent,bool enabl
     if (pressed) { uiClick.store(true); }
     return pressed;
 }
+// 底栏的辅助操作只用手绘图标与短文字，把实色笔刷留给主按钮。
+bool MenuLink(float x,float y,float w,const char* text,Emblem icon)
+{
+    bool hover=UIHit(RectUI(x,y,w,54));
+    Color color=hover?apricot:ivory;
+    float left=x+(w-34-MeasureTextEx(uiFont,text,18,1).x)*.5f;
+    DrawEmblem(icon,left,y+13,27,hover?apricot:sage);
+    Label(left+34,y+17,text,18,color);
+    if (hover) { DrawInk(Ink::Line,x+10,y+48,w-20,4,apricot); }
+    if (!hover || !MenuClick()) { return false; }
+    uiClick.store(true);
+    return true;
+}
+
 void Meter(float x,float y,float w,float value,Color c)
 {
     Box(x,y,w,6,{56,78,96,255});
@@ -277,6 +413,12 @@ static void MountainIcon(int id,float x,float y)
 Vector2 UIPos(float x,float y) { return {ox+x*scaleUI,oy+y*scaleUI}; }
 void Tile(float x,float y,float w,float h)
 {
+    if (frontMenu)
+    {
+        DrawInk(Ink::Panel,x-2,y-2,w+4,h+4,{15,34,40,244});
+        DrawInk(Ink::Frame,x,y,w,h,Fade(sage,.24f));
+        return;
+    }
     Box(x,y+3,w,h,{4,13,22,66});
     Box(x,y,w,h,{11,26,40,218});
     DrawRectangleRoundedLinesEx(RectUI(x,y,w,h),.12f,6,scaleUI,{192,225,242,62});
@@ -300,6 +442,15 @@ void StrokeUI(Vector2 start,Vector2 end,float thickness,Color c)
 
 void SymbolUI(int id,float x,float y,float size,Color c)
 {
+    if (frontMenu)
+    {
+        if (id>=BarIcon && id<=CoatIcon) { DrawEmblem(Emblem(id),x,y,size,c); return; }
+        if (id==PeakIcon || id==LockIcon || id==BagIcon)
+        {
+            DrawEmblem(id==PeakIcon?Emblem::Peak:id==BagIcon?Emblem::Bag:Emblem::Lock,x,y,size,c);
+            return;
+        }
+    }
     float s=size/32;
     auto p=[&](float a,float b){ return UIPos(x+a*s,y+b*s); };
     auto line=[&](float a,float b,float u,float v,float width=2.4f)
@@ -531,7 +682,8 @@ static void DrawGuide()
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{5,14,22,186});
     MenuPanel(286,83,708,554,Banner::Survey,88,.13f);
     SymbolUI(PeakIcon,324,117,40,gold);
-    Label(381,121,"攀登手册",31,paper);
+    if (frontMenu) { DrawMenuHeading(381,121,"攀登手册",31); }
+    else { Label(381,121,"攀登手册",31,paper); }
     // Label(327,184,"从木门出发，跟随方向针穿过林线与雪线，靠近橙色峰旗登顶。",19,muted);
     Label(327,166,"绕过岩壁与断谷，靠近峰旗登顶。夜间降温，注意保暖。",18,muted);
     Label(327,191,"留意预警。落石时横向避让，寒潮时离岸，白障时找背风坡或扎营。",17,gold);
@@ -552,7 +704,7 @@ static void DrawGuide()
     Label(327,482,"M 停步 1 秒后看地图    F 标记    G 消耗体力传送    V 峰顶方位    L 头灯（耗电）",16,teal);
     Label(327,504,"J 委托和图鉴    T 收起追踪    C 摄影    B 露营    X 长按搜寻或调查奇遇",16,teal);
     Label(327,526,"坠崖、体力耗尽或体温降至 32°C 将失败。徒步登顶奖励 30 金币。",16,gold);
-    if (Button(490,551,300,54,"返回",true) || IsKeyPressed(KEY_ESCAPE)) { guide=false; }
+    if (Button(490,551,300,54,"返回",true) || MenuBack()) { guide=false; }
 }
 
 /* 原选山面板替换为带路线记录的山景卡片。
@@ -597,11 +749,16 @@ bool DrawMenu(int& choice)
         return DrawOnlineMenu(choice);
     }
     if (packing) { return DrawBaseShop(choice); }
-    DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{7,19,31,115});
-    DrawBanner(multiplayer?Banner::Signal:Banner::Summit,0,-30,1280,205,.13f);
+    // 原渐变与局部横幅改为贯穿大厅的整幅版画。
+    // DrawBanner(multiplayer?Banner::Signal:Banner::Summit,0,-30,1280,205,.13f);
+    DrawEmblem(Emblem::Crest,66,39,77);
+    DrawMenuHeading(154,43,"雪境之巅",42);
+    Label(157,97,"S N O W   M O U N T A I N",13,sage);
+    DrawInk(Ink::Line,70,136,1140,3,Fade(ivory,.25f));
     int completed=0;
     // for (int t:bestTimes) { if (t>0) { completed++; } }
     for (bool done:reached) { if (done) { completed++; } }
+#if 0 // 旧标题与模式标签重复，改为上方的印章式字标。
     Label(70,39,"雪境之巅",52);
     // 当前模式已由中间的选中按钮标明。
     if (multiplayer) { Label(74,105,"S N O W   M O U N T A I N",14,Fade(muted,.72f)); }
@@ -614,18 +771,28 @@ bool DrawMenu(int& choice)
 #endif
     }
     // 以画面中线对称排布，调试面板停靠时只压缩右侧信息区。
+#endif
     constexpr float modeWidth=154,halfGap=5;
     bool compact=settings.showFPS && statsDocked;
     float badgeX=compact?816.f:966.f;
     // 选服弹窗和无服遮罩共用同一组卡片，弹窗下的所有点击都禁用。
     bool blocked=multiplayer && LobbyBlocked();
     bool active=mapId<0 && !guide && !blocked;
-    if (Button(640-halfGap-modeWidth,56,modeWidth,55,"单人模式",!multiplayer,true,active) && multiplayer)
+    auto modeTab=[&](float x,const char* text,bool selected)
+    {
+        bool hover=active && UIHit(RectUI(x,51,modeWidth,65));
+        Color color=selected?apricot:hover?ivory:muted;
+        CenterText(x+modeWidth*.5f,66,text,24,color);
+        if (selected || hover) { DrawInk(Ink::Line,x+19,102,modeWidth-38,selected?7:3,color); }
+        if (hover && !selected && MenuClick()) { uiClick.store(true); return true; }
+        return false;
+    };
+    if (modeTab(640-halfGap-modeWidth,"单人模式",!multiplayer))
     {
         ExitMultiplayer(choice);
         return false;
     }
-    if (Button(640+halfGap,56,modeWidth,55,"多人模式",multiplayer,true,active) && !multiplayer)
+    if (modeTab(640+halfGap,"多人模式",multiplayer))
     {
         disconnectNoticeUntil=0;
         OpenMultiplayer(choice);
@@ -635,11 +802,10 @@ bool DrawMenu(int& choice)
     if (!multiplayer)
     {
         if (GetTime()<disconnectNoticeUntil) { CenterText(640,118,"连接中断，已退出多人模式",18,gold); }
-        Tile(badgeX,53,compact?152:240,60);
-        SymbolUI(PeakIcon,badgeX+(compact?12:17),65,compact?24:32,gold);
+        DrawEmblem(Emblem::Summit,badgeX+(compact?8:10),compact?63:55,compact?28:46,apricot);
         Label(badgeX+(compact?44:65),65,TextFormat("已登顶    %d / 5",completed),compact?16:18);
         float barX=badgeX+(compact?19:67),barWidth=compact?18.f:25.f;
-        for (int i=0;i<5;i++) { Box(barX+(barWidth+6)*i,94,barWidth,4,reached[i]?gold:muted); }
+        for (int i=0;i<5;i++) { DrawInk(Ink::Line,barX+(barWidth+6)*i,94,barWidth,5,reached[i]?apricot:Fade(muted,.44f)); }
     }
     if (guide) { DrawGuide(); return false; }
     bool grayCards=multiplayer && BeginOfflineCards();
@@ -650,6 +816,69 @@ bool DrawMenu(int& choice)
         bool locked=!MountainUnlocked(i);
         // bool over=!locked && !packing && UIHit(RectUI(x,154,212,402));
         bool selected=!grayCards && i==choice;
+        // 卡片在单人和联机时使用相同构图，悬停只描边；点详情不改变选择。
+        // 调试面板最下沿在 178，停靠时为最后一张卡留出空间。
+        float y=compact?(selected?181.f:184.f):(selected?159.f:172.f);
+        bool over=active && UIHit(RectUI(x,y,212,372));
+        DrawInk(Ink::Panel,x-3,y+4,218,376,{4,12,14,130});
+        DrawInk(Ink::Panel,x-3,y-2,218,376,selected?Color{26,52,53,255}:Color{17,35,40,255});
+        DrawPrint(i,RectUI(x+4,y+4,204,219));
+        if (locked) { DrawRectangleRec(RectUI(x+4,y+4,204,219),{6,21,26,128}); }
+        DrawInk(Ink::Brush,x+11,y+14,41,27,{10,30,37,219});
+        CenterText(x+31,y+18,TextFormat("%02d",i+1),17,ivory);
+        if (locked)
+        {
+            DrawEmblem(Emblem::Lock,x+85,y+66,42);
+            CenterText(x+106,y+116,"尚未解锁",18,ivory);
+            DrawInk(Ink::Brush,x+41,y+164,130,36,ink);
+            GoldCoin(x+59,y+182,9);
+            Label(x+76,y+172,TextFormat("%d  试玩一次",trialAreas[i].price),16,apricot);
+        }
+        else if (!multiplayer && hasBestEnd[i])
+        {
+            DrawInk(Ink::Brush,x+11,y+175,102,32,ink);
+            CenterText(x+62,y+182,"BEST END",16,apricot);
+        }
+        DrawInk(Ink::Frame,x-3,y-3,218,378,selected?apricot:over?ivory:Fade(ivory,.27f));
+        if (selected) { DrawInk(Ink::Line,x+5,y-3,202,7,apricot); }
+        if (DrawMapBadge(i,x+89,y+12,active)) { mapId=i; }
+        else if (over && MenuClick())
+        {
+            choice=i; uiClick.store(true);
+            if (multiplayer) { BrowseRooms(); }
+        }
+
+        DrawMenuHeading(x+16,y+234,routes[i].name,28,selected?apricot:locked?muted:ivory);
+        Label(x+126,y+241,TextFormat("%d m",routes[i].peak),17,muted);
+        Label(x+18,y+272,routes[i].note,17,Fade(ivory,.72f));
+        DrawInk(Ink::Line,x+16,y+304,180,3,Fade(sage,.32f));
+        if (locked)
+        {
+            int required=i==2?(hasBestEnd[0]?1:0):i-1;
+            bool both=i==2 && !hasBestEnd[0] && !hasBestEnd[1];
+            CenterText(x+106,y+316,both?"雾杉峰、银脊山":TextFormat("需在%s达成",routes[required].name),16,muted);
+            CenterText(x+106,y+340,both?"均达成 BEST END":"BEST END",16,apricot);
+        }
+        else if (multiplayer)
+        {
+            int online=OnlinePlayers(i);
+            Color c=online>0?sage:muted;
+            DrawEmblem(Emblem::Party,x+15,y+324,26,c);
+            Label(x+49,y+329,online<0?"服务器未连接":TextFormat("%d 人在线",online),17,c);
+            if (online>=0)
+            {
+                Color arrow=selected?apricot:over?ivory:Fade(muted,.6f);
+                StrokeUI(UIPos(x+179,y+332),UIPos(x+185,y+338),2*scaleUI,arrow);
+                StrokeUI(UIPos(x+185,y+338),UIPos(x+179,y+344),2*scaleUI,arrow);
+            }
+        }
+        else
+        {
+            DrawEmblem(Emblem::Flag,x+14,y+325,24,reached[i]?sage:muted);
+            Label(x+42,y+329,bestTimes[i]?TextFormat("徒步最佳  %02d:%02d",bestTimes[i]/60,bestTimes[i]%60):
+                reached[i]?"已登顶":"尚未登顶",16,reached[i]?sage:muted);
+        }
+#if 0 // 原小幅程序卡面与逐条参数，由版画和二级详情替代。
         // 多人卡片精简参数后缩短卡身，点击范围随之收紧。
         float y=(selected?154.f:168.f)+(multiplayer?24.f:0.f);
         float cardHeight=multiplayer?338.f:389.f;
@@ -734,6 +963,7 @@ bool DrawMenu(int& choice)
         // 原多人底栏 CenterText(x+106,y+343,MountainPopulation(i),17,teal) 已移到上方精简卡片。
         SymbolUI(ClockIcon,x+18,y+342,20,reached[i]?teal:muted);
         Label(x+48,y+342,bestTimes[i]?TextFormat("徒步最佳  %02d:%02d",bestTimes[i]/60,bestTimes[i]%60):reached[i]?"已登顶":"尚未登顶",17,reached[i]?teal:muted);
+#endif
     }
     if (grayCards) { EndShaderMode(); }
     if (mapId>=0)
@@ -757,12 +987,12 @@ bool DrawMenu(int& choice)
         bool trial=!MountainUnlocked(choice);
         CenterText(640,568,trial?TextFormat("余额 %d 金币    试玩不计进度，确认出发时扣费",coins):
             "同一局完成 4 项委托并登顶，即可达成 BEST END",17,muted);
-        if (Button(70,608,180,52,"攀登手册")) { guide=true; }
-        if (Button(265,608,164,52,"游戏设置")) { OpenSettings(); }
+        if (MenuLink(70,603,180,"攀登手册",Emblem::Compass)) { guide=true; }
+        if (MenuLink(265,603,164,"游戏设置",Emblem::Settings)) { OpenSettings(); }
         const char* enter=trial?TextFormat("准备试玩    /    %s",routes[choice].name):TextFormat("前往补给站    /    %s",routes[choice].name);
         if (Button(469,596,342,67,enter,true)) { packing=true; }
-        if (Button(844,608,164,52,"探险手记   J") || IsKeyPressed(KEY_J)) { journalOpen=true; albumTab=false; }
-        if (Button(1040,608,170,52,"退出游戏")) { quitDemo=true; }
+        if (MenuLink(844,603,164,"探险手记   J",Emblem::Journal) || IsKeyPressed(KEY_J)) { journalOpen=true; albumTab=false; }
+        if (MenuLink(1040,603,170,"退出游戏",Emblem::Leave)) { quitDemo=true; }
         return false;
     }
 #if 0

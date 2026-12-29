@@ -77,6 +77,7 @@ int main()
         }
     }
     ApplySettings(world.land,world.display,true);
+    PrepareMenuImages();
 
     // showLoading("雪境之巅",100);
     // 仅模拟启动进度，不连接服务器。持续刷新窗口，允许关闭。
@@ -139,6 +140,7 @@ int main()
     CloseAlbum(true);
     world.Release();
     UnloadMountainMaps();
+    FreeMenuImages();
     UnloadMenuArt();
     UnloadFont(uiFont);
     if (IsAudioStreamValid(sound)) { UnloadAudioStream(sound); }

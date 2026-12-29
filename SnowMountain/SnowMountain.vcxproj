@@ -1,0 +1,178 @@
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{A12EF42C-E873-49BC-827A-F46A5B75838E}</ProjectGuid>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <PlatformToolset>v143</PlatformToolset>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Debug'">true</UseDebugLibraries>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Release'">false</UseDebugLibraries>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <Import Project="..\Shared\BuildPaths.props" />
+  <PropertyGroup>
+    <!-- 烘焙工具和临时密钥都留在 obj 下，不进入运行和分发目录。 -->
+    <TerrainToolDir>$(RayBuildDir)obj\$(Configuration)\SnowTerrainBaker\</TerrainToolDir>
+    <OutDir Condition="'$(SnowTerrainBaker)'=='true'">$(TerrainToolDir)</OutDir>
+    <IntDir Condition="'$(SnowTerrainBaker)'=='true'">$(TerrainToolDir)intermediate\</IntDir>
+    <TargetName Condition="'$(SnowTerrainBaker)'=='true'">SnowTerrainBaker</TargetName>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <LanguageStandard_C>stdc11</LanguageStandard_C>
+      <AdditionalIncludeDirectories>$(ProjectDir)include;..\SnowMountainNet\include;$(RayRoot);..\vendor\raylib\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalOptions>/utf-8 /bigobj %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <!-- 先解析 raylib 的 CloseWindow，避免链接到 user32 的同名函数。 -->
+      <AdditionalDependencies>$(RayLibDir)raylib.lib;$(RayLibDir)SnowMountainNet.lib;opengl32.lib;winmm.lib;ws2_32.lib;gdi32.lib;user32.lib;shell32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <!-- 仅本地调试构建可以落盘原始场景数据。Release 和独立打包脚本均不定义此宏。 -->
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
+    <ClCompile>
+      <PreprocessorDefinitions>SNOW_DEV_TERRAIN_CACHE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(IntDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions Condition="'$(SnowTerrainBaker)'=='true'">SNOW_TERRAIN_BAKER;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions Condition="'$(SnowTerrainBaker)'!='true'">SNOW_PACKED_TERRAIN;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="src\BaseShop.cpp" />
+    <ClCompile Include="src\Biomes.cpp" />
+    <ClCompile Include="src\Climb.cpp" />
+    <ClCompile Include="src\ClimbHUD.cpp" />
+    <ClCompile Include="src\ClimbSession.cpp" />
+    <ClCompile Include="src\Expedition.cpp" />
+    <ClCompile Include="src\Progression.cpp" />
+    <ClCompile Include="src\JournalUI.cpp" />
+    <ClCompile Include="src\Landscape.cpp" />
+    <ClCompile Include="src\MountainMesh.cpp" />
+    <ClCompile Include="src\TerrainCache.cpp" />
+    <ClCompile Include="src\ResourcePack.cpp" />
+    <ClCompile Include="src\TerrainSites.cpp" />
+    <ClCompile Include="src\main.cpp" />
+    <ClCompile Include="src\MountainMap.cpp" />
+    <ClCompile Include="src\MountainScene.cpp" />
+    <ClCompile Include="src\MountainUI.cpp" />
+    <ClCompile Include="src\MenuArt.cpp" />
+    <ClCompile Include="src\MenuIllustrations.cpp" />
+    <ClCompile Include="src\Multiplayer.cpp" />
+    <ClCompile Include="src\ServerDirectory.cpp" />
+    <ClCompile Include="src\Climbers.cpp" />
+    <ClCompile Include="src\ClimberModel.cpp" />
+    <ClCompile Include="src\Outfit.cpp" />
+    <ClCompile Include="src\GroupPhoto.cpp" />
+    <ClCompile Include="src\RenderStats.cpp" />
+    <ClCompile Include="src\SceneBatch.cpp" />
+    <ClCompile Include="src\SceneRenderer.cpp" />
+    <ClCompile Include="src\Settings.cpp" />
+    <ClCompile Include="src\SettingsUI.cpp" />
+    <ClCompile Include="src\Wildlife.cpp" />
+    <ClCompile Include="src\Wind.cpp" />
+    <ClCompile Include="src\Wilderness.cpp" />
+    <ClCompile Include="src\Trial.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="include\BaseShop.h" />
+    <ClInclude Include="include\Biomes.h" />
+    <ClInclude Include="include\Climb.h" />
+    <ClInclude Include="include\ClimbHUD.h" />
+    <ClInclude Include="include\ClimbSession.h" />
+    <ClInclude Include="include\Expedition.h" />
+    <ClInclude Include="include\Progression.h" />
+    <ClInclude Include="include\JournalUI.h" />
+    <ClInclude Include="include\Landscape.h" />
+    <ClInclude Include="include\MountainMesh.h" />
+    <ClInclude Include="include\TerrainCache.h" />
+    <ClInclude Include="include\ResourcePack.h" />
+    <ClInclude Include="include\MountainMap.h" />
+    <ClInclude Include="include\MountainScene.h" />
+    <ClInclude Include="include\MountainUI.h" />
+    <ClInclude Include="include\Multiplayer.h" />
+    <ClInclude Include="include\ServerDirectory.h" />
+    <ClInclude Include="include\Climbers.h" />
+    <ClInclude Include="include\Outfit.h" />
+    <ClInclude Include="include\GroupPhoto.h" />
+    <ClInclude Include="include\RenderStats.h" />
+    <ClInclude Include="include\SceneBatch.h" />
+    <ClInclude Include="include\SceneRenderer.h" />
+    <ClInclude Include="include\Settings.h" />
+    <ClInclude Include="include\SettingsUI.h" />
+    <ClInclude Include="include\Wildlife.h" />
+    <ClInclude Include="include\Wind.h" />
+    <ClInclude Include="include\Wilderness.h" />
+    <ClInclude Include="include\Trial.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="Summit.rc">
+      <AdditionalIncludeDirectories>$(ProjectDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Image Include="Summit.ico" />
+    <!-- 环境列表移至服务端。VS 的 C++ 项目项逐一列出，避免使用 ui_*.svg 产生加载警告。 -->
+    <None Include="Data\ui_alps.svg" />
+    <None Include="Data\ui_emblems.svg" />
+    <None Include="Data\ui_ink.svg" />
+    <None Include="Data\ui_lake.svg" />
+    <None Include="Data\ui_margins.svg" />
+    <None Include="Data\ui_mist.svg" />
+    <None Include="Data\ui_ridge.svg" />
+    <None Include="Data\ui_spires.svg" />
+    <None Include="Data\ui_summit.svg" />
+    <!-- 项目引用保留构建依赖，链接顺序由上方显式指定。 -->
+    <ProjectReference Include="..\Shared\raylib.vcxproj" Condition="'$(SnowTerrainBaker)'!='true'">
+      <Project>{B2E34A9D-277B-45CA-81B2-CEBF3BD11DB6}</Project>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+    <ProjectReference Include="..\SnowMountainNet\SnowMountainNet.vcxproj" Condition="'$(SnowTerrainBaker)'!='true'">
+      <Project>{7205B05C-5572-4E98-BF6B-96242CD48260}</Project>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ItemGroup>
+    <!-- 只有 Debug 复制散文件。发布目录仅放资源包和公开的授权说明。 -->
+    <SnowData Include="Data\**\*" Exclude="Data\Mountains\**\*;Data\Terrain\**\*;Data\servers.ini" />
+    <SnowData Include="Data\Mountains\**\*" Condition="'$(Configuration)'=='Debug'" />
+    <TerrainModels Include="Data\Mountains\*.obj" />
+  </ItemGroup>
+  <Target Name="CopySnowNetLicense" AfterTargets="Build" Condition="'$(SnowTerrainBaker)'!='true'">
+    <Copy SourceFiles="..\vendor\enet\LICENSE" DestinationFiles="$(OutDir)enet-LICENSE.txt" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="CopySnowData" AfterTargets="Build" Condition="'$(Configuration)'=='Debug'">
+    <Copy SourceFiles="@(SnowData)" DestinationFiles="@(SnowData->'$(OutDir)SnowMountain\%(Identity)')" SkipUnchangedFiles="true" />
+  </Target>
+  <!-- 独立输出目录隔开工具与玩家程序。工具复用本次 Release 已链接的 raylib。 -->
+  <!-- 原 AfterTargets="CopySnowData" 会直接分发明文。先生成包和本次构建密钥，再编译播放器。 -->
+  <Target Name="BakePublishedTerrain" BeforeTargets="ClCompile" DependsOnTargets="ResolveProjectReferences"
+          Condition="'$(Configuration)'=='Release' and '$(SnowTerrainBaker)'!='true' and '$(DesignTimeBuild)'!='true'">
+    <MakeDir Directories="$(OutDir);$(IntDir)" />
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Build"
+             Properties="Configuration=Release;Platform=x64;SnowTerrainBaker=true;BuildProjectReferences=false"
+             RemoveProperties="OutDir;IntDir;TargetName" />
+    <Exec WorkingDirectory="$(ProjectDir)Data"
+          Command="&quot;$(TerrainToolDir)SnowTerrainBaker.exe&quot; &quot;$(OutDir)SnowMountain.pak&quot; &quot;$(IntDir)SnowPackKey.inc&quot;" />
+    <Copy SourceFiles="Data\OFL.txt;CREDITS.md;..\vendor\raylib\LICENSE"
+          DestinationFiles="$(OutDir)OFL.txt;$(OutDir)CREDITS.md;$(OutDir)raylib-LICENSE.txt" />
+  </Target>
+</Project>
+
