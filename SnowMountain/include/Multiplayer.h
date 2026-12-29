@@ -30,6 +30,7 @@ bool LobbyBlocked();
 bool BeginOfflineCards();
 void BrowseRooms();
 void DrawLobbyControls(int& choice);
+int OnlinePlayers(int id);
 const char* MountainPopulation(int id);
 bool DrawOnlineMenu(int& choice);
 ClimbAction DrawRoomPanel(bool result);

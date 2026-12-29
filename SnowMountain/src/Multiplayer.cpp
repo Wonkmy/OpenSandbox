@@ -45,6 +45,7 @@ std::vector<std::string> recentServers;
 std::string nickname,notice;
 int environmentTab=0,realmPage=0;
 bool nameFocus=false,checkedOnce=false;
+double nameBlinkStart=0;
 unsigned prepared=0;
 snow::net::RealmInfo lastRealm;
 constexpr int roomsPerPage=20,membersPerPage=6;
@@ -77,7 +78,7 @@ void LoadOnlineFont()
     if (!fontBytes) { return; }
     std::vector<int> chars;
     for (int i=0;i<uiFont.glyphCount;++i) { chars.push_back(uiFont.glyphs[i].value); }
-    for (char32_t ch:U"房号闲彼名免好务器址端昵称符粘者己申其他据联致同步岸阵雨登山者造型头部冲锋衣裤子鞋短发侧分髻卷络腮胡轻量拼色连帽绗缝长款直筒工装束脚护膝宽松越野靴高帮雪地徒步一键随机恢复上次独立选择和颜眉须五官成套切换拖动旋转身全细节填写仅限保存继续取消修改确认无法写入三脚架定时合影进入镜头站位剩余秒原图带导出显示隐藏自己失败成功本机没有标签照昵称本次键使用镜头队友正在请走入画幅内外定时合影文件夹份到人部多请确认拍摄我的机位附近合影已在画幅内架设收回预览创建网络连接中断恢复等待原地保留席位尝试次立即重试放弃重连退出本局剩余秒正在高延迟稳定失效关闭超时重新选房异常稍后服务器数据无效或版本致响应可用名额已满离开断线位置背包地图标记不变当前进度自动第将较有为与检查场景加载请选择山脉存在更换有效字符作为局域网自定义最近暂无记录同一台电脑填省略默认用例如服务器的（）。：游戏服获取列表原请重新选启该与队友相同再和连接设置换当前请选择未开启选服请求发送失败正在进入此地址换服断开关闭正式测试本地服当前无可用服务器暂时关闭或正在维护重新连接返回主界面秒后自动检查检测环境切换已选繁忙离线就绪存放头像修改请输入昵称点击填写选择队友同一未开放保留正在进入确认保存新造型上次不可用其他刷新获取中在线选择下次支持短暂网络异常仅限本次取消")
+    for (char32_t ch:U"房号闲彼名免好务器址端昵称符粘者己申其他据联致同步岸阵雨登山者造型形象头部冲锋衣裤子鞋短发侧分髻卷络腮胡轻量拼色连帽绗缝长款直筒工装束脚护膝宽松越野靴高帮雪地徒步一键随机恢复上次独立选择和颜眉须五官成套切换拖动旋转身全细节填写仅限保存继续取消修改确认无法写入三脚架定时合影进入镜头站位剩余秒原图带导出显示隐藏自己失败成功本机没有标签照昵称本次键使用镜头队友正在请走入画幅内外定时合影文件夹份到人部多请确认拍摄我的机位附近合影已在画幅内架设收回预览创建网络连接中断恢复等待原地保留席位尝试次立即重试放弃重连退出本局剩余秒正在高延迟稳定失效关闭超时重新选房异常稍后服务器数据无效或版本致响应可用名额已满离开断线位置背包地图标记不变当前进度自动第将较有为与检查场景加载请选择山脉存在更换有效字符作为局域网自定义最近暂无记录同一台电脑填省略默认用例如服务器的（）。：游戏服获取列表原请重新选启该与队友相同再和连接设置换当前请选择未开启选服请求发送失败正在进入此地址换服断开关闭正式测试本地服当前无可用服务器暂时关闭或正在维护重新连接返回主界面秒后自动检查检测环境切换已选繁忙离线就绪存放头像修改请输入昵称点击填写选择队友同一未开放保留正在进入确认保存新造型上次不可用其他刷新获取中在线选择下次支持短暂网络异常仅限本次取消")
     {
         if (ch && std::find(chars.begin(),chars.end(),int(ch))==chars.end()) { chars.push_back(int(ch)); }
     }
@@ -502,6 +503,7 @@ bool UpdateMultiplayer()
 #endif
     if (client.Status()==State::Lobby && before!=State::Lobby)
     {
+        nameBlinkStart=GetTime();
         // 重启后同一编号可能已改名，使用本次目录里的显示名称。
         for (const auto& info:client.Realms()) { if (info.id==client.RealmId()) { lastRealm=info; break; } }
     }
@@ -700,6 +702,7 @@ void BrowseRooms()
     if (!snow::net::ValidNickname(nickname))
     {
         nameFocus=true;
+        nameBlinkStart=GetTime();
         notice="请先填写昵称";
         return;
     }
@@ -733,18 +736,28 @@ void DrawRoomEntry(int choice)
 }
 #endif
 
+// 选山只显示实际在线人数，房间总数留在房间列表。
+int OnlinePlayers(int id)
+{
+    auto& client=directory.Client();
+    if (client.Status()!=State::Lobby) { return -1; }
+    int count=0;
+    for (const auto& info:client.Rooms()[id]) { count+=info.players; }
+    return count;
+}
+
 const char* MountainPopulation(int id)
 {
     auto& client=directory.Client();
     if (client.Status()!=State::Lobby) { return "服务器未连接"; }
-    return TextFormat("%d 间房    %d 人在线",int(client.Rooms()[id].size()),client.Population()[id]);
+    return TextFormat("%d 间房    %d 人在线",int(client.Rooms()[id].size()),OnlinePlayers(id));
 }
 
 static void DrawProfile()
 {
     ReadNickname(draftName);
     PrepareNames(draftName);
-    Label(69,39,"登山者造型",38);
+    Label(69,39,"自定义形象",38);
     // if (Button(531,37,181,48,"连接设置")) { EditServer(); return; } // 物理地址仅由项目配置。
     if (Button(737,37,170,48,"多人相册")) { journalOpen=true; }
     Label(299,54,"MULTIPLAYER    /    01",17,teal);
@@ -948,8 +961,17 @@ static void DrawRealms(int& choice)
         DrawCircleV(UIPos(x+27,y+42),11*scaleUI,ink);
         DrawCircleV(UIPos(x+27,y+42),5*scaleUI,{86,233,158,255});
         Label(x+51,y+11,TextFormat("%02d 服",info.id),16,teal);
-        if (current) { Label(x+width-59,y+11,"当前",16,teal); }
-        DrawRealmName(info.name,x+50,y+53,width-68,25,hover?paper:gold);
+        if (current)
+        {
+            Label(x+width-59,y+11,"当前",16,teal);
+            // 对勾只跟随当前服，悬停其他服时仍保留。
+            constexpr Color tick={86,233,158,255};
+            Vector2 a=UIPos(x+width-56,y+54),b=UIPos(x+width-45,y+64),c=UIPos(x+width-24,y+37);
+            StrokeUI(a,b,4*scaleUI,tick);
+            StrokeUI(b,c,4*scaleUI,tick);
+            for (Vector2 point:{a,b,c}) { DrawCircleV(point,2*scaleUI,tick); }
+        }
+        DrawRealmName(info.name,x+50,y+53,width-(current?118:68),25,hover?paper:gold);
         if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
         {
             uiClick.store(true);
@@ -1019,7 +1041,15 @@ static void DrawAvatar()
     if (style==4) { Box(98,626,14,5,hair); }
     Box(100,620,2,2,ink);
     Box(108,620,2,2,ink);
-    CenterText(105,653,"造型",15,teal);
+    // 原来的小字“造型”移到头像右侧，铅笔角标提示整块可以编辑。
+    // CenterText(105,653,"造型",15,teal);
+    DrawCircleV(UIPos(123,644),12*scaleUI,ink);
+    DrawCircleV(UIPos(123,644),10*scaleUI,gold);
+    StrokeUI(UIPos(120,647),UIPos(126,641),3.5f*scaleUI,ink);
+    StrokeUI(UIPos(127,640),UIPos(128,639),3.5f*scaleUI,ink);
+    DrawTriangle(UIPos(118,646),UIPos(117,650),UIPos(121,649),ink);
+    CenterText(193,608,"自定义形象",19,paper);
+    CenterText(193,635,"发型·服装·配色",14,Fade(muted,.77f));
 }
 
 void DrawLobbyControls(int& choice)
@@ -1028,27 +1058,44 @@ void DrawLobbyControls(int& choice)
     if (directory.Client().Status()!=State::Lobby) { DrawUnavailable(choice); return; }
     if (page!=Page::Mountains) { return; }
 
-    Rectangle field=RectUI(146,598,301,65);
+    // 形象和昵称各有独立点击区域，底栏按钮间距统一为 12。
+    constexpr float fieldX=262,fieldWidth=228;
+    constexpr float nameX=fieldX+14,nameWidth=fieldWidth-58;
+    Rectangle field=RectUI(fieldX,596,fieldWidth,67);
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
     {
-        if (UIHit(field)) { nameFocus=true; notice.clear(); }
+        if (UIHit(field)) { nameFocus=true; nameBlinkStart=GetTime(); notice.clear(); }
         else if (notice.empty()) { nameFocus=false; }
     }
     if (nameFocus)
     {
+        size_t oldLength=nickname.size();
         ReadNickname(nickname);
+        if (nickname.size()!=oldLength || IsKeyPressed(KEY_V)) { nameBlinkStart=GetTime(); }
         if (snow::net::ValidNickname(nickname)) { notice.clear(); }
         if (IsKeyPressed(KEY_ENTER)) { nameFocus=false; }
     }
     const auto& entry=directory.entries[directory.active];
     std::string server=entry.name+"  /  "+lastRealm.name;
     PrepareNames(server+nickname);
-    float x=settings.showFPS && statsDocked?707.f:905.f;
-    float w=x<800?260.f:305.f;
+    // F4 停靠时用两行显示环境和服名，避开居中的模式按钮。
+    bool compact=settings.showFPS && statsDocked;
+    float x=compact?816.f:905.f;
+    float w=compact?152.f:305.f;
     bool change=Button(x,53,w,58,"");
-    DrawCircleV(UIPos(x+21,82),5*scaleUI,{86,233,158,255});
-    DrawRealmName(server,x+37,82,w-112,21,paper);
-    Label(x+w-61,72,"换服",18,teal);
+    if (compact)
+    {
+        DrawCircleV(UIPos(x+17,70),5*scaleUI,{86,233,158,255});
+        DrawRealmName(entry.name,x+29,70,68,16,muted);
+        Label(x+105,62,"换服",16,teal);
+        DrawRealmName(lastRealm.name,x+14,93,w-28,18,paper);
+    }
+    else
+    {
+        DrawCircleV(UIPos(x+21,82),5*scaleUI,{86,233,158,255});
+        DrawRealmName(server,x+37,82,w-112,21,paper);
+        Label(x+w-61,72,"换服",18,teal);
+    }
     if (change)
     {
         nameFocus=false;
@@ -1059,26 +1106,61 @@ void DrawLobbyControls(int& choice)
         directory.Refresh(GetTime());
     }
 
-    const char* hint=nickname.empty()?"请输入本次昵称，选择山脉查看房间":"所有山脉均已开放    /    选择山脉查看房间";
-    CenterText(640,566,notice.empty()?hint:notice.c_str(),17,notice.empty()?muted:gold);
-    bool edit=Button(70,595,69,77,"");
+    // 操作提示优先，悬停主按钮时才说明下一步。
+    // const char* hint=nickname.empty()?"请输入本次昵称，选择山脉查看房间":"所有山脉均已开放    /    选择山脉查看房间";
+    // CenterText(640,566,notice.empty()?hint:notice.c_str(),17,notice.empty()?muted:gold);
+    if (!notice.empty()) { CenterText(640,554,notice.c_str(),18,gold); }
+    else if (UIHit(RectUI(502,596,276,67))) { CenterText(640,554,"下一步，选择房间",17,muted); }
+    bool edit=Button(70,596,180,67,"");
     DrawAvatar();
-    Box(146,598,301,65,ink);
+    Box(fieldX,596,fieldWidth,67,ink);
     DrawRectangleRoundedLinesEx(field,.12f,8,scaleUI,nameFocus?teal:Fade(muted,.35f));
-    Label(161,604,"本次昵称    /    1 至 12 个字符",14,muted);
-    if (nickname.empty()) { Label(161,626,"点击填写昵称",21,muted); }
-    else { DrawRealmName(nickname,161,638,242,22,paper); }
-    if (nameFocus && !nickname.empty() && int(GetTime()*2)%2==0)
+    if (!nickname.empty() && Button(fieldX+fieldWidth-39,614,30,31,"x"))
     {
-        float width=std::min(242.f,MeasureTextEx(RoomNameFont(),nickname.c_str(),22,1).x);
-        Box(160+width,626,2,24,teal);
+        nickname.clear();
+        nameFocus=true;
+        nameBlinkStart=GetTime();
     }
-    if (!nickname.empty() && Button(408,617,30,31,"x")) { nickname.clear(); nameFocus=true; }
+    float caretX=nameX;
+    if (nickname.empty())
+    {
+        // 占位文字在光标右侧，长度限制只在准备输入时提示。
+        Label(nameX+6,619,"输入昵称",20,Fade(muted,.78f));
+        if (nameFocus) { Label(fieldX+fieldWidth-88,622,"最多 12 字",15,Fade(muted,.70f)); }
+    }
+    else
+    {
+        // 长昵称的字号和字距一起缩放，光标紧跟末字且不碰清空按钮。
+        Font font=RoomNameFont();
+        float width=MeasureTextEx(font,nickname.c_str(),22,1).x;
+        float fit=width>nameWidth?nameWidth/width:1.f;
+        DrawTextEx(font,nickname.c_str(),UIPos(nameX,630-11*fit),22*fit*scaleUI,fit*scaleUI,paper);
+        caretX+=width*fit+3;
+    }
+    // 旧条件 nameFocus && !nickname.empty() 会让空输入框没有光标。
+    if (nameFocus && IsWindowFocused() && int((GetTime()-nameBlinkStart)*2)%2==0)
+    {
+        Box(caretX,617,2,26,teal);
+    }
     if (edit) { EditOnlineProfile(); return; }
-    if (Button(469,596,342,67,TextFormat("查看房间    /    %s",routes[choice].name),true)) { BrowseRooms(); }
-    if (Button(834,602,99,55,"设置")) { OpenSettings(); }
-    if (Button(944,602,99,55,"相册")) { journalOpen=true; }
-    if (Button(1054,602,156,55,"退出联机") || IsKeyPressed(KEY_ESCAPE)) { ExitMultiplayer(choice); }
+    // 主按钮统一为游戏入口，仍先校验昵称并进入选房页。
+    // if (Button(502,596,276,67,TextFormat("选择%s的房间",routes[choice].name),true)) { BrowseRooms(); }
+    bool start=Button(502,596,276,67,"",true);
+    CenterText(623,616,"开始游戏",26,ink);
+    Vector2 tip=UIPos(710,629);
+    StrokeUI(UIPos(688,629),tip,2.5f*scaleUI,ink);
+    StrokeUI(UIPos(701,620),tip,2.5f*scaleUI,ink);
+    StrokeUI(UIPos(701,638),tip,2.5f*scaleUI,ink);
+    if (start) { BrowseRooms(); }
+    auto secondary=[](float left,float width,const char* text)
+    {
+        bool pressed=Button(left,602,width,55,"");
+        CenterText(left+width*.5f,620,text,18,UIHit(RectUI(left,602,width,55))?paper:muted);
+        return pressed;
+    };
+    if (secondary(790,122,"设置")) { OpenSettings(); }
+    if (secondary(924,122,"相册")) { journalOpen=true; }
+    if (secondary(1058,152,"退出联机") || IsKeyPressed(KEY_ESCAPE)) { ExitMultiplayer(choice); }
 }
 
 bool DrawOnlineMenu(int& choice)

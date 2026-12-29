@@ -603,7 +603,8 @@ bool DrawMenu(int& choice)
     // for (int t:bestTimes) { if (t>0) { completed++; } }
     for (bool done:reached) { if (done) { completed++; } }
     Label(70,39,"雪境之巅",52);
-    if (multiplayer) { Label(74,107,"S N O W   M O U N T A I N    /    多人模式",16,teal); }
+    // 当前模式已由中间的选中按钮标明。
+    if (multiplayer) { Label(74,105,"S N O W   M O U N T A I N",14,Fade(muted,.72f)); }
     else
     {
 #ifdef SNOW_PACKED_TERRAIN
@@ -612,16 +613,19 @@ bool DrawMenu(int& choice)
         Label(74,107,"S N O W   M O U N T A I N    /    单人试玩版",16,paper);
 #endif
     }
-    float badgeX=settings.showFPS && statsDocked?722.f:966.f;
+    // 以画面中线对称排布，调试面板停靠时只压缩右侧信息区。
+    constexpr float modeWidth=154,halfGap=5;
+    bool compact=settings.showFPS && statsDocked;
+    float badgeX=compact?816.f:966.f;
     // 选服弹窗和无服遮罩共用同一组卡片，弹窗下的所有点击都禁用。
     bool blocked=multiplayer && LobbyBlocked();
     bool active=mapId<0 && !guide && !blocked;
-    if (Button(365,56,154,55,"单人模式",!multiplayer,true,active) && multiplayer)
+    if (Button(640-halfGap-modeWidth,56,modeWidth,55,"单人模式",!multiplayer,true,active) && multiplayer)
     {
         ExitMultiplayer(choice);
         return false;
     }
-    if (Button(529,56,154,55,"多人模式",multiplayer,true,active) && !multiplayer)
+    if (Button(640+halfGap,56,modeWidth,55,"多人模式",multiplayer,true,active) && !multiplayer)
     {
         disconnectNoticeUntil=0;
         OpenMultiplayer(choice);
@@ -631,10 +635,11 @@ bool DrawMenu(int& choice)
     if (!multiplayer)
     {
         if (GetTime()<disconnectNoticeUntil) { CenterText(640,118,"连接中断，已退出多人模式",18,gold); }
-        Tile(badgeX,53,240,60);
-        SymbolUI(PeakIcon,badgeX+17,65,32,gold);
-        Label(badgeX+65,65,TextFormat("已登顶    %d / 5",completed),18);
-        for (int i=0;i<5;i++) { Box(badgeX+67+31*i,94,25,4,reached[i]?gold:muted); }
+        Tile(badgeX,53,compact?152:240,60);
+        SymbolUI(PeakIcon,badgeX+(compact?12:17),65,compact?24:32,gold);
+        Label(badgeX+(compact?44:65),65,TextFormat("已登顶    %d / 5",completed),compact?16:18);
+        float barX=badgeX+(compact?19:67),barWidth=compact?18.f:25.f;
+        for (int i=0;i<5;i++) { Box(barX+(barWidth+6)*i,94,barWidth,4,reached[i]?gold:muted); }
     }
     if (guide) { DrawGuide(); return false; }
     bool grayCards=multiplayer && BeginOfflineCards();
@@ -644,19 +649,22 @@ bool DrawMenu(int& choice)
         // 锁定卡仍显示正式解锁条件，选择后只能购买单次试玩。
         bool locked=!MountainUnlocked(i);
         // bool over=!locked && !packing && UIHit(RectUI(x,154,212,402));
-        bool over=active && !packing && UIHit(RectUI(x,154,212,402));
+        bool selected=!grayCards && i==choice;
+        // 多人卡片精简参数后缩短卡身，点击范围随之收紧。
+        float y=(selected?154.f:168.f)+(multiplayer?24.f:0.f);
+        float cardHeight=multiplayer?338.f:389.f;
+        Rectangle card=RectUI(x,y,212,cardHeight);
+        bool over=active && !packing && UIHit(multiplayer?card:RectUI(x,154,212,402));
         // if (over && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) { choice=i; uiClick.store(true); }
         // 先处理地图点击，查看其他山峰时保留原选山状态。
-        bool selected=!grayCards && i==choice;
         // 悬停只改变描边，点击选中后才上移。
         // float y=selected?154.f:over?160.f:168.f;
-        float y=selected?154.f:168.f;
-        Tile(x,y,212,389);
+        Tile(x,y,212,cardHeight);
         if (selected || over)
         {
             // 悬停描边向内收，避免外轮廓变大。
             // DrawRectangleRoundedLinesEx(RectUI(x,y,212,389),.12f,8,2*scaleUI,selected?gold:paper);
-            Rectangle border=selected?RectUI(x,y,212,389):RectUI(x+2,y+2,208,385);
+            Rectangle border=selected?card:RectUI(x+2,y+2,208,cardHeight-4);
             DrawRectangleRoundedLinesEx(border,.12f,8,2*scaleUI,selected?gold:paper);
         }
         Postcard(i,x+12,y+12);
@@ -674,16 +682,34 @@ bool DrawMenu(int& choice)
             // 右上角留给地图，结局移至编号下方。
             // Box(x+106,y+21,84,23,ink);
             // CenterText(x+148,y+25,"BEST END",15,gold);
-            Box(x+21,y+51,84,23,ink);
-            CenterText(x+63,y+55,"BEST END",15,gold);
+            Box(x+21,y+64,84,23,ink);
+            CenterText(x+63,y+68,"BEST END",15,gold);
         }
-        if (DrawMapBadge(i,x+120,y+26,active)) { mapId=i; }
+        if (DrawMapBadge(i,x+80,y+20,active)) { mapId=i; }
         else if (over && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
         {
             choice=i; uiClick.store(true);
             if (multiplayer) { BrowseRooms(); }
         }
         Label(x+17,y+210,routes[i].name,28,selected?gold:locked?muted:paper);
+        if (multiplayer)
+        {
+            // 详细参数收进右上角地图，只有在线的山脉显示亮色人数。
+            Label(x+125,y+216,TextFormat("%d m",routes[i].peak),17,muted);
+            Label(x+19,y+248,routes[i].note,16,Fade(muted,.78f));
+            Box(x+18,y+280,176,1,Fade(muted,.22f));
+            int online=OnlinePlayers(i);
+            if (online>=0)
+            {
+                Color status=online?teal:Fade(muted,.68f);
+                DrawCircleV(UIPos(x+24,y+308),4*scaleUI,status);
+                Label(x+37,y+299,TextFormat("%d 人在线",online),17,status);
+                Color arrow=selected?gold:over?paper:Fade(muted,.55f);
+                StrokeUI(UIPos(x+182,y+302),UIPos(x+188,y+308),2*scaleUI,arrow);
+                StrokeUI(UIPos(x+188,y+308),UIPos(x+182,y+314),2*scaleUI,arrow);
+            }
+            continue;
+        }
         Label(x+125,y+216,TextFormat("%d m",routes[i].peak),17,paper);
         Label(x+19,y+246,routes[i].note,18,muted);
         // 纵深按整个山群的南北跨度计算，原 profiles[i].length 只量到了峰旗。
@@ -705,11 +731,7 @@ bool DrawMenu(int& choice)
             }
             continue;
         }
-        if (multiplayer)
-        {
-            CenterText(x+106,y+343,MountainPopulation(i),17,teal);
-            continue;
-        }
+        // 原多人底栏 CenterText(x+106,y+343,MountainPopulation(i),17,teal) 已移到上方精简卡片。
         SymbolUI(ClockIcon,x+18,y+342,20,reached[i]?teal:muted);
         Label(x+48,y+342,bestTimes[i]?TextFormat("徒步最佳  %02d:%02d",bestTimes[i]/60,bestTimes[i]%60):reached[i]?"已登顶":"尚未登顶",17,reached[i]?teal:muted);
     }

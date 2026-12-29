@@ -359,16 +359,26 @@ bool DrawMapBadge(int id,float x,float y,bool interactive)
 {
     const auto& map=maps[id];
     if (!map.area) { BuildMap(id); }
-    bool hover=interactive && UIHit(RectUI(x,y,72,38));
-    Box(x,y,72,38,ink);
-    DrawRectangleRoundedLinesEx(RectUI(x,y,72,38),.12f,6,scaleUI,hover?gold:Fade(paper,.46f));
+    // 缩略图、文案和展开箭头共用点击区，打开详情不改变已选山脉。
+    constexpr float width=112,height=36;
+    Rectangle button=RectUI(x,y,width,height);
+    bool hover=interactive && UIHit(button);
+    Box(x,y+2,width,height,Fade(ink,.55f));
+    Box(x,y,width,height,hover?Color{24,72,82,255}:Color{10,29,43,242});
+    DrawRectangleRoundedLinesEx(button,.12f,6,scaleUI,hover?paper:Fade(teal,.72f));
     if (map.image.id)
     {
-        float scale=fminf(24/map.bounds.width,28/map.bounds.height);
+        float scale=fminf(22/map.bounds.width,24/map.bounds.height);
         float w=map.bounds.width*scale,h=map.bounds.height*scale;
-        DrawTexturePro(map.image,map.bounds,RectUI(x+17-w*.5f,y+19-h*.5f,w,h),{0,0},0,WHITE);
+        DrawTexturePro(map.image,map.bounds,RectUI(x+16-w*.5f,y+18-h*.5f,w,h),{0,0},0,WHITE);
     }
-    Label(x+33,y+10,"地图",16,hover?gold:paper);
+    // 原“地图”容易被当成静态标签，改为明确的操作提示。
+    CenterText(x+60,y+10,"查看详情",16,paper);
+    Color arrow=hover?paper:teal;
+    Vector2 tip=UIPos(x+103,y+14);
+    StrokeUI(UIPos(x+94,y+23),tip,2*scaleUI,arrow);
+    StrokeUI(UIPos(x+95,y+14),tip,2*scaleUI,arrow);
+    StrokeUI(tip,UIPos(x+103,y+22),2*scaleUI,arrow);
     if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) { uiClick.store(true); return true; }
     return false;
 }
@@ -506,6 +516,10 @@ bool DrawMountainMap(int id,const ClimbSession* play)
         float angle=atan2f(map.summit.x,startZ-map.summit.y)*RAD2DEG;
         if (fabsf(angle)<=90) { Label(738,385,TextFormat("北偏%s %.1f°",angle<0?"西":"东",fabsf(angle)),28,gold); }
         else { Label(738,385,TextFormat("方位 %.1f°",angle<0?angle+360:angle),28,gold); }
+        if (multiplayer)
+        {
+            Label(738,421,TextFormat("纵深 %.0f m     峰顶 %.0f°C",MountainMapDepth(id),profiles[id].topTemp),17,muted);
+        }
     }
     Label(738,454,"海拔分区",18,muted);
     if (play)
