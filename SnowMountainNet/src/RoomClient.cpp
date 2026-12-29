@@ -1,5 +1,6 @@
 #include "SnowNet/RoomClient.h"
 #include <utility>
+#include <algorithm>
 
 namespace snow::net
 {
@@ -12,6 +13,7 @@ void RoomClient::Disconnect()
     room=lobby;
     self=0;
     members.clear();
+    movements.clear();
     error.clear();
 }
 
@@ -70,6 +72,13 @@ bool RoomClient::Join(int targetMountain,int targetRoom,std::string_view nicknam
     return true;
 }
 
+void RoomClient::SendMotion(Motion pose)
+{
+    if (state!=State::InRoom) { return; }
+    pose.id=self;
+    if (network.Send(0,EncodeMotion(pose),true)) { network.Flush(); }
+}
+
 bool RoomClient::Leave()
 {
     if (state!=State::InRoom) { return false; }
@@ -109,6 +118,10 @@ bool RoomClient::Receive(const Bytes& bytes)
     }
     if (msg.op!=Op::Roster || msg.mountain!=mountain || msg.room!=room || (self && self!=msg.self)) { return false; }
     if (room>=rooms[mountain].size() || msg.members.size()>rooms[mountain][room].capacity) { return false; }
+    for (const auto& member:msg.members)
+    {
+        if (member.slot>=rooms[mountain][room].capacity) { return false; }
+    }
     if (state==State::Leaving) { return true; }
     if (state!=State::Joining && state!=State::InRoom) { return false; }
     self=msg.self;
@@ -120,8 +133,10 @@ bool RoomClient::Receive(const Bytes& bytes)
 
 void RoomClient::Update()
 {
+    // 只保留这一轮的样本，加载画面期间也不会积压几秒钟的旧位置。
+    movements.clear();
     if (state==State::Offline) { return; }
-    for (int i=0;i<64;++i)
+    for (int i=0;i<512;++i)
     {
         auto event=network.Poll();
         if (event.type==Event::None) { break; }
@@ -130,6 +145,17 @@ void RoomClient::Update()
         {
             Fail("与服务器的连接已断开");
             return;
+        }
+        if (event.realtime)
+        {
+            // 名单与移动跨通道，迟到的上一房间消息和早于名单的消息均直接忽略。
+            Motion pose;
+            if (state==State::InRoom && DecodeMotion(event.bytes,pose) && pose.id!=self &&
+                std::any_of(members.begin(),members.end(),[&](const Member& m){ return m.id==pose.id; }))
+            {
+                movements.push_back(pose);
+            }
+            continue;
         }
         if (!Receive(event.bytes))
         {

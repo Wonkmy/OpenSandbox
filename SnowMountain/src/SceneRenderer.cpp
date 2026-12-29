@@ -3,6 +3,8 @@
 #include "Climb.h"
 #include "ClimbHUD.h"
 #include "ClimbSession.h"
+#include "Climbers.h"
+#include "Multiplayer.h"
 #include "Expedition.h"
 #include "JournalUI.h"
 #include "Landscape.h"
@@ -324,7 +326,8 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
     int rw=std::max(1,int(roundf(sw*scale))),rh=std::max(1,int(roundf(sh*scale)));
     // 原生尺寸、不需要后处理时直接绘制，省去一次全屏拷贝。
     // 手记和地图会冻结游戏时间，只绘制第一帧山景。翻页、读图或切换委托时复用底图。
-    bool frozen=screen==Journal || screen==RegionMap || screen==Backpack || screen==Markers;
+    // 多人打开面板时只暂停自己的操作，其他人的动画和网络时钟继续推进。
+    bool frozen=!multiplayer && (screen==Journal || screen==RegionMap || screen==Backpack || screen==Markers);
     static int frozenWidth=0,frozenHeight=0;
     bool useScene=frozen || play.cameraLift>0 || settings.aa || settings.brightness!=100 || rw!=sw || rh!=sh || resolutionFactor<1;
     if (useScene && (world.frameTarget.texture.width!=rw || world.frameTarget.texture.height!=rh))
@@ -378,6 +381,7 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
     // DrawWildlife(camera.position,dt,time,weather,beam,daylightFactor,triangles);
     DrawTent(play.daylightFactor,triangles);
     DrawFind(play.daylightFactor,triangles);
+    if (multiplayer) { DrawClimbers(play,view,beam,triangles,vertices); }
     DrawWildlife(play.camera.position,dt,play.time,play.weather,beam,play.daylightFactor,triangles,shoot?&play.camera:nullptr);
     if (screen!=Menu && run.fuel>0)
     {

@@ -24,6 +24,8 @@ struct ClimbSession
     Vector3 climate=climates[0];
     int manual=-1;
     bool hud=true,locked=true;
+    bool moving=false;
+    unsigned char segment=0; // 只在重开或传送成功时切断远端轨迹。
     float restFade=0;
     float mapStillTime=1; // 原地观察不计移动，停稳一秒才能查看全山图。
     // 举机进度仅用于显示，按下快门不需要等动画结束。

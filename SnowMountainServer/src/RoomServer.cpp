@@ -69,17 +69,30 @@ void RoomServer::Remove(Peer peer)
     network.Drop(peer);
 }
 
-void RoomServer::Handle(Peer peer,const Bytes& data)
+void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
 {
     auto& session=sessions[peer];
     auto now=std::chrono::steady_clock::now();
     if (now-session.window>=std::chrono::seconds(1))
     {
         session.window=now;
-        session.requests=0;
+        session.requests=session.updates=0;
+    }
+    if (!session.connected) { return; }
+    if (realtime)
+    {
+        // 和每秒 8 次的进退房请求分开限流。服务器只认当前连接占用的房间及 ID。
+        Motion pose;
+        if (session.room==lobby || ++session.updates>40 || !DecodeMotion(data,pose) || pose.id!=session.player.id) { return; }
+        const auto& room=rooms[session.mountain][session.room];
+        for (Peer other:room.peers)
+        {
+            if (other!=peer) { network.Send(other,data,true); }
+        }
+        return;
     }
     Message request{};
-    if (!session.player.id || ++session.requests>8 || !Decode(data,request))
+    if (++session.requests>8 || !Decode(data,request))
     {
         Remove(peer);
         return;
@@ -107,6 +120,13 @@ void RoomServer::Handle(Peer peer,const Bytes& data)
         {
             session.mountain=request.mountain;
             session.room=request.room;
+            // 同一条连接重新入房也分配新 ID，防止旧房间在途的位置包串入新房间。
+            session.player.id=nextId++;
+            if (!nextId) { ++nextId; }
+            // 只分配站位号，具体落脚点由客户端在地形加载后计算。
+            std::array<bool,255> used{};
+            for (Peer occupant:room.peers) { used[sessions[occupant].player.slot]=true; }
+            session.player.slot=static_cast<std::uint8_t>(std::find(used.begin(),used.end(),false)-used.begin());
             session.player.name=request.name;
             room.peers.push_back(peer);
             room.changed=true;
@@ -131,7 +151,7 @@ void RoomServer::Publish()
     for (Peer peer=0;peer<sessions.size();++peer)
     {
         auto& session=sessions[peer];
-        if (!session.player.id) { continue; }
+        if (!session.connected) { continue; }
         if (session.room==lobby)
         {
             if (!network.Send(peer,lobbyData)) { Remove(peer); }
@@ -173,7 +193,8 @@ void RoomServer::Publish()
             }
         }
     }
-    network.Flush();
+    // 刷新移至 Update 末尾，和本轮的移动包一起提交。
+    // network.Flush();
 }
 
 bool RoomServer::Update()
@@ -188,18 +209,20 @@ bool RoomServer::Update()
         if (event.type==Event::Connected)
         {
             sessions[peer]={};
-            // ENet 会复用连接槽。昵称也可能相同，客户端以服务器分配的 ID 区分玩家。
-            sessions[peer].player.id=nextId++;
-            if (!nextId) { ++nextId; }
+            // 旧版连接时分配 ID，现改为成功入房时分配。
+            // sessions[peer].player.id=nextId++;
+            sessions[peer].connected=true;
             // 新连接只向本人发送目录，避免每次有人打开大厅都广播给所有玩家。
             Message counts{Op::Counts};
             counts.rooms=Occupancy();
             if (!network.Send(peer,Encode(counts))) { Remove(peer); }
         }
         else if (event.type==Event::Disconnected) { Remove(peer); }
-        else if (event.type==Event::Received) { Handle(peer,event.bytes); }
+        else if (event.type==Event::Received) { Handle(peer,event.bytes,event.realtime); }
     }
     Publish();
+    // 没有进退房时 Publish 会直接返回，移动包也应在本轮发出。
+    network.Flush();
     return true;
 }
 }

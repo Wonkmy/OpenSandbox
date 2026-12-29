@@ -128,6 +128,29 @@ void ClimbSession::Start(int choice)
         if (!found) { run.footY=Height(x,z); TraceLog(LOG_WARNING,"No clear ground near base camp"); }
     }
     baseElevation=run.footY;
+    if (multiplayer)
+    {
+        // 以原营地为海拔基准。后加入的队友错开站位，避开水面、树石与悬崖。
+        int slot=OnlineSpawnSlot();
+        for (int i=0;slot>0 && i<8;i++)
+        {
+            int spot=slot-1+i;
+            float px=x+(spot%3-1)*1.25f,pz=z+1.8f+(spot/3)*1.25f;
+            // 扩容房间向营地四周展开，避免排成一条长队。
+            if (spot>=6)
+            {
+                float angle=spot*2.4f,radius=1.2f*sqrtf(spot+7.f);
+                px=x+cosf(angle)*radius; pz=z+sinf(angle)*radius;
+            }
+            if (!InWater(px,pz) && MarkerGround({px,pz,0,baseElevation},spawnY) && fabsf(spawnY-baseElevation)<.7f)
+            {
+                x=px; z=pz; run.footY=spawnY;
+                break;
+            }
+        }
+        ++segment;
+        moving=false;
+    }
     y=run.footY+eyeHeight;
     // 首次入山在试玩状态确定后读取；原山重试沿用刚探索的区域。
     if (screen==Menu) { BeginMapExploration(); }
@@ -187,6 +210,7 @@ void ClimbSession::TravelTo(int index)
         trip.atEvent=false;
         restFade=0;
         x=p.x; z=p.z; yaw=p.yaw; pitch=.06f;
+        if (multiplayer) { ++segment; moving=false; }
         mapStillTime=0;
         ExploreMap(x,z);
         run.footY=ground;
@@ -556,6 +580,14 @@ void ClimbSession::UpdateFootstepsAndCamera(float dt,float moved)
 
 float ClimbSession::Update()
 {
+    // 本机多开切换窗口时，后台角色停步，保留视野观察同伴，不弹出暂停面板。
+    if (multiplayer && screen==Climbing && !IsWindowFocused())
+    {
+        moving=false;
+        flat={sinf(yaw),0,-cosf(yaw)};
+        UpdateFootstepsAndCamera(0,0);
+        return 0;
+    }
     HandleScreens();
     float dt=fminf(GetFrameTime(),.05f);
     if (screen==Journal || screen==Encounter || screen==TrialSign || screen==RegionMap) { dt=0; }
@@ -567,6 +599,7 @@ float ClimbSession::Update()
     driftTime+=dt*wind;
     cloudDrift+=dt*weather.w;
     float moved=MovePlayer(dt);
+    moving=moved>.00001f;
     // 探索跟随实际落脚点，不依赖玩家是否打开地图。滑坠途中不揭开沿途地形。
     if (moved>0 && !run.falling) { ExploreMap(x,z); }
     if (screen==Result && dt>0) { SaveMapExploration(); }

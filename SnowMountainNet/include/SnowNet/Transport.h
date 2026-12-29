@@ -18,6 +18,7 @@ struct Event
 {
     enum Type { None, Connected, Received, Disconnected, Error } type=None;
     Peer peer=0;
+    bool realtime=false;
     Bytes bytes;
 };
 
@@ -33,7 +34,7 @@ public:
     bool Listen(std::uint16_t port,std::size_t capacity);
     bool Connect(const char* ip,std::uint16_t port);
     Event Poll(std::uint32_t waitMs=0);
-    bool Send(Peer peer,const Bytes& bytes);
+    bool Send(Peer peer,const Bytes& bytes,bool realtime=false);
     void Flush();
     void Drop(Peer peer);
     void Close();

@@ -26,13 +26,14 @@ bool Transport::Open(std::uint16_t listenPort,std::size_t capacity)
     Close();
     if (enet_initialize()!=0) { return false; }
     ENetAddress address{ENET_HOST_ANY,listenPort};
-    host=enet_host_create(listenPort?&address:nullptr,capacity,1,0,0);
+    // 原来只开一个可靠通道。通道 1 单独传有序、无需重发的移动数据。
+    host=enet_host_create(listenPort?&address:nullptr,capacity,2,0,0);
     if (!host)
     {
         enet_deinitialize();
         return false;
     }
-    // 旧六人房限制为 512 字节。最大名单为 10 + 255 * (4 + 1 + 48) 字节。
+    // 旧六人房限制为 512 字节。最大名单为 10 + 255 * (4 + 1 + 1 + 48) 字节。
     // host->maximumPacketSize=512;
     // host->maximumWaitingData=16*1024;
     host->maximumPacketSize=16*1024;
@@ -50,7 +51,7 @@ bool Transport::Connect(const char* ip,std::uint16_t port)
     if (!ip || !port || !Open(0,1)) { return false; }
     ENetAddress address{ENET_HOST_ANY,port};
     // 第一阶段使用 IPv4 地址，避免同步 DNS 查询阻塞后续的游戏主循环。
-    if (enet_address_set_host_ip(&address,ip)!=0 || !enet_host_connect(host,&address,1,0))
+    if (enet_address_set_host_ip(&address,ip)!=0 || !enet_host_connect(host,&address,2,0))
     {
         Close();
         return false;
@@ -77,6 +78,7 @@ Event Transport::Poll(std::uint32_t waitMs)
         break;
     case ENET_EVENT_TYPE_RECEIVE:
         result.type=Event::Received;
+        result.realtime=event.channelID==1;
         if (event.packet->dataLength)
         {
             result.bytes.assign(event.packet->data,event.packet->data+event.packet->dataLength);
@@ -91,13 +93,13 @@ Event Transport::Poll(std::uint32_t waitMs)
     return result;
 }
 
-bool Transport::Send(Peer peer,const Bytes& bytes)
+bool Transport::Send(Peer peer,const Bytes& bytes,bool realtime)
 {
     if (!host || peer>=host->peerCount || bytes.empty() || bytes.size()>host->maximumPacketSize) { return false; }
-    auto packet=enet_packet_create(bytes.data(),bytes.size(),ENET_PACKET_FLAG_RELIABLE);
+    auto packet=enet_packet_create(bytes.data(),bytes.size(),realtime?0:ENET_PACKET_FLAG_RELIABLE);
     if (!packet) { return false; }
     // 只有投递成功后，数据包的所有权才交给 ENet。
-    if (enet_peer_send(&host->peers[peer],0,packet)!=0)
+    if (enet_peer_send(&host->peers[peer],realtime?1:0,packet)!=0)
     {
         enet_packet_destroy(packet);
         return false;

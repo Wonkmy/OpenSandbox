@@ -100,6 +100,7 @@ int main()
         // 最小化时只维持房间连接，避免在后台持续绘制山体。
         if (multiplayer && IsWindowMinimized())
         {
+            if (screen!=Menu) { UpdateRoomPlayers(play); }
             WaitTime(.03);
             PollInputEvents();
             continue;
@@ -121,6 +122,7 @@ int main()
         }
 
         float dt=play.Update();
+        if (multiplayer) { UpdateRoomPlayers(play); }
         ClimbAction action=DrawClimbFrame(play,dt,readyToShoot);
         ApplyPendingSettings(world.land,world.display);
         play.HandleAction(action,choice);

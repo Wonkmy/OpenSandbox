@@ -1,0 +1,19 @@
+#pragma once
+#include "raylib.h"
+
+namespace snow::net { class RoomClient; }
+struct ClimbSession;
+
+// 只有同房的其他玩家需要绘制。姿态在网络包之间连续变化，模型不直接读取网络。
+struct ClimberPose
+{
+    Vector3 feet{},direction{},slope{};
+    float ground=0;
+    bool grounded=false;
+    float yaw=0,pitch=0,step=0,walk=0,sprint=0,slide=0,alpha=0,breath=0;
+};
+
+void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play);
+void ClearClimbers();
+void DrawClimbers(const ClimbSession& play,Camera3D view,Vector3 lamp,int& triangles,int& vertices);
+int DrawClimberModel(const ClimberPose& pose,const ClimbSession& play,Vector3 lamp,float distance);

@@ -1,11 +1,56 @@
 #include "SnowNet/RoomProtocol.h"
 #include <algorithm>
+#include <bit>
+#include <cmath>
 
 namespace snow::net
 {
 // 版本 1 只传山脉号，不能把旧包中的昵称首字节当成房间号。
 // static constexpr std::uint8_t version=1;
-static constexpr std::uint8_t version=2;
+// v2 只有房间消息。v3 增加移动通道和每次入房独立的玩家 ID。
+// static constexpr std::uint8_t version=2;
+static constexpr std::uint8_t version=3;
+
+// 移动包固定 34 字节。显式写入大端序，不依赖客户端、服务端的结构体布局。
+Bytes EncodeMotion(const Motion& pose)
+{
+    Bytes data;
+    data.reserve(34);
+    data.insert(data.end(),{'S','M',version,'P'});
+    auto word=[&](std::uint32_t n)
+    {
+        for (int shift=24;shift>=0;shift-=8) { data.push_back(static_cast<std::uint8_t>(n>>shift)); }
+    };
+    word(pose.id);
+    word(pose.ms);
+    for (float v:{pose.x,pose.y,pose.z,pose.yaw,pose.pitch}) { word(std::bit_cast<std::uint32_t>(v)); }
+    data.push_back(static_cast<std::uint8_t>(pose.gait));
+    data.push_back(pose.segment);
+    return data;
+}
+
+bool DecodeMotion(const Bytes& data,Motion& pose)
+{
+    if (data.size()!=34 || data[0]!='S' || data[1]!='M' || data[2]!=version || data[3]!='P') { return false; }
+    if (data[32]>static_cast<std::uint8_t>(Gait::Slide)) { return false; }
+    int pos=4;
+    auto word=[&]()
+    {
+        std::uint32_t n=0;
+        for (int i=0;i<4;++i) { n=(n<<8)|data[pos++]; }
+        return n;
+    };
+    pose.id=word();
+    pose.ms=word();
+    for (float* v:{&pose.x,&pose.y,&pose.z,&pose.yaw,&pose.pitch})
+    {
+        *v=std::bit_cast<float>(word());
+        if (!std::isfinite(*v) || std::abs(*v)>100000.f) { return false; }
+    }
+    pose.gait=static_cast<Gait>(data[32]);
+    pose.segment=data[33];
+    return pose.id && std::abs(pose.yaw)<=3.142f && std::abs(pose.pitch)<=1.58f;
+}
 
 // 按 UTF-8 码点限制长度，避免把一个汉字算成三个字符，也不允许控制符和空白昵称。
 bool ValidNickname(std::string_view name)
@@ -74,6 +119,7 @@ Bytes Encode(const Message& msg)
         for (const auto& member:msg.members)
         {
             putId(member.id);
+            data.push_back(member.slot);
             data.push_back(static_cast<std::uint8_t>(member.name.size()));
             data.insert(data.end(),member.name.begin(),member.name.end());
         }
@@ -145,14 +191,15 @@ bool Decode(const Bytes& data,Message& msg)
     while (pos<data.size())
     {
         // 单间容量通过大厅下发，解码时先守住协议上限，客户端再核对实际容量。
-        if (data.size()-pos<5 || msg.members.size()>=255) { return false; }
+        if (data.size()-pos<6 || msg.members.size()>=255) { return false; }
         auto id=getId();
+        auto slot=data[pos++];
         auto size=data[pos++];
         if (!id || size>data.size()-pos) { return false; }
         std::string name(data.begin()+pos,data.begin()+pos+size);
         if (!ValidNickname(name)) { return false; }
-        for (const auto& member:msg.members) { if (member.id==id) { return false; } }
-        msg.members.push_back({id,name});
+        for (const auto& member:msg.members) { if (member.id==id || member.slot==slot) { return false; } }
+        msg.members.push_back({id,name,slot});
         foundSelf|=id==msg.self;
         pos+=size;
     }

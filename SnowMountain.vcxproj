@@ -74,6 +74,8 @@
     <ClCompile Include="SnowMountain\src\MountainScene.cpp" />
     <ClCompile Include="SnowMountain\src\MountainUI.cpp" />
     <ClCompile Include="SnowMountain\src\Multiplayer.cpp" />
+    <ClCompile Include="SnowMountain\src\Climbers.cpp" />
+    <ClCompile Include="SnowMountain\src\ClimberModel.cpp" />
     <ClCompile Include="SnowMountain\src\RenderStats.cpp" />
     <ClCompile Include="SnowMountain\src\SceneBatch.cpp" />
     <ClCompile Include="SnowMountain\src\SceneRenderer.cpp" />
@@ -101,6 +103,7 @@
     <ClInclude Include="SnowMountain\include\MountainScene.h" />
     <ClInclude Include="SnowMountain\include\MountainUI.h" />
     <ClInclude Include="SnowMountain\include\Multiplayer.h" />
+    <ClInclude Include="SnowMountain\include\Climbers.h" />
     <ClInclude Include="SnowMountain\include\RenderStats.h" />
     <ClInclude Include="SnowMountain\include\SceneBatch.h" />
     <ClInclude Include="SnowMountain\include\SceneRenderer.h" />

@@ -26,6 +26,7 @@ struct Member
 {
     std::uint32_t id=0;
     std::string name;
+    std::uint8_t slot=0; // 固定的营地站位，不随其他成员离开而改变。
     bool operator==(const Member&) const=default;
 };
 
@@ -47,6 +48,19 @@ struct Message
     Rejection reason=Rejection::Full;
 };
 
+enum class Gait : std::uint8_t { Idle, Walk, Run, Slide };
+
+// 脚底世界坐标独立于相机摇晃。每次传送/重开递增段号，丢包后仍能识别换位。
+struct Motion
+{
+    std::uint32_t id=0,ms=0;
+    float x=0,y=0,z=0,yaw=0,pitch=0;
+    Gait gait=Gait::Idle;
+    std::uint8_t segment=0;
+};
+
+Bytes EncodeMotion(const Motion& pose);
+bool DecodeMotion(const Bytes& data,Motion& pose);
 bool ValidNickname(std::string_view name);
 Bytes Encode(const Message& message);
 bool Decode(const Bytes& bytes,Message& message);

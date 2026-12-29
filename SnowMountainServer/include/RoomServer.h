@@ -18,7 +18,8 @@ private:
         std::uint8_t mountain=lobby;
         std::uint8_t room=lobby;
         std::chrono::steady_clock::time_point window{};
-        unsigned requests=0;
+        bool connected=false;
+        unsigned requests=0,updates=0;
     };
     // 旧版 std::array<Session,64> sessions 和按山标脏的 changed 无法覆盖多房间。
     struct Room
@@ -35,7 +36,7 @@ private:
 
     bool LoadRooms(const std::filesystem::path& config);
     RoomDirectory Occupancy() const;
-    void Handle(Peer peer,const Bytes& data);
+    void Handle(Peer peer,const Bytes& data,bool realtime);
     void Leave(Peer peer);
     void Remove(Peer peer);
     void Publish();

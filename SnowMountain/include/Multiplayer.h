@@ -2,6 +2,10 @@
 #include "MountainUI.h"
 
 struct MountainScene;
+struct ClimbSession;
+int OnlineSpawnSlot();
+void UpdateRoomPlayers(const ClimbSession& play);
+Font RoomNameFont();
 
 // 进入多人选山时才联网。单机背包和联机配装从不互相覆盖。
 extern bool multiplayer;

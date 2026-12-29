@@ -1,6 +1,7 @@
 #include "Multiplayer.h"
 #include "BaseShop.h"
 #include "Climb.h"
+#include "Climbers.h"
 #include "MountainScene.h"
 #include "Settings.h"
 #include "Wind.h"
@@ -60,7 +61,7 @@ void LoadOnlineFont()
     UseFont(font);
 }
 
-// 昵称按当前输入或当前页名单取字，避免加载整套中文字库。
+// 昵称按当前输入或同房名单取字，避免加载整套中文字库。
 Font nameFont{};
 std::string visibleNames;
 void PrepareNames(const std::string& names)
@@ -244,8 +245,28 @@ void ExitMultiplayer(int& choice)
     choice=singleChoice;
 }
 
+int OnlineSpawnSlot()
+{
+    for (const auto& member:client.Players()) { if (member.id==client.Self()) { return member.slot; } }
+    return 0;
+}
+
+Font RoomNameFont() { return nameFont.texture.id?nameFont:uiFont; }
+
+void UpdateRoomPlayers(const ClimbSession& play)
+{
+    if (client.Status()!=State::InRoom) { return; }
+    // 全房成员共用一张昵称字图，只有名单变化才重建，翻页也不用替换纹理。
+    static std::string names;
+    names.clear();
+    for (const auto& member:client.Players()) { names+=member.name; }
+    PrepareNames(names);
+    SyncClimbers(client,play);
+}
+
 void ShutdownMultiplayer()
 {
+    ClearClimbers();
     client.Disconnect();
     PrepareNames("");
     if (soloFont.texture.id)
@@ -304,6 +325,7 @@ bool LoadOnlineMountain(MountainScene& world,int choice)
 
 void LeaveOnlineRoom(bool loadFailed)
 {
+    ClearClimbers();
     if (client.Status()==State::InRoom) { client.Leave(); }
     if (client.Status()==State::Offline)
     {
@@ -416,9 +438,11 @@ ClimbAction DrawRoomPanel(bool result)
         client.Room()+1,int(members.size())),21,teal);
     CenterText(640,201,TextFormat("海拔 %.0f m     用时 %02d:%02d",run.alt,int(run.seconds)/60,int(run.seconds)%60),17,muted);
     int first=memberPage*membersPerPage,end=std::min(first+membersPerPage,int(members.size()));
+    /* 原先只取当前页的昵称。现在由 UpdateRoomPlayers 准备整间房的字图。
     std::string names;
     for (int i=first;i<end;++i) { names+=members[i].name; }
     PrepareNames(names);
+    */
     for (int i=first;i<end;++i)
     {
         float y=244.f+38*(i-first);

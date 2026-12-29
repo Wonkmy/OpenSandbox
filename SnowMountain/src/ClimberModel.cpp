@@ -1,0 +1,171 @@
+#include "Climbers.h"
+#include "ClimbSession.h"
+#include "raymath.h"
+#include "rlgl.h"
+#include <algorithm>
+#include <cmath>
+
+// 角色局部坐标：X 向右，Y 向上，Z 向前。关节和衣物共用一批顶点，不为每件装备建网格。
+int DrawClimberModel(const ClimberPose& p,const ClimbSession& play,Vector3 lamp,float distance)
+{
+    constexpr Color shell={222,73,37,255},orange={252,148,51,255},navy={43,59,76,255};
+    constexpr Color rubber={29,34,42,255},pack={31,104,107,255},flap={57,140,138,255};
+    constexpr Color strap={47,51,56,255},snow={232,227,205,255},glass={83,186,212,255};
+    bool close=distance<18,farAway=distance>46;
+    Vector3 front={sinf(p.yaw),0,-cosf(p.yaw)},right={-front.z,0,front.x},up={0,1,0};
+    auto world=[&](Vector3 v){ return p.feet+right*v.x+up*v.y+front*v.z; };
+    Vector3 lightDir={Vector3DotProduct(right,play.skySun),play.skySun.y,Vector3DotProduct(front,play.skySun)};
+    Vector3 delta=p.feet+up-play.camera.position;
+    float beam=Smooth(.85f,.97f,Vector3DotProduct(Vector3Normalize(delta),lamp))*(1-Smooth(7,30,distance));
+    float light=Lerp((.34f+.66f*play.daylightFactor)*(1-.15f*play.weather.y),1,beam);
+    float fog=(1-expf(-distance*(.001f+.046f*play.weather.z)))*Smooth(.065f,.18f,play.weather.z);
+    fog=1-(1-fog)*expf(-.014f*play.weather.w*fminf(24,distance));
+    if (mountain==0)
+    {
+        float depth=fminf(distance,85)*(1-.76f*Smooth(12,64,fmaxf(p.feet.y,play.y)));
+        fog=Lerp(fog,1,(1-Smooth(14,51,play.y))*(1-expf(-fmaxf(0,depth-3)*.026f)));
+    }
+    Vector3 mist=Vector3Lerp({58,82,122},{187,205,229},play.daylightFactor)*fog;
+    int count=0;
+    auto vertex=[](Vector3 v){ rlVertex3f(v.x,v.y,v.z); };
+    auto tri=[&](Vector3 a,Vector3 b,Vector3 c){ vertex(a); vertex(b); vertex(c); ++count; };
+    auto paint=[&](Color color,Vector3 normal)
+    {
+        float sunlit=fmaxf(0,Vector3DotProduct(normal,lightDir));
+        float shade=(.74f+.10f*normal.y+.30f*sunlit)*light*(1-fog);
+        auto channel=[&](float value,float haze){ return static_cast<unsigned char>(fminf(255,value*shade+haze)); };
+        rlColor4ub(channel(color.r,mist.x),channel(color.g,mist.y),channel(color.b,mist.z),
+                   static_cast<unsigned char>(255*p.alpha));
+    };
+
+    // 两端不同宽度的截面沿骨段旋转。四边截面用于四肢，近景躯干才用八边截面。
+    auto part=[&](Vector3 a,Vector3 b,float w,float d,float taper,Color color,bool rounded=false,bool caps=true)
+    {
+        const Vector2 corners[]={{1,1},{-1,1},{-1,-1},{1,-1}};
+        const Vector2 chamfer[]={{1,.55f},{.58f,1},{-.58f,1},{-1,.55f},{-1,-.55f},{-.58f,-1},{.58f,-1},{1,-.55f}};
+        int n=rounded && !farAway?8:4;
+        const auto* profile=n==8?chamfer:corners;
+        Vector3 axis=Vector3Normalize(b-a);
+        // 用右轴在截面上的投影稳定衣袖方向，横放的防潮垫改用竖轴。
+        Vector3 side=fabsf(axis.x)>.92f?Vector3{0,1,0}:Vector3Normalize(Vector3{1,0,0}-axis*axis.x);
+        Vector3 face=Vector3CrossProduct(side,axis);
+        Vector3 base[8],top[8];
+        for (int i=0;i<n;++i)
+        {
+            Vector3 edge=side*(w*profile[i].x)+face*(d*profile[i].y);
+            base[i]=world(a+edge);
+            top[i]=world(b+edge*taper);
+        }
+        for (int i=0;i<n;++i)
+        {
+            int j=(i+1)%n;
+            Vector2 edge=Vector2Subtract(profile[j],profile[i]);
+            paint(color,Vector3Normalize(side*(edge.y*d)-face*(edge.x*w)));
+            tri(base[i],base[j],top[j]);
+            tri(base[i],top[j],top[i]);
+        }
+        // 绑带和袖口两端嵌入主体，无需封口。
+        if (!caps) { return; }
+        paint(color,axis);
+        for (int i=2;i<n;++i) { tri(top[0],top[i-1],top[i]); }
+        paint(color,axis*-1.f);
+        for (int i=2;i<n;++i) { tri(base[0],base[i],base[i-1]); }
+    };
+
+    Vector3 slope=farAway?Vector3{}:p.slope;
+    if (!farAway && p.grounded)
+    {
+        Vector3 center={p.feet.x,p.ground+.018f,p.feet.z},last{};
+        for (int i=0;i<=8;++i)
+        {
+            Vector3 edge=front*(.38f*cosf(i*PI/4))+right*(.30f*sinf(i*PI/4));
+            edge.y=Vector3DotProduct(edge,slope);
+            if (i)
+            {
+                rlColor4ub(13,19,28,static_cast<unsigned char>(130*p.alpha*(1-fog)));
+                vertex(center);
+                rlColor4ub(13,19,28,0);
+                vertex(center+last); vertex(center+edge); ++count;
+            }
+            last=edge;
+        }
+    }
+    float swing=sinf(p.step)*p.walk;
+    float bob=(.025f+.028f*p.sprint)*cosf(2*p.step)*p.walk;
+    float lean=.048f+.09f*p.sprint+.035f*p.walk+.14f*p.slide;
+    Vector3 hip={.025f*swing,.868f+bob-.047f*p.sprint-.19f*p.slide,0};
+    Vector3 chest=hip+Vector3{-.034f*swing,.50f+.009f*p.breath,lean};
+    Vector3 across={1,0,-.11f*swing};
+    Vector3 travel={Vector3DotProduct(p.direction,right),0,Vector3DotProduct(p.direction,front)};
+    for (int sign:{-1,1})
+    {
+        float s=float(sign);
+        Vector3 thigh=hip+Vector3{s*.099f,0,0};
+        // 前摆时抬脚，支撑脚沿坡面后移。侧移和倒走都使用实际水平运动方向。
+        float reach=swing*s*(.235f+.09f*p.sprint);
+        float lift=fmaxf(0,cosf(p.step)*s)*p.walk*(.14f+.09f*p.sprint);
+        Vector3 foot={s*.128f+travel.x*reach*.38f,.105f+lift,travel.z*reach+.22f*p.slide};
+        Vector3 offset=right*foot.x+front*foot.z;
+        foot.y+=Clamp(Vector3DotProduct(slope,offset),-.21f,.21f);
+        if (farAway) { part(foot,thigh,.066f,.085f,1.24f,navy); }
+        else
+        {
+            // 两段等长腿的膝盖取朝前的解，屈膝量随脚下高度、步幅而变。
+            Vector3 leg=thigh-foot;
+            float bend=sqrtf(fmaxf(.002f,.395f*.395f-.25f*Vector3LengthSqr(leg)));
+            Vector3 knee=(foot+thigh)*.5f+Vector3Normalize({0,-leg.z,leg.y})*bend;
+            part(knee-up*.03f,thigh+up*.04f,.077f,.088f,1.18f,navy);
+            part(foot,knee+up*.025f,.064f,.066f,1.16f,navy);
+            part(foot+Vector3{0,-.096f,.05f},foot+up*.065f,.084f,.147f,.84f,rubber);
+            if (close) { part(foot+up*.058f,foot+up*.096f,.073f,.075f,1,orange,false,false); }
+        }
+
+        Vector3 shoulder=chest+across*(s*.222f)-up*.023f;
+        // 走跑只改变摆臂角和屈肘角，保持前臂长度。
+        float arm=-s*swing*(.58f+.27f*p.sprint)-.08f-.18f*p.sprint;
+        float forearm=arm+.47f+.70f*p.sprint;
+        Vector3 elbow=shoulder+Vector3{s*(.060f+.18f*p.slide),-.29f*cosf(arm),.29f*sinf(arm)};
+        Vector3 hand=elbow+Vector3{s*.011f,-.255f*cosf(forearm),.255f*sinf(forearm)};
+        if (farAway) { part(hand,shoulder,.06f,.07f,1.4f,shell); }
+        else
+        {
+            part(elbow-up*.035f,shoulder+up*.052f,.072f,.082f,1.28f,shell);
+            part(hand,elbow+up*.028f,.061f,.065f,1.26f,orange);
+            part(hand-up*.09f,hand+up*.03f,.055f,.072f,1.1f,rubber);
+        }
+    }
+
+    part(hip-up*.046f,chest+up*.07f,.195f,.14f,1.17f,shell,true);
+    Vector3 head=chest+Vector3{0,.246f,.032f};
+    Vector3 nod={0,cosf(p.pitch*.55f),-sinf(p.pitch*.55f)};
+    Vector3 gaze={0,-nod.z,nod.y};
+    part(head-nod*.136f,head+nod*.135f,.142f,.156f,.87f,orange,true);
+    part(head+gaze*.123f-nod*.075f,head+gaze*.125f+nod*.065f,.117f,.049f,1,rubber);
+    if (close)
+    {
+        part(head+gaze*.172f-nod*.012f,head+gaze*.172f+nod*.051f,.104f,.017f,1,glass);
+        part(chest+up*.047f,chest+up*.135f,.155f,.156f,.92f,navy,true);
+        part(hip+up*.016f,hip+up*.092f,.213f,.158f,1,strap,true,false);
+    }
+
+    // 背包随上身前倾和左右摆动，不跟着抬头低头翻转。
+    Vector3 base=hip+Vector3{0,.035f,-.209f},lid=chest+Vector3{0,.089f,-.223f};
+    part(base,lid,.192f,.122f,.94f,pack,true);
+    if (farAway) { return count; }
+    part(lid-up*.036f,lid+up*.068f,.198f,.136f,.88f,flap);
+    if (close)
+    {
+        // 横绑防潮垫、压带、胸前双肩带和反光条。
+        Vector3 roll=lid+Vector3{0,.119f,0};
+        part(roll-Vector3{.266f,0,0},roll+Vector3{.266f,0,0},.079f,.084f,1,navy,true);
+        for (float s:{-1.f,1.f})
+        {
+            Vector3 band={s*.14f,0,0};
+            part(roll+band-Vector3{.016f,0,0},roll+band+Vector3{.016f,0,0},.083f,.088f,1,strap,true,false);
+            part(hip+Vector3{.095f*s,.09f,.148f},chest+Vector3{.155f*s,.072f,.139f},.021f,.023f,1.25f,strap,false,false);
+            part(base+band+Vector3{0,.014f,-.123f},lid+band+Vector3{0,0,-.121f},.017f,.013f,1,strap,false,false);
+        }
+        part(lid+Vector3{0,-.178f,-.133f},lid+Vector3{0,-.149f,-.133f},.085f,.012f,1,snow);
+    }
+    return count;
+}

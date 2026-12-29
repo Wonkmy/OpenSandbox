@@ -15,6 +15,8 @@ public:
     // 兼容只指定山脉的旧调用，默认加入该山的 01 号房。
     bool Join(int mountain,std::string_view nickname) { return Join(mountain,0,nickname); }
     bool Leave();
+    void SendMotion(Motion pose);
+    const std::vector<Motion>& Movements() const { return movements; }
     void Update();
     void Disconnect();
 
@@ -36,6 +38,7 @@ private:
     std::uint8_t room=lobby;
     std::uint32_t self=0;
     std::vector<Member> members;
+    std::vector<Motion> movements;
     std::string error;
     std::chrono::steady_clock::time_point deadline{};
 
