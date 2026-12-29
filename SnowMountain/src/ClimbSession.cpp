@@ -688,6 +688,12 @@ void ClimbSession::HandleAction(ClimbAction action,int choice)
         {
             LeaveOnlineRoom(screen==Menu);
             cloudDrift=0; // 房间的云层位置不带回单机。
+            markPage=0;
+            shutter=segment=0;
+            hazard={};
+            moving=false;
+            cameraLift=0;
+            previewZoom=1;
         }
         if (run.trial || multiplayer)
         {

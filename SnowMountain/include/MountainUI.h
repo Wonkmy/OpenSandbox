@@ -30,6 +30,7 @@ void Postcard(int id,float x,float y,bool banner=false);
 
 void UpdateRenderPanel(bool mouseFree);
 void DrawRenderPanel(int width,int height,int triangles,int vertices,int meshes,int snow);
+void ShowDisconnectNotice();
 bool DrawMenu(int& choice);
 
 // 弹窗只返回本帧操作，重开、回主界面和鼠标锁定由攀登流程统一处理。

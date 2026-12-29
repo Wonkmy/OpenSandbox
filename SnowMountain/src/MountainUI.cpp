@@ -18,6 +18,18 @@
 Font uiFont;
 bool guide=false,quitDemo=false;
 bool journalOpen=false,albumTab=false;
+static int mapId=-1;
+static double disconnectNoticeUntil=0;
+
+void ShowDisconnectNotice()
+{
+    // 选山时也可能关服，不能把多人地图或弹窗带回单机主界面。
+    mapId=-1;
+    guide=packing=false;
+    EnableCursor();
+    disconnectNoticeUntil=GetTime()+4;
+}
+
 // 原暂停音量现与设置页共用 settings.master。
 // static float volume=.68f;
 float scaleUI,ox,oy;
@@ -576,7 +588,7 @@ static bool DrawMenu(int& choice)
 */
 bool DrawMenu(int& choice)
 {
-    static int mapId=-1;
+    // static int mapId=-1; // 移至文件内，断线时也能关闭地图。
     // if (!MountainUnlocked(choice)) { choice=0; packing=false; } // 锁定山峰允许进入试玩准备页。
     if (choice<0 || choice>=5) { choice=0; packing=false; }
     if (multiplayer && !PickingOnlineMountain())
@@ -608,6 +620,7 @@ bool DrawMenu(int& choice)
     }
     if (Button(529,56,154,55,"多人模式",multiplayer,true,active) && !multiplayer)
     {
+        disconnectNoticeUntil=0;
         OpenMultiplayer(choice);
         return false;
     }
@@ -618,6 +631,7 @@ bool DrawMenu(int& choice)
     }
     else
     {
+        if (GetTime()<disconnectNoticeUntil) { CenterText(640,118,"连接中断，已退出多人模式",18,gold); }
         Tile(badgeX,53,240,60);
         SymbolUI(PeakIcon,badgeX+17,65,32,gold);
         Label(badgeX+65,65,TextFormat("已登顶    %d / 5",completed),18);
@@ -706,7 +720,7 @@ bool DrawMenu(int& choice)
     }
     if (multiplayer)
     {
-        // 选山提示和查看房间按钮随服务器连接状态切换。
+        // 收到当前服的房间目录后才能选山。
         DrawRoomEntry(choice);
         if (Button(70,608,180,52,"游戏设置")) { OpenSettings(); }
         if (Button(266,608,155,52,"修改造型")) { EditOnlineProfile(); }

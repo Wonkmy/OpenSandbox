@@ -16,6 +16,8 @@ void RoomClient::ClearRoom()
     members.clear();
     movements.clear();
     world={};
+    clockAnchor={};
+    anchorSeconds=correction=0;
 }
 
 void RoomClient::Disconnect()
@@ -28,6 +30,7 @@ void RoomClient::Disconnect()
     ClearRoom();
     serverIp.clear();
     serverPort=0;
+    deadline=retryAt=attemptEnd={};
     error.clear();
 }
 
@@ -99,7 +102,8 @@ double RoomClient::SyncAge() const
 void RoomClient::UpdateReconnect()
 {
     const auto now=std::chrono::steady_clock::now();
-    if (now>=deadline) { Fail("重连超时，请重新选择房间"); return; }
+    // 原 Fail("重连超时，请重新选择房间") 允许沿用旧大厅，现在整次会话结束。
+    if (now>=deadline) { Fail("重连超时"); return; }
     if (dialing)
     {
         if (now>=attemptEnd) { ConnectionLost(); }
@@ -213,12 +217,15 @@ bool RoomClient::Receive(const Bytes& bytes)
         // 断线只找原编号。配置重新排序或关服时，不能续接到别的服的同号房。
         if (std::none_of(realms.begin(),realms.end(),[&](const auto& entry){ return entry.id==realm; }))
         {
+            /* 原来只清房间，保留连接重新选服。原服已关闭时旧会话整体失效。
             ClearRoom();
             rooms={};
             realm=0;
             state=State::RealmList;
             error="原游戏服已关闭，请重新选服";
             return true;
+            */
+            return Fail("原游戏服已关闭");
         }
         if (!network.Send(0,Encode(Message{Op::SelectRealm,realm}))) { ConnectionLost(); return true; }
         network.Flush();
@@ -236,11 +243,13 @@ bool RoomClient::Receive(const Bytes& bytes)
             rooms=std::move(msg.rooms);
             if (room>=rooms[mountain].size())
             {
-                // 旧版 Fail 会关闭整个连接，房号被移除时仍可浏览其余房间。
+                /* 原来保留重连时收到的目录。房间被移除后需要重新进入多人模式。
                 ClearRoom();
                 state=State::Lobby;
                 error="原房间已关闭，请重新选房";
                 return true;
+                */
+                return Fail("原房间已关闭");
             }
             if (resumeSent) { return true; }
             Message resume{Op::Resume,realm};
@@ -264,11 +273,13 @@ bool RoomClient::Receive(const Bytes& bytes)
     }
     if (msg.op==Op::Rejected && state==State::Reconnecting)
     {
-        // 原 return Fail(...) 会连同可用的大厅一起断开。服务端拒绝续接后仍保留大厅连接。
+        /* 服务器重启或留位过期后，不能用新大厅接替旧会话。
         ClearRoom();
         state=State::Lobby;
         error="原房间已失效，请重新选房";
         return true;
+        */
+        return Fail("原房间已失效");
     }
     if (msg.op==Op::Rejected && state==State::Joining)
     {
@@ -329,6 +340,8 @@ void RoomClient::Update()
         if (event.type==Event::Connected) { continue; }
         if (event.type==Event::Disconnected || event.type==Event::Error)
         {
+            // 服务端正常退出会主动通知所有连接，只有未确认原因的断线才尝试续接。
+            if (event.intentional) { Fail("服务器已关闭"); return; }
             // 旧版 Fail("与服务器的连接已断开") 会立即清空当前会话。
             ConnectionLost();
             return;

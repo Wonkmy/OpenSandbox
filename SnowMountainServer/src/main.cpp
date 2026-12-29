@@ -1,12 +1,27 @@
 #include "RoomServer.h"
+#include <atomic>
 #include <csignal>
+#include <cstdlib>
 #include <cstdio>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #endif
 
-static volatile std::sig_atomic_t stopping=0;
+// static volatile std::sig_atomic_t stopping=0; // Windows 关闭窗口时回调运行在另一线程。
+static std::atomic_bool stopping=false;
+
+#ifdef _WIN32
+static std::atomic_bool stopped=false;
+static BOOL WINAPI OnConsoleClose(DWORD event)
+{
+    if (event!=CTRL_CLOSE_EVENT) { return FALSE; }
+    stopping=true;
+    // 关闭窗口时回调一返回系统就会终止进程。让主线程先通过 Transport 析构通知客户端。
+    for (int i=0;i<200 && !stopped;++i) { Sleep(10); }
+    return TRUE;
+}
+#endif
 
 // 从快捷方式、VS 或终端启动时，始终读取服务器程序旁的同一份配置。
 static std::filesystem::path ConfigFile(const char* program)
@@ -45,6 +60,11 @@ int main(int argc,char** argv)
     auto path=config.u8string();
     std::printf("房间配置：%s\n",reinterpret_cast<const char*>(path.c_str()));
     if (!server.Start(port,config)) { return 1; }
+#ifdef _WIN32
+    // main 返回时，局部的 RoomServer 已在退出回调之前释放。
+    std::atexit([]{ stopped=true; });
+    SetConsoleCtrlHandler(OnConsoleClose,TRUE);
+#endif
     std::signal(SIGINT,[](int){ stopping=1; });
     std::signal(SIGTERM,[](int){ stopping=1; });
     // 各山的房间数和人数上限由 RoomServer::Start 分别输出。

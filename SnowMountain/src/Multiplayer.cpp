@@ -35,7 +35,7 @@ const std::string localAddress="127.0.0.1:"+std::to_string(snow::net::defaultPor
 std::string address=localAddress,serverInput,nickname,notice;
 Page serverBack=Page::Name;
 int realmPage=0;
-snow::net::RealmInfo lastRealm; // 离线占位和恢复目录只认最后确认的游戏服。
+snow::net::RealmInfo lastRealm; // 仅在当前多人会话中保留已确认的游戏服。
 constexpr char recentPath[]=SNOW_SAVE("multiplayer-servers.ini");
 std::vector<std::string> recentServers;
 constexpr int roomsPerPage=20,membersPerPage=6;
@@ -369,9 +369,24 @@ void EditOnlineProfile()
 
 void ExitMultiplayer(int& choice)
 {
+    // 故障退出不复用失效的连接目标，历史地址仍可在连接设置中选择。
+    if (client.Status()==State::Offline) { address=localAddress; }
     client.Disconnect();
     ClearWindowState(FLAG_WINDOW_ALWAYS_RUN);
+    // 退出整个多人模式才清空身份和选服。磁盘上的造型、相册和地址历史不动。
+    ClearClimbers();
     nickname.clear();
+    draftName.clear();
+    savedLook=draftLook={};
+    lastRealm={};
+    serverInput.clear();
+    recentServers.clear();
+    notice.clear();
+    room=roomPage=memberPage=realmPage=0;
+    page=serverBack=Page::Name;
+    reconnectPanel=relockMouse=false;
+    restoredUntil=0;
+    std::fill_n(onlinePack,6,0);
     multiplayer=false;
     choice=singleChoice;
 }
@@ -428,16 +443,20 @@ bool UpdateMultiplayer()
     }
     auto before=client.Status();
     client.Update();
+    // 也覆盖后台加载或上一帧发送失败的情况，此时本帧开始前可能已经离线。
+    if (client.Status()==State::Offline && (!client.Error().empty() || page==Page::Mountains)) { return false; }
     // 原来连上直接进选山。现在先获取服名，只有玩家选中后才订阅该服的五座山。
     if (before==State::Connecting && client.Status()==State::RealmList)
     {
         RememberServer();
         realmPage=0;
+        /* 旧版支持离线选山后自动重选上一次的服。会话失效后需重新选服。
         if (page==Page::Rooms && !client.SelectRealm(lastRealm.id))
         {
             page=Page::Realms;
             notice=client.Error();
         }
+        */
     }
     if (client.Status()==State::Lobby && before!=State::Lobby)
     {
@@ -448,9 +467,10 @@ bool UpdateMultiplayer()
     {
         room=roomPage=memberPage=0;
         notice.clear();
-        if (page!=Page::Rooms) { page=Page::Mountains; }
+        // if (page!=Page::Rooms) // 已取消离线选山后自动进房间列表的入口。
+        page=Page::Mountains;
     }
-    if (client.Status()==State::Offline && before!=State::Offline) { notice=client.Error(); }
+    // if (client.Status()==State::Offline && before!=State::Offline) { notice=client.Error(); } // 由主界面统一提示。
     if (before==State::Reconnecting && client.Status()==State::InRoom)
     {
         // 场景和本地玩家仍在原地，只丢弃断线前的插值样本，立即发一次当前姿态。
@@ -465,6 +485,7 @@ bool UpdateMultiplayer()
         notice=client.Error();
         page=Page::Rooms;
     }
+    /* 原来断线后保留选山和旧身份，现在由主循环清理本局并退出多人模式。
     if (client.Status()==State::Offline && page!=Page::Realms && page!=Page::Server && page!=Page::Name &&
         (page!=Page::Mountains || before!=State::Offline))
     {
@@ -472,6 +493,7 @@ bool UpdateMultiplayer()
         // 原 page=Page::Server 会要求玩家重新确认地址，断线后保留当前选山。
         page=Page::Mountains;
     }
+    */
     // 旧版只允许 InRoom，瞬断会直接进入 ReturnToMenu 并清空本局。
     return screen==Menu || client.Status()==State::InRoom || client.Status()==State::Reconnecting;
 }
@@ -506,13 +528,12 @@ bool DrawReconnectFrame()
     Box(414,397,452.f*left/snow::net::reconnectSeconds,5,teal);
     bool retry=Button(414,442,210,55,"R   立即重试",true,client.WaitingToRetry()) || IsKeyPressed(KEY_R);
     bool cancel=Button(643,442,223,55,"Esc   放弃重连") || IsKeyPressed(KEY_ESCAPE);
-    CenterText(640,514,"放弃重连将退出本局",15,muted);
+    CenterText(640,514,"放弃重连将退出多人模式",15,muted);
     EndDrawing();
     if (cancel)
     {
         client.Disconnect();
-        page=Page::Mountains;
-        notice="已放弃重连";
+        // page=Page::Mountains; notice="已放弃重连"; // 本局仍在，下一帧先释放场景再回主界面。
         reconnectPanel=false;
     }
     else if (retry) { client.RetryNow(); }
@@ -541,10 +562,12 @@ bool LoadOnlineMountain(MountainScene& world,int choice)
 void LeaveOnlineRoom(bool loadFailed)
 {
     ClearClimbers();
-    reconnectPanel=false;
+    reconnectPanel=relockMouse=false;
     restoredUntil=0;
+    room=roomPage=memberPage=0;
     if (client.Status()==State::InRoom) { client.Leave(); }
     if (client.Status()==State::Reconnecting) { client.Disconnect(); }
+    /* 旧版按断线原因返回选服或选山，正常退房却回到房间列表。
     if (client.Status()==State::RealmList)
     {
         // 重启后原游戏服被移除，不能在其他服沿用旧房间。
@@ -562,10 +585,14 @@ void LeaveOnlineRoom(bool loadFailed)
         return;
     }
     page=Page::Rooms;
+    */
+    // 退房只结束这一局。收到同服最新人数后，沿用昵称、造型及当前选山。
+    page=Page::Mountains;
     notice=loadFailed?"场景加载失败，已退出房间":"";
 }
 
-bool PickingOnlineMountain() { return page==Page::Mountains; }
+// 原来只判断 page==Page::Mountains，退房确认前不能让玩家再次提交进房请求。
+bool PickingOnlineMountain() { return page==Page::Mountains && client.Status()==State::Lobby; }
 
 static void EditServer()
 {
@@ -591,24 +618,29 @@ void BrowseRooms()
 {
     roomPage=0;
     notice.clear();
-    // 断线后沿用上次地址和昵称，只获取新目录，不自动加入原房。
+    /* 断线后不再通过选山恢复旧会话。
     if (client.Status()==State::Offline)
     {
         serverInput=address;
         Connect();
         if (client.Status()==State::Offline) { page=Page::Mountains; return; }
     }
+    */
     page=Page::Rooms;
 }
 
 void DrawRoomEntry(int choice)
 {
+    /* 旧版支持从离线选山页重连，当前仅在游戏服已确认时显示选山页。
     const bool offline=client.Status()==State::Offline;
     const char* hint=offline?"选择山脉可重新连接服务器":"所有山脉均已开放    /    选择山脉查看房间";
     if (!notice.empty()) { hint=notice.c_str(); }
     CenterText(640,568,hint,17,offline || !notice.empty()?gold:muted);
     const char* label=offline?"重新连接    /    %s":"查看房间    /    %s";
     if (Button(469,596,342,67,TextFormat(label,routes[choice].name),true)) { BrowseRooms(); }
+    */
+    CenterText(640,568,notice.empty()?"所有山脉均已开放    /    选择山脉查看房间":notice.c_str(),17,notice.empty()?muted:gold);
+    if (Button(469,596,342,67,TextFormat("查看房间    /    %s",routes[choice].name),true)) { BrowseRooms(); }
 }
 
 const char* MountainPopulation(int id)
@@ -816,11 +848,11 @@ bool DrawOnlineMenu(int& choice)
         CenterText(640,278,title,30,paper);
         CenterText(640,328,state==State::Connecting?serverInput.c_str():TextFormat("%02d 服",client.RealmId()),19,teal);
         bool configuring=state==State::Connecting && page==Page::Realms;
-        if (Button(531,373,218,49,configuring?"连接设置":"取消连接") || IsKeyPressed(KEY_ESCAPE))
+        if (Button(531,373,218,49,configuring?"连接设置":"退出联机") || IsKeyPressed(KEY_ESCAPE))
         {
-            client.Disconnect();
-            if (configuring) { EditServer(); }
-            else if (page!=Page::Realms) { page=Page::Mountains; }
+            // 原来断开连接后 page=Page::Mountains，离线时已不能继续选山。
+            if (configuring) { client.Disconnect(); EditServer(); }
+            else { ExitMultiplayer(choice); }
         }
         return false;
     }
@@ -950,8 +982,9 @@ ClimbAction DrawRoomPanel(bool result)
         CenterText(640,490,TextFormat("%d / %d",memberPage+1,pages),18,paper);
         if (Button(782,482,109,36,"下一页",false,memberPage+1<pages)) { ++memberPage; }
     }
-    if (Button(379,544,169,52,"退出房间")) { return ClimbAction::ReturnToMenu; }
+    // 结算后突出返回选山，同时保留主动在原房间重试的入口。
+    if (Button(379,544,169,52,result?"返回选山":"退出房间",result)) { return ClimbAction::ReturnToMenu; }
     if (!result && Button(560,544,125,52,"设置")) { OpenSettings(); }
-    if (Button(697,544,204,52,result?"再次攀登":"继续攀登",true)) { return result?ClimbAction::Retry:ClimbAction::Resume; }
+    if (Button(697,544,204,52,result?"再次攀登":"继续攀登",!result)) { return result?ClimbAction::Retry:ClimbAction::Resume; }
     return ClimbAction::Idle;
 }

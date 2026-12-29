@@ -89,12 +89,16 @@ int main()
 
     while (!WindowShouldClose() && !quitDemo)
     {
-        // 暂停、背包、相册和设置界面也持续收包。仅重连失败或主动退出时释放本局。
+        // 菜单和游戏内都持续收包。只有连接失效才从这里退出整个多人模式。
         if (!UpdateMultiplayer())
         {
             CloseAlbum(true);
-            settingsOpen=bagBinding=false;
-            play.HandleAction(ClimbAction::ReturnToMenu,choice);
+            settingsOpen=bagBinding=journalOpen=albumTab=false;
+            // 原 play.HandleAction(ClimbAction::ReturnToMenu,choice) 只处理房内掉线。
+            // 必须在 multiplayer 仍为 true 时结束本局，否则会误清单机标记。
+            if (screen!=Menu) { play.HandleAction(ClimbAction::ReturnToMenu,choice); }
+            ExitMultiplayer(choice);
+            ShowDisconnectNotice();
             continue;
         }
         // 最小化时只维持房间连接，避免在后台持续绘制山体。
