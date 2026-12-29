@@ -19,11 +19,10 @@ snow::net::Tripod LocalTripod()
     return {static_cast<std::uint32_t>(trip.shutterAt*1000),p.x,p.y,p.z,atan2f(d.x,-d.z),asinf(Clamp(d.y,-1,1))};
 }
 
-void DrawTripod(const snow::net::Tripod& stand,int& triangles)
+void DrawTripod(const snow::net::Tripod& stand,int slot,int& triangles)
 {
-    if (!stand.untilMs || stand.untilMs*.001<=OnlineSeconds()) { return; }
+    // 倒计时与视锥判断移到 DrawClimbers，机身与编号共用一次判断。
     Vector3 center={stand.x,stand.y,stand.z};
-    if (!InFrustum({center-Vector3{.6f,2.5f,.6f},center+Vector3{.6f,.24f,.6f}})) { return; }
     Vector3 top=center-Vector3{0,.12f,0};
     for (int i=0;i<3;i++)
     {
@@ -37,19 +36,55 @@ void DrawTripod(const snow::net::Tripod& stand,int& triangles)
     Vector3 dir={sinf(stand.yaw)*cosf(stand.pitch),sinf(stand.pitch),-cosf(stand.yaw)*cosf(stand.pitch)};
     DrawCubeV(center,{.24f,.18f,.19f},{38,46,57,255});
     DrawCylinderEx(center,center+dir*.25f,.085f,.067f,8,{61,78,94,255});
-    DrawCylinderEx(center+dir*.25f,center+dir*.26f,.06f,.06f,8,teal);
-    if (int(OnlineSeconds()*4)%2) { DrawCubeV(center+Vector3{0,.102f,0},{.038f,.024f,.038f},RED); }
-    triangles+=148;
+    // 机身色带和画面中的机位编号用同一颜色，房间内可区分不同人的相机。
+    Color tint=accents[slot%6];
+    DrawCylinderEx(center+dir*.25f,center+dir*.26f,.06f,.06f,8,tint);
+    DrawCubeV(center+Vector3{0,-.045f,0},{.245f,.03f,.195f},tint);
+    bool blink=int(OnlineSeconds()*4)%2!=0;
+    if (blink) { DrawCubeV(center+Vector3{0,.102f,0},{.038f,.024f,.038f},RED); }
+    triangles+=blink?160:148;
 }
 
-void DrawCountdown(const snow::net::Tripod& stand,bool own,bool framed)
+void DrawCountdown(double now,bool framed,const std::vector<TripodTimer>& nearby)
 {
-    double left=stand.untilMs*.001-OnlineSeconds();
-    if (left<=0) { return; }
+    /* 旧版在同一个位置只显示一条提示，多个摄影者会相互覆盖。
     const char* hint=own?(framed?"已在画幅内    T 取消":"走入镜头    T 取消"):"队友正在定时合影";
     Tile(451,205,378,48);
     Label(468,218,TextFormat("合影  %02d 秒",int(ceil(left))),20,gold);
     CenterText(711,220,hint,17,paper);
+    */
+    // 本人固定在中上方，其他机位放在房间信息下方。
+    if (trip.shutterAt>now)
+    {
+        int slot=OnlineSpawnSlot();
+        Tile(412,205,456,48);
+        Label(428,219,TextFormat("我的机位 %02d",slot+1),18,accents[slot%6]);
+        CenterText(600,216,TextFormat("%02d 秒",int(std::ceil(trip.shutterAt-now))),22,gold);
+        CenterText(720,220,framed?"已在画幅内":"走入镜头",17,paper);
+        Label(793,220,"T 取消",16,muted);
+    }
+    if (nearby.empty()) { return; }
+    // 默认六人房可显示全部队友。扩容后优先显示最先曝光的五台，标题显示总数。
+    int count=std::min(5,int(nearby.size()));
+    float x=22-ox/scaleUI,y=248-oy/scaleUI;
+    Tile(x,y,274,44+count*36.f);
+    SymbolUI(ClockIcon,x+13,y+9,20,teal);
+    Label(x+42,y+10,TextFormat("附近合影   %d",int(nearby.size())),17,teal);
+    for (int i=0;i<count;i++)
+    {
+        const auto& timer=nearby[i];
+        const auto& owner=*timer.owner;
+        int seconds=int(std::ceil(timer.untilMs*.001-now));
+        float row=y+38.f+36*i;
+        Color tint=accents[owner.slot%6];
+        Box(x+12,row,39,27,Fade(tint,.16f));
+        CenterText(x+31,row+5,TextFormat("%02d",owner.slot+1),16,tint);
+        Font font=RoomNameFont();
+        float width=MeasureTextEx(font,owner.name.c_str(),18,1).x;
+        float size=fminf(18,145*18/fmaxf(width,1));
+        DrawTextEx(font,owner.name.c_str(),UIPos(x+61,row+(27-size)*.5f),size*scaleUI,scaleUI,paper);
+        CenterText(x+237,row+4,TextFormat("%02d 秒",seconds),17,seconds<=3?gold:muted);
+    }
 }
 
 // 原图始终不带字。单独保存拍摄当时的身份和位置，昵称允许空格、引号和中文。

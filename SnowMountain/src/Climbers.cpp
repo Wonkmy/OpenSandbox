@@ -308,9 +308,8 @@ float ClimberLightAt(Vector3 point)
 }
 
 // 用观察者的右轴与上轴构造世界空间文字，保持朝向和屏幕字号，仍由山体深度遮挡。
-static void DrawNickname(const Remote& player,Camera3D view,float distance)
+static void DrawWorldLabel(Camera3D view,Vector3 anchor,float distance,Font font,const char* name,Color tint,float alpha)
 {
-    Vector3 anchor=player.pose.feet+Vector3{0,2.03f,0};
     Vector3 forward=Vector3Normalize(view.target-view.position);
     float depth=Vector3DotProduct(anchor-view.position,forward);
     if (depth<.3f) { return; }
@@ -324,62 +323,79 @@ static void DrawNickname(const Remote& player,Camera3D view,float distance)
         forward.x*.00001f,forward.y*.00001f,forward.z*.00001f,0,
         anchor.x,anchor.y,anchor.z,1
     };
-    Font font=RoomNameFont();
-    const char* name=player.member.name.c_str();
     Vector2 pos=MeasureTextEx(font,name,size,1)*-.5f;
     rlPushMatrix();
     rlMultMatrixf(matrix);
-    DrawTextEx(font,name,pos+Vector2{1,1},size,1,Fade(BLACK,player.pose.alpha));
-    DrawTextEx(font,name,pos,size,1,Fade(WHITE,player.pose.alpha));
+    DrawTextEx(font,name,pos+Vector2{1,1},size,1,Fade(BLACK,alpha));
+    DrawTextEx(font,name,pos,size,1,Fade(tint,alpha));
     rlPopMatrix();
 }
 
+static constexpr float groupRadius=24.f;
+
 void DrawGroupCountdown(Vector3 eye)
 {
-    if (trip.shutterAt)
+    const double now=OnlineSeconds();
+    bool framed=false;
+    if (trip.shutterAt>now)
     {
         // 只提示构图。遮挡由快门帧的深度判断，倒计时期间无需额外渲染。
         const auto& cam=trip.tripod;
         int w=GetScreenWidth(),h=GetScreenHeight();
-        bool framed=Vector3DotProduct(eye-cam.position,Vector3Normalize(cam.target-cam.position))>.6f;
+        framed=Vector3DotProduct(eye-cam.position,Vector3Normalize(cam.target-cam.position))>.6f;
         for (float offset:{-eyeHeight,.22f})
         {
             if (!framed) { break; }
             Vector2 point=GetWorldToScreenEx(eye+Vector3{0,offset,0},cam,w,h);
             framed=point.x>w*.04f && point.x<w*.96f && point.y>0 && point.y<h;
         }
-        DrawCountdown(LocalTripod(),true,framed);
-        return;
+        // DrawCountdown(LocalTripod(),true,framed); return; // 本人架机时也要看见其他倒计时。
     }
-    float nearest=24*24;
-    const snow::net::Tripod* active=nullptr;
+    // 按实际机位计算距离，摄影者离开三脚架后仍可看到各自的倒计时。
+    std::vector<TripodTimer> nearby;
     for (const auto& p:others)
     {
         const auto& s=p.stand;
-        if (!s.untilMs || s.untilMs*.001<=OnlineSeconds() || p.pose.alpha<=0) { continue; }
+        if (!s.untilMs || s.untilMs*.001<=now || p.pose.alpha<=0) { continue; }
         float d=Vector3DistanceSqr(eye,{s.x,s.y,s.z});
-        if (d<nearest) { nearest=d; active=&s; }
+        // if (d<nearest) { nearest=d; active=&s; } // 旧逻辑只保留最近一台。
+        if (d<=groupRadius*groupRadius) { nearby.push_back({&p.member,s.untilMs}); }
     }
-    if (active) { DrawCountdown(*active,false); }
+    // 仅排显示顺序。同一毫秒到期也分别在各自的客户端拍照。
+    std::sort(nearby.begin(),nearby.end(),[](const TripodTimer& a,const TripodTimer& b)
+    {
+        if (a.untilMs!=b.untilMs) { return a.untilMs<b.untilMs; }
+        return a.owner->slot<b.owner->slot;
+    });
+    DrawCountdown(now,framed,nearby);
 }
 
 void DrawClimbers(const ClimbSession& play,Camera3D view,Vector3 lamp,int& triangles,int& vertices,
                   bool timed,std::vector<PhotoTag>* tags)
 {
-    // 刚放下三脚架时相机还在眼前，先让摄影者走开，避免机身遮满画面。
-    if (trip.shutterAt && !timed && Vector3DistanceSqr(view.position,trip.tripod.position)>.36f)
+    // 原来只隐藏自己的机身。多人同时架机时，取景和成片统一隐藏所有三脚架，避免互相挡镜头。
+    const bool showStands=!tags && !trip.camera && play.cameraLift<.05f;
+    struct StandLabel { Vector3 position; int slot; float distance; };
+    std::vector<StandLabel> labels;
+    auto place=[&](const snow::net::Tripod& s,int slot)
     {
-        DrawTripod(LocalTripod(),triangles);
-    }
-    for (const auto& p:others)
+        // 刚放下时机身与眼睛重合。走开 0.6 米再显示。
+        Vector3 at={s.x,s.y,s.z};
+        float distance=Vector3Distance(view.position,at);
+        if (distance<=.6f || s.untilMs*.001<=OnlineSeconds()) { return; }
+        if (!InFrustum({at-Vector3{.6f,2.5f,.6f},at+Vector3{.6f,.35f,.6f}})) { return; }
+        DrawTripod(s,slot,triangles);
+        if (play.hud && distance<=groupRadius) { labels.push_back({at,slot,distance}); }
+    };
+    if (showStands)
     {
-        const auto& s=p.stand;
-        if (s.untilMs && p.pose.alpha>0 && Vector3DistanceSqr(view.position,{s.x,s.y,s.z})>.36f)
+        if (trip.shutterAt) { place(LocalTripod(),photographer.member.slot); }
+        for (const auto& p:others)
         {
-            DrawTripod(s,triangles);
+            if (p.stand.untilMs && p.pose.alpha>0) { place(p.stand,p.member.slot); }
         }
     }
-    if (others.empty() && !timed) { return; }
+    if (others.empty() && !timed && labels.empty()) { return; }
     // 所有登山者合为一批。相机贴入同伴时隐去模型，避免背包或头部遮住整个视野。
     constexpr Vector3 extent={.87f,1.17f,.87f};
     bool drawing=false;
@@ -408,8 +424,9 @@ void DrawClimbers(const ClimbSession& play,Camera3D view,Vector3 lamp,int& trian
         triangles+=faces;
         vertices+=faces*3;
     }
-    if (!drawing) { return; }
-    rlEnd();
+    // 只有三脚架在视野里时也需要画机位号。
+    if (!drawing && labels.empty()) { return; }
+    if (drawing) { rlEnd(); }
     rlDrawRenderBatchActive();
     if (tags && !inFrame.empty())
     {
@@ -444,16 +461,28 @@ void DrawClimbers(const ClimbSession& play,Camera3D view,Vector3 lamp,int& trian
         glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
     }
     // 字形的透明区不写深度。取景、手持快门和定时合影都不把昵称烙进照片。
-    if (!tags && play.hud && !trip.camera && play.cameraLift<.05f)
+    if (showStands && play.hud)
     {
         rlDisableDepthMask();
+        // 复用昵称的深度测试。挨在一起的机位按编号向上错开，避免标签叠在同一处。
+        for (const auto& label:labels)
+        {
+            int row=0;
+            for (const auto& other:labels)
+            {
+                if (other.slot<label.slot && Vector3DistanceSqr(label.position,other.position)<.25f) { ++row; }
+            }
+            Vector3 at=label.position+Vector3{0,.28f+row*.046f*label.distance,0};
+            DrawWorldLabel(view,at,label.distance,uiFont,TextFormat("机位 %02d",label.slot+1),accents[label.slot%6],1);
+        }
         for (const auto& player:others)
         {
             const auto& pose=player.pose;
             Vector3 center=pose.feet+Vector3{0,1,0};
             if (pose.alpha<=0 || !InFrustum({center-extent,center+extent})) { continue; }
             if (Vector3DistanceSqr(view.position,pose.feet+Vector3{0,1.55f,0})<.38f) { continue; }
-            DrawNickname(player,view,Vector3Distance(view.position,center));
+            DrawWorldLabel(view,pose.feet+Vector3{0,2.03f,0},Vector3Distance(view.position,center),
+                           RoomNameFont(),player.member.name.c_str(),WHITE,pose.alpha);
         }
         rlDrawRenderBatchActive();
         rlEnableDepthMask();

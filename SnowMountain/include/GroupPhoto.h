@@ -13,8 +13,13 @@ struct PhotoTag
 };
 
 snow::net::Tripod LocalTripod();
-void DrawTripod(const snow::net::Tripod& stand,int& triangles);
-void DrawCountdown(const snow::net::Tripod& stand,bool own,bool framed=false);
+void DrawTripod(const snow::net::Tripod& stand,int slot,int& triangles);
+struct TripodTimer
+{
+    const snow::net::Member* owner;
+    std::uint32_t untilMs;
+};
+void DrawCountdown(double now,bool framed,const std::vector<TripodTimer>& nearby);
 bool SavePhotoTags(const std::string& path,const std::vector<PhotoTag>& tags);
 void LoadPhotoTags(const std::string& path);
 void DrawPhotoTools(Rectangle photo,const std::string& path);

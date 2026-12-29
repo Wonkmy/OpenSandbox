@@ -299,10 +299,11 @@ void ClimbSession::HandleControls()
     if (screen==Climbing && !run.falling)
     {
         if (!multiplayer && IsKeyPressed(KEY_T)) { trip.folded=!trip.folded; }
-        if (multiplayer && locked && IsKeyPressed(KEY_T))
+        // T 只操作自己的机位。Tab 释放鼠标后仍可取消，但只有锁定鼠标取景时能放下新机位。
+        if (multiplayer && IsKeyPressed(KEY_T))
         {
             if (trip.shutterAt>0) { trip.shutterAt=0; FieldMessage("已取消定时合影"); }
-            else if (trip.camera)
+            else if (locked && trip.camera)
             {
                 // 固定上一帧取景位置、朝向和变焦，摄影者恢复第一人称自由走位。
                 trip.tripod=camera;

@@ -263,7 +263,8 @@ static ClimbAction DrawClimbOverlay(ClimbSession& play,float dt,bool showGroundG
         }
         if (screen==Climbing && (trip.camera || play.cameraLift<.45f)) { DrawFieldHUD(play.hud,play.cameraLift>0,play.x,play.z); }
         if (screen==Climbing && play.hud) { DrawHazardNotice(play.hazard); }
-        if (multiplayer && screen==Climbing && !trip.camera) { DrawGroupCountdown(play.camera.position); }
+        // H 隐藏机位标签和倒计时，不中止合影。
+        if (multiplayer && play.hud && screen==Climbing && !trip.camera) { DrawGroupCountdown(play.camera.position); }
         if (screen==Climbing && play.hud && !trip.camera && NearTrialSign(play.x,play.z))
         {
             float y=398;

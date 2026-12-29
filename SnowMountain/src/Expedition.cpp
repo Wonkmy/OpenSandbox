@@ -499,7 +499,9 @@ void Photograph(float x,float z,std::vector<PhotoTag> tags)
     auto stamp=std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
     // 旧版用 SNOW_SAVE("FieldJournal/")，正式版照片和存档现已分目录。
-    std::string path=std::string(PhotoFolder())+"/"+std::to_string(stamp)+"_"+std::to_string(topic)+"_"+std::to_string(mountain)+".png";
+    // 同机多开时，同房机位号唯一，防止同一毫秒的照片、临时文件与身份记录相互覆盖。
+    std::string suffix=multiplayer?"_p"+std::to_string(OnlineSpawnSlot()+1):"";
+    std::string path=std::string(PhotoFolder())+"/"+std::to_string(stamp)+"_"+std::to_string(topic)+"_"+std::to_string(mountain)+suffix+".png";
     photoWrite=std::async(std::launch::async,[shot,path,tags=std::move(tags)]()
     {
         std::error_code error;

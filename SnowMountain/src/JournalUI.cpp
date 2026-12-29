@@ -100,7 +100,8 @@ static void ReadAlbum(int selected)
         {
             int topic=-1,id=-1;
             long long stamp=0;
-            if (std::sscanf(GetFileName(files.paths[i]),"%lld_%d_%d.png",&stamp,&topic,&id)!=3) { continue; }
+            // 仅枚举 PNG，读前三段即可兼容旧照片和多人机位后缀 _pN。
+            if (std::sscanf(GetFileName(files.paths[i]),"%lld_%d_%d",&stamp,&topic,&id)!=3) { continue; }
             if (topic<0 || topic>=topicCount || id<0 || id>=5) { continue; }
             if (localAlbum && id!=selected) { continue; }
             pages[topic].push_back({files.paths[i],id});
