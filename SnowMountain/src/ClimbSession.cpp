@@ -205,7 +205,7 @@ void ClimbSession::TravelTo(int index)
         run.resting=false;
         run.camping=false;
         trip.campTime=trip.fireTime=0;
-        trip.shutterAt=0;
+        trip.tripodActive=false;
         // 单机原地点的灾害不跟随传送。联机仍从房间取落点，保留本次受击记录。
         if (!multiplayer) { hazard={}; }
         trip.event=-1;
@@ -226,6 +226,8 @@ void ClimbSession::TravelTo(int index)
 // 先处理窗口与弹窗，再决定本帧是否推进时间。
 void ClimbSession::HandleScreens()
 {
+    // 遥控时保持无界面，T 收架后再打开背包等面板。Esc 仍可收架并暂停。
+    if (screen==Climbing && trip.tripodActive && !IsKeyPressed(KEY_ESCAPE)) { return; }
     // 防止切出窗口、误按重开或返回键时直接损失进度。
     if (screen==Climbing && trip.camera && IsKeyPressed(KEY_ESCAPE) && IsWindowFocused())
     {
@@ -289,30 +291,50 @@ void ClimbSession::HandleScreens()
         screen=Climbing;
         if (locked) { DisableCursor(); }
     }
-    if (screen!=Climbing) { trip.camera=false; trip.search=0; trip.shutterAt=0; }
+    if (screen!=Climbing) { trip.camera=false; trip.search=0; trip.tripodActive=false; }
 }
 
 void ClimbSession::HandleControls()
 {
     // if (screen==Climbing && IsKeyPressed(KEY_M)) { screen=Menu; EnableCursor(); }
     // if (screen==Climbing && !run.falling && IsKeyPressed(settings.keys[5])) { run.resting=!run.resting; }
-    if (screen==Climbing && !run.falling)
+    if (screen==Climbing && multiplayer)
     {
-        if (!multiplayer && IsKeyPressed(KEY_T)) { trip.folded=!trip.folded; }
-        // T 只操作自己的机位。Tab 释放鼠标后仍可取消，但只有锁定鼠标取景时能放下新机位。
-        if (multiplayer && IsKeyPressed(KEY_T))
+        if (IsKeyPressed(KEY_T))
         {
-            if (trip.shutterAt>0) { trip.shutterAt=0; FieldMessage("已取消定时合影"); }
-            else if (locked && trip.camera)
+            if (trip.tripodActive)
             {
-                // 固定上一帧取景位置、朝向和变焦，摄影者恢复第一人称自由走位。
+                trip.tripodActive=false;
+                trip.zoom=1;
+                return;
+            }
+            if (locked && !run.falling && trip.camera)
+            {
+                // 固定刚才取景的机位和朝向，保留手持时的倍率。之后转身只改变人物视角。
                 trip.tripod=camera;
-                trip.tripod.fovy=2*RAD2DEG*atanf(tanf(settings.fov*DEG2RAD*.5f)/trip.zoom);
-                trip.shutterAt=OnlineSeconds()+10;
+                // trip.shutterAt=OnlineSeconds()+10; // 改为左键手动快门，可在原地连拍多张。
+                trip.tripodActive=true;
+                trip.nextPreview=0;
+                trip.flash=0;
                 trip.camera=false;
                 cameraLift=0;
             }
         }
+        if (trip.tripodActive)
+        {
+            float wheel=GetMouseWheelMove();
+            if (wheel!=0)
+            {
+                trip.zoom=Clamp(trip.zoom+wheel*.5f,1,4);
+                trip.nextPreview=0;
+            }
+            trip.tripod.fovy=2*RAD2DEG*atanf(tanf(settings.fov*DEG2RAD*.5f)/trip.zoom);
+            return; // 移动和转身仍由 MovePlayer 更新。
+        }
+    }
+    if (screen==Climbing && !run.falling)
+    {
+        if (!multiplayer && IsKeyPressed(KEY_T)) { trip.folded=!trip.folded; }
         if (!multiplayer && IsKeyPressed(settings.keys[5]))
         {
             run.resting=!run.resting;
@@ -321,7 +343,7 @@ void ClimbSession::HandleControls()
         else if (IsKeyPressed(KEY_C))
         {
             if (run.resting || !locked) { NotifyClimb("请先继续攀登并锁定鼠标"); }
-            else { trip.shutterAt=0; trip.camera=!trip.camera; trip.zoom=1; }
+            else { trip.camera=!trip.camera; trip.zoom=1; }
         }
         if (trip.camera) { trip.zoom=Clamp(trip.zoom+GetMouseWheelMove()*.5f,1,4); }
     }

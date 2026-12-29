@@ -393,7 +393,7 @@ void DrawFieldHUD(bool hud,bool handheld,float x,float z)
             if (multiplayer)
             {
                 Tile(343,bottom-42,594,42);
-                CenterText(640,bottom-31,"滚轮变焦    左键拍摄    T 三脚架定时合影 10 秒    C 返回",19,paper);
+                CenterText(640,bottom-31,"滚轮变焦    左键拍摄    T 架设 / 收回三脚架    C 返回",19,paper);
             }
             else
             {
@@ -410,7 +410,7 @@ void DrawFieldHUD(bool hud,bool handheld,float x,float z)
             DrawCircleV(center,2.f*scaleUI,paper);
             Tile(380,bottom-58,520,58);
             CenterText(640,bottom-49,TextFormat("%.1fx    滚轮变焦     鼠标左键拍摄     C 返回",trip.zoom),19,paper);
-            CenterText(640,bottom-23,multiplayer?"T 三脚架定时合影 10 秒":
+            CenterText(640,bottom-23,multiplayer?"T 架设 / 收回三脚架":
                 TextFormat("体力 %.0f    体温 %.1f°C    海拔 %.0f m",run.energy,run.temp,run.alt),15,teal);
             if (trip.flash>0) { DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),Fade(paper,trip.flash*1.8f)); }
         }

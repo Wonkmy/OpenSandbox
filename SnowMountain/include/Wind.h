@@ -12,4 +12,4 @@ void WildlifeSound(int type,float distance);
 void WildernessSound(float flies,float gnats,float rocks,float gust);
 void WindAudio(void *data,unsigned frames);
 Texture2D FlakeTexture();
-int Snowfall(Camera3D cam,Texture2D tex,float time,float dt,float wind,float fog,float amount,float daylight,int& sceneTriangles);
+int Snowfall(Camera3D cam,Texture2D tex,float time,float dt,float wind,float fog,float amount,float daylight,int& sceneTriangles,bool fromTripod=false);

@@ -213,7 +213,7 @@ static void Triangle(Vector3 a,Vector3 b,Vector3 c,Color color)
     rlVertex3f(c.x,c.y,c.z);
 }
 
-void DrawWilderness(const ClimbSession& play,const Camera3D& camera,int& triangles)
+void DrawWilderness(const ClimbSession& play,const Camera3D& camera,int& triangles,bool withSound)
 {
     Vector3 eye=camera.position,forward=Vector3Normalize(camera.target-eye);
     Vector3 right=Vector3Normalize(Vector3CrossProduct(forward,camera.up));
@@ -387,6 +387,7 @@ void DrawWilderness(const ClimbSession& play,const Camera3D& camera,int& triangl
         rlEnableBackfaceCulling();
         rlEnableDepthMask();
     }
+    if (!withSound) { return; } // 三脚架只看画面，环境声始终跟随玩家。
     if (screen==Climbing) { WildernessSound(fly,gnat,rumble,gust); }
     else { WildernessSound(0,0,0,0); }
 }

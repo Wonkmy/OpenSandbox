@@ -153,13 +153,14 @@ Texture2D FlakeTexture()
 }
 
 // 返回实际提交的风雪四边形数，包含低空雪烟和通过视野筛选的雪粒。
-int Snowfall(Camera3D cam,Texture2D tex,float time,float dt,float wind,float fog,float amount,float daylight,int& sceneTriangles)
+int Snowfall(Camera3D cam,Texture2D tex,float time,float dt,float wind,float fog,float amount,float daylight,int& sceneTriangles,bool fromTripod)
 {
     amount*=settings.particles*.01f;
     if (amount<=0) { return 0; }
     int quads=0;
     static std::vector<Vector3> flakes;
-    static Vector3 center=cam.position;
+    static Vector3 playerCenter=cam.position;
+    const Vector3 center=cam.position;
     if (flakes.empty())
     {
         for (int i=0;i<16500;i++)
@@ -171,8 +172,9 @@ int Snowfall(Camera3D cam,Texture2D tex,float time,float dt,float wind,float fog
     Vector3 right=Vector3Normalize(Vector3CrossProduct(forward,cam.up));
     Vector3 up=Vector3CrossProduct(right,forward);
     Vector3 flow{.96f+wind*11,-1.5f-wind*1.4f,.43f+wind*7};
-    Vector3 shift=cam.position-center;
-    center=cam.position;
+    // 小窗只读取同一批雪粒，不改变主视角的粒子中心或推进第二次风雪。
+    Vector3 shift=center-playerCenter;
+    if (!fromTripod) { playerCenter=center; }
     rlDisableDepthMask();
     rlDisableBackfaceCulling();
     // 沿山脊掠过的雪烟，贴着地面升起后消散，避免随视角一起转动。
@@ -211,13 +213,14 @@ int Snowfall(Camera3D cam,Texture2D tex,float time,float dt,float wind,float fog
     sceneTriangles+=2*total;
     for (int i=0;i<total;i++)
     {
-        Vector3& p=flakes[i];
+        Vector3 p=flakes[i];
         float scale=.55f+(i%19)*.05f;
         p+=flow*(dt*scale)-shift;
         p.y+=sinf(time*2+i)*dt*.42f;
         p.x-=32*floorf((p.x+16)/32);
         p.y-=18*floorf((p.y+9)/18);
         p.z-=32*floorf((p.z+16)/32);
+        if (!fromTripod) { flakes[i]=p; }
         float depth=Vector3DotProduct(forward,p);
         // 原检查只覆盖左右方向，改用实际相机六个平面。
         // if (depth<.26f || fabsf(Vector3DotProduct(p,right))>depth*1.8f) { continue; }

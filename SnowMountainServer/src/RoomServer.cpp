@@ -91,7 +91,8 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
         Motion pose;
         if (session.room==lobby || ++session.updates>40 || !DecodeMotion(data,pose) || pose.id!=session.player.id) { return; }
         auto& room=rooms[session.mountain][session.room];
-        if (pose.stand.untilMs && pose.stand.untilMs>room.ElapsedMs()+12000) { return; }
+        // 手动快门没有时间限制。机位和快门序号随该玩家的动作转发。
+        // if (pose.stand.untilMs && pose.stand.untilMs>room.ElapsedMs()+12000) { return; }
         // 服务器不读取地形。只从符合条件的玩家脚下选一个事件，落点取本次同步的位置。
         auto duration=hazardDurationMs[session.mountain];
         if (duration && pose.site && (session.mountain==2 || pose.site==1))

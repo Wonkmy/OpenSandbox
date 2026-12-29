@@ -13,13 +13,15 @@ struct PhotoTag
 };
 
 snow::net::Tripod LocalTripod();
-void DrawTripod(const snow::net::Tripod& stand,int slot,int& triangles);
+void DrawTripod(const snow::net::Tripod& stand,int slot,float zoom,float flash,int& triangles);
+#if 0 // 保留旧版自动倒计时。手动快门仅显示实时取景，不绘制定时提示。
 struct TripodTimer
 {
     const snow::net::Member* owner;
     std::uint32_t untilMs;
 };
 void DrawCountdown(double now,bool framed,const std::vector<TripodTimer>& nearby);
+#endif
 bool SavePhotoTags(const std::string& path,const std::vector<PhotoTag>& tags);
 void LoadPhotoTags(const std::string& path);
 void DrawPhotoTools(Rectangle photo,const std::string& path);

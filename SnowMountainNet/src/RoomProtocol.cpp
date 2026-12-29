@@ -12,14 +12,15 @@ namespace snow::net
 // v4 增加房间环境、相机和头灯，旧客户端需与服务器一起更新。
 // static constexpr std::uint8_t version=3;
 // static constexpr std::uint8_t version=4;
-static constexpr std::uint8_t version=5;
+// static constexpr std::uint8_t version=5; // v6 不再传定时快门时间。
+static constexpr std::uint8_t version=6;
 
-// 普通移动包 39 字节，定时合影时附加 24 字节。
+// 普通移动包 39 字节，三脚架只附加位置和朝向共 20 字节。
 static constexpr std::size_t motionBytes=39;
 Bytes EncodeMotion(const Motion& pose)
 {
     Bytes data;
-    data.reserve(pose.stand.untilMs?motionBytes+24:motionBytes);
+    data.reserve(pose.stand.placed?motionBytes+20:motionBytes);
     data.insert(data.end(),{'S','M',version,'P'});
     auto word=[&](std::uint32_t n)
     {
@@ -36,9 +37,9 @@ Bytes EncodeMotion(const Motion& pose)
     data.push_back(pose.site);
     data.push_back(pose.zoom);
     const auto& s=pose.stand;
-    if (s.untilMs)
+    if (s.placed)
     {
-        word(s.untilMs);
+        // word(s.untilMs); // 包长度已能区分是否架机。
         for (float v:{s.x,s.y,s.z,s.yaw,s.pitch}) { word(std::bit_cast<std::uint32_t>(v)); }
     }
     return data;
@@ -46,7 +47,7 @@ Bytes EncodeMotion(const Motion& pose)
 
 bool DecodeMotion(const Bytes& data,Motion& pose)
 {
-    if (data.size()!=motionBytes && data.size()!=motionBytes+24) { return false; }
+    if (data.size()!=motionBytes && data.size()!=motionBytes+20) { return false; }
     if (data[0]!='S' || data[1]!='M' || data[2]!=version || data[3]!='P') { return false; }
     if (data[34]>1 || data[37]>10) { return false; }
     if (data[32]>static_cast<std::uint8_t>(Gait::Slide)) { return false; }
@@ -76,13 +77,13 @@ bool DecodeMotion(const Bytes& data,Motion& pose)
     if (data.size()>motionBytes)
     {
         pos=int(motionBytes);
-        s.untilMs=word();
+        s.placed=true;
         for (float* v:{&s.x,&s.y,&s.z,&s.yaw,&s.pitch})
         {
             *v=std::bit_cast<float>(word());
             if (!std::isfinite(*v) || std::abs(*v)>100000.f) { return false; }
         }
-        if (!s.untilMs || std::abs(s.yaw)>3.142f || std::abs(s.pitch)>1.58f) { return false; }
+        if (std::abs(s.yaw)>3.142f || std::abs(s.pitch)>1.58f) { return false; }
     }
     return pose.id && std::abs(pose.yaw)<=3.142f && std::abs(pose.pitch)<=1.58f;
 }

@@ -6,7 +6,7 @@
 namespace snow::net { class RoomClient; }
 struct ClimbSession;
 
-// 只有同房的其他玩家需要绘制。姿态在网络包之间连续变化，模型不直接读取网络。
+// 第一人称只绘制同伴，三脚架镜头也绘制本人。姿态在网络包之间连续变化。
 struct ClimberPose
 {
     snow::net::Appearance look;
@@ -19,9 +19,9 @@ struct ClimberPose
 
 void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play);
 void ClearClimbers();
-void ApplyClimberLights(Shader shader,Vector3 eye,bool timed);
+void ApplyClimberLights(Shader shader,Vector3 eye,bool fromTripod);
 float ClimberLightAt(Vector3 point);
 void DrawClimbers(const ClimbSession& play,Camera3D view,Vector3 lamp,int& triangles,int& vertices,
-                  bool timed,std::vector<PhotoTag>* tags);
-void DrawGroupCountdown(Vector3 eye);
+                  bool fromTripod,std::vector<PhotoTag>* tags);
+// void DrawGroupCountdown(Vector3 eye); // 旧版合影倒计时。
 int DrawClimberModel(const ClimberPose& pose,const ClimbSession* scene,Vector3 lamp,float distance);

@@ -16,4 +16,4 @@ int HazardSite(const ClimbSession& play);
 void UpdateHazard(ClimbSession& play,float dt);
 void ApplyExposure(FieldHazard& hazard);
 void DrawHazardNotice(const FieldHazard& hazard);
-void DrawWilderness(const ClimbSession& play,const Camera3D& camera,int& triangles);
+void DrawWilderness(const ClimbSession& play,const Camera3D& camera,int& triangles,bool withSound=true);

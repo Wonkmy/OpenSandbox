@@ -13,15 +13,15 @@
 
 snow::net::Tripod LocalTripod()
 {
-    if (!trip.shutterAt) { return {}; }
+    if (!trip.tripodActive) { return {}; }
     const auto& cam=trip.tripod;
     Vector3 p=cam.position,d=Vector3Normalize(cam.target-p);
-    return {static_cast<std::uint32_t>(trip.shutterAt*1000),p.x,p.y,p.z,atan2f(d.x,-d.z),asinf(Clamp(d.y,-1,1))};
+    return {true,p.x,p.y,p.z,atan2f(d.x,-d.z),asinf(Clamp(d.y,-1,1))};
 }
 
-void DrawTripod(const snow::net::Tripod& stand,int slot,int& triangles)
+void DrawTripod(const snow::net::Tripod& stand,int slot,float zoom,float flash,int& triangles)
 {
-    // 倒计时与视锥判断移到 DrawClimbers，机身与编号共用一次判断。
+    // 视锥判断移到 DrawClimbers，机身与编号共用一次判断。
     Vector3 center={stand.x,stand.y,stand.z};
     Vector3 top=center-Vector3{0,.12f,0};
     for (int i=0;i<3;i++)
@@ -35,16 +35,18 @@ void DrawTripod(const snow::net::Tripod& stand,int slot,int& triangles)
     }
     Vector3 dir={sinf(stand.yaw)*cosf(stand.pitch),sinf(stand.pitch),-cosf(stand.yaw)*cosf(stand.pitch)};
     DrawCubeV(center,{.24f,.18f,.19f},{38,46,57,255});
-    DrawCylinderEx(center,center+dir*.25f,.085f,.067f,8,{61,78,94,255});
+    float barrel=.25f+.07f*zoom;
+    DrawCylinderEx(center,center+dir*barrel,.085f,.067f,8,{61,78,94,255});
     // 机身色带和画面中的机位编号用同一颜色，房间内可区分不同人的相机。
     Color tint=accents[slot%6];
-    DrawCylinderEx(center+dir*.25f,center+dir*.26f,.06f,.06f,8,tint);
+    DrawCylinderEx(center+dir*barrel,center+dir*(barrel+.01f),.06f,.06f,8,ColorLerp(tint,WHITE,flash));
     DrawCubeV(center+Vector3{0,-.045f,0},{.245f,.03f,.195f},tint);
-    bool blink=int(OnlineSeconds()*4)%2!=0;
+    bool blink=flash>.05f; // 只有按下快门才闪灯。
     if (blink) { DrawCubeV(center+Vector3{0,.102f,0},{.038f,.024f,.038f},RED); }
     triangles+=blink?160:148;
 }
 
+#if 0 // 保留旧版自动倒计时。手动快门仅显示实时取景，不绘制定时提示。
 void DrawCountdown(double now,bool framed,const std::vector<TripodTimer>& nearby)
 {
     /* 旧版在同一个位置只显示一条提示，多个摄影者会相互覆盖。
@@ -86,6 +88,7 @@ void DrawCountdown(double now,bool framed,const std::vector<TripodTimer>& nearby
         CenterText(x+237,row+4,TextFormat("%02d 秒",seconds),17,seconds<=3?gold:muted);
     }
 }
+#endif
 
 // 原图始终不带字。单独保存拍摄当时的身份和位置，昵称允许空格、引号和中文。
 bool SavePhotoTags(const std::string& path,const std::vector<PhotoTag>& tags)

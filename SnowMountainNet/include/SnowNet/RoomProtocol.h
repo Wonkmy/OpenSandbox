@@ -69,10 +69,11 @@ struct Message
 
 enum class Gait : std::uint8_t { Idle, Walk, Run, Slide };
 
-// 仅在倒计时中附加三脚架位置，使用房间时钟标记快门时刻。
+// 架设期间每个移动包都附带机位，收架后恢复普通包，丢包也能自动恢复。
 struct Tripod
 {
-    std::uint32_t untilMs=0;
+    // std::uint32_t untilMs=0; // 手动快门无到期时间。
+    bool placed=false;
     float x=0,y=0,z=0,yaw=0,pitch=0;
 };
 

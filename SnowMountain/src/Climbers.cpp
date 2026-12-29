@@ -34,7 +34,7 @@ struct Remote
     std::uint8_t shutter=0;
 };
 std::vector<Remote> others;
-Remote photographer; // 第一人称不画自己，固定三脚架曝光时才绘制。
+Remote photographer; // 第一人称不画自己，三脚架取景与拍摄时绘制。
 double nextSend=0,lastFrame=0,nextSiteCheck=0;
 std::uint8_t lastSegment=0;
 
@@ -203,7 +203,7 @@ void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play)
     {
         for (const auto& m:members) { if (m.id==client.Self()) { photographer.member=m; break; } }
     }
-    if (trip.shutterAt)
+    if (trip.tripodActive)
     {
         // 用本人当前的脚底和视角。摄影者不经过远端插值，避免走进镜头后仍落后半步。
         auto& self=photographer.pose;
@@ -252,18 +252,18 @@ void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play)
 }
 
 // 默认六人房最多有五盏队友灯。扩容房间只将最近的五盏投到地形，远处灯珠仍显示。
-// 固定机位拍照时额外保留摄影者本人的头灯。
+// 固定机位预览和拍照时额外保留摄影者本人的头灯。
 static constexpr int maxLamps=6;
 static int lampCount=0;
 static Vector4 origins[maxLamps];
 static Vector3 directions[maxLamps];
 
-void ApplyClimberLights(Shader shader,Vector3 eye,bool timed)
+void ApplyClimberLights(Shader shader,Vector3 eye,bool fromTripod)
 {
     lampCount=0;
-    int limit=timed?maxLamps:maxLamps-1;
+    int limit=fromTripod?maxLamps:maxLamps-1;
     float distances[maxLamps]{};
-    for (size_t j=0;j<others.size()+(timed?1:0);++j)
+    for (size_t j=0;j<others.size()+(fromTripod?1:0);++j)
     {
         const auto& p=j<others.size()?others[j].pose:photographer.pose;
         float power=p.lamp*p.alpha;
@@ -333,6 +333,7 @@ static void DrawWorldLabel(Camera3D view,Vector3 anchor,float distance,Font font
 
 static constexpr float groupRadius=24.f;
 
+#if 0 // 保留旧版自动倒计时。手动快门仅显示实时取景，不绘制定时提示。
 void DrawGroupCountdown(Vector3 eye)
 {
     const double now=OnlineSeconds();
@@ -369,39 +370,40 @@ void DrawGroupCountdown(Vector3 eye)
     });
     DrawCountdown(now,framed,nearby);
 }
+#endif
 
 void DrawClimbers(const ClimbSession& play,Camera3D view,Vector3 lamp,int& triangles,int& vertices,
-                  bool timed,std::vector<PhotoTag>* tags)
+                  bool fromTripod,std::vector<PhotoTag>* tags)
 {
     // 原来只隐藏自己的机身。多人同时架机时，取景和成片统一隐藏所有三脚架，避免互相挡镜头。
-    const bool showStands=!tags && !trip.camera && play.cameraLift<.05f;
+    const bool showStands=!fromTripod && !tags && !trip.camera && play.cameraLift<.05f;
     struct StandLabel { Vector3 position; int slot; float distance; };
     std::vector<StandLabel> labels;
-    auto place=[&](const snow::net::Tripod& s,int slot)
+    auto place=[&](const snow::net::Tripod& s,int slot,float zoom,float flash)
     {
         // 刚放下时机身与眼睛重合。走开 0.6 米再显示。
         Vector3 at={s.x,s.y,s.z};
         float distance=Vector3Distance(view.position,at);
-        if (distance<=.6f || s.untilMs*.001<=OnlineSeconds()) { return; }
+        if (distance<=.6f) { return; }
         if (!InFrustum({at-Vector3{.6f,2.5f,.6f},at+Vector3{.6f,.35f,.6f}})) { return; }
-        DrawTripod(s,slot,triangles);
-        if (play.hud && distance<=groupRadius) { labels.push_back({at,slot,distance}); }
+        DrawTripod(s,slot,zoom,flash,triangles);
+        if (play.hud && !trip.tripodActive && distance<=groupRadius) { labels.push_back({at,slot,distance}); }
     };
     if (showStands)
     {
-        if (trip.shutterAt) { place(LocalTripod(),photographer.member.slot); }
+        if (trip.tripodActive) { place(LocalTripod(),photographer.member.slot,(trip.zoom-1)/3,trip.flash/.15f); }
         for (const auto& p:others)
         {
-            if (p.stand.untilMs && p.pose.alpha>0) { place(p.stand,p.member.slot); }
+            if (p.stand.placed && p.pose.alpha>0) { place(p.stand,p.member.slot,p.pose.zoom,p.pose.flash); }
         }
     }
-    if (others.empty() && !timed && labels.empty()) { return; }
+    if (others.empty() && !fromTripod && labels.empty()) { return; }
     // 所有登山者合为一批。相机贴入同伴时隐去模型，避免背包或头部遮住整个视野。
     constexpr Vector3 extent={.87f,1.17f,.87f};
     bool drawing=false;
     std::vector<const Remote*> inFrame;
-    // 原先只遍历 others。三脚架快门这帧额外加入本人的同款角色。
-    for (size_t i=0;i<others.size()+(timed?1:0);++i)
+    // 原先只遍历 others。从固定机位观察时额外加入本人的同款角色。
+    for (size_t i=0;i<others.size()+(fromTripod?1:0);++i)
     {
         const auto& player=i<others.size()?others[i]:photographer;
         const auto& pose=player.pose;
@@ -460,8 +462,8 @@ void DrawClimbers(const ClimbSession& play,Camera3D view,Vector3 lamp,int& trian
         rlEnableDepthMask();
         glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
     }
-    // 字形的透明区不写深度。取景、手持快门和定时合影都不把昵称烙进照片。
-    if (showStands && play.hud)
+    // 字形的透明区不写深度。取景、手持快门和三脚架合影都不把昵称烙进照片。
+    if (showStands && play.hud && !trip.tripodActive)
     {
         rlDisableDepthMask();
         // 复用昵称的深度测试。挨在一起的机位按编号向上错开，避免标签叠在同一处。
