@@ -11,14 +11,15 @@ namespace snow::net
 // static constexpr std::uint8_t version=2;
 // v4 增加房间环境、相机和头灯，旧客户端需与服务器一起更新。
 // static constexpr std::uint8_t version=3;
-static constexpr std::uint8_t version=4;
+// static constexpr std::uint8_t version=4;
+static constexpr std::uint8_t version=5;
 
-// 移动包固定 39 字节。显式写入大端序，不依赖客户端、服务端的结构体布局。
+// 普通移动包 39 字节，定时合影时附加 24 字节。
 static constexpr std::size_t motionBytes=39;
 Bytes EncodeMotion(const Motion& pose)
 {
     Bytes data;
-    data.reserve(motionBytes);
+    data.reserve(pose.stand.untilMs?motionBytes+24:motionBytes);
     data.insert(data.end(),{'S','M',version,'P'});
     auto word=[&](std::uint32_t n)
     {
@@ -34,12 +35,19 @@ Bytes EncodeMotion(const Motion& pose)
     data.push_back(pose.shutter);
     data.push_back(pose.site);
     data.push_back(pose.zoom);
+    const auto& s=pose.stand;
+    if (s.untilMs)
+    {
+        word(s.untilMs);
+        for (float v:{s.x,s.y,s.z,s.yaw,s.pitch}) { word(std::bit_cast<std::uint32_t>(v)); }
+    }
     return data;
 }
 
 bool DecodeMotion(const Bytes& data,Motion& pose)
 {
-    if (data.size()!=motionBytes || data[0]!='S' || data[1]!='M' || data[2]!=version || data[3]!='P') { return false; }
+    if (data.size()!=motionBytes && data.size()!=motionBytes+24) { return false; }
+    if (data[0]!='S' || data[1]!='M' || data[2]!=version || data[3]!='P') { return false; }
     if (data[34]>1 || data[37]>10) { return false; }
     if (data[32]>static_cast<std::uint8_t>(Gait::Slide)) { return false; }
     int pos=4;
@@ -63,6 +71,19 @@ bool DecodeMotion(const Bytes& data,Motion& pose)
     pose.shutter=data[36];
     pose.site=data[37];
     pose.zoom=data[38];
+    auto& s=pose.stand;
+    s={};
+    if (data.size()>motionBytes)
+    {
+        pos=int(motionBytes);
+        s.untilMs=word();
+        for (float* v:{&s.x,&s.y,&s.z,&s.yaw,&s.pitch})
+        {
+            *v=std::bit_cast<float>(word());
+            if (!std::isfinite(*v) || std::abs(*v)>100000.f) { return false; }
+        }
+        if (!s.untilMs || std::abs(s.yaw)>3.142f || std::abs(s.pitch)>1.58f) { return false; }
+    }
     return pose.id && std::abs(pose.yaw)<=3.142f && std::abs(pose.pitch)<=1.58f;
 }
 
@@ -105,6 +126,11 @@ Bytes Encode(const Message& msg)
     {
         for (int shift=24;shift>=0;shift-=8) { data.push_back(static_cast<std::uint8_t>(id>>shift)); }
     };
+    auto putLook=[&](const Appearance& look)
+    {
+        data.insert(data.end(),look.style.begin(),look.style.end());
+        data.insert(data.end(),look.color.begin(),look.color.end());
+    };
     switch (msg.op)
     {
     case Op::Counts:
@@ -124,6 +150,7 @@ Bytes Encode(const Message& msg)
     case Op::Join:
         data.push_back(msg.mountain);
         data.push_back(msg.room);
+        putLook(msg.look);
         data.insert(data.end(),msg.name.begin(),msg.name.end());
         break;
     case Op::World:
@@ -142,6 +169,7 @@ Bytes Encode(const Message& msg)
         {
             putId(member.id);
             data.push_back(member.slot);
+            putLook(member.look);
             data.push_back(static_cast<std::uint8_t>(member.name.size()));
             data.insert(data.end(),member.name.begin(),member.name.end());
         }
@@ -156,6 +184,13 @@ bool Decode(const Bytes& data,Message& msg)
 {
     if (data.size()<4 || data[0]!='S' || data[1]!='M' || data[2]!=version) { return false; }
     msg=Message{static_cast<Op>(data[3])};
+    auto readLook=[&](std::size_t index,Appearance& look)
+    {
+        if (index+8>data.size()) { return false; }
+        for (auto& v:look.style) { v=data[index++]; if (v>=5) { return false; } }
+        for (auto& v:look.color) { v=data[index++]; if (v>=24) { return false; } }
+        return true;
+    };
     switch (msg.op)
     {
     case Op::Counts:
@@ -183,10 +218,11 @@ bool Decode(const Bytes& data,Message& msg)
     }
     case Op::Join:
         // 旧布局 msg.room=data[4]，昵称从第 5 字节偏移开始。
-        if (data.size()<6 || data.size()>6+48) { return false; }
+        if (data.size()<14 || data.size()>14+48 || !readLook(6,msg.look)) { return false; }
         msg.mountain=data[4];
         msg.room=data[5];
-        msg.name.assign(data.begin()+6,data.end());
+        // 原昵称从偏移 6 开始，v5 前置四款式和四色号。
+        msg.name.assign(data.begin()+14,data.end());
         return true; // 具体房间号和昵称由服务器判断，便于返回拒绝原因。
     case Op::Leave: return data.size()==4;
     case Op::Rejected:
@@ -225,15 +261,18 @@ bool Decode(const Bytes& data,Message& msg)
     while (pos<data.size())
     {
         // 单间容量通过大厅下发，解码时先守住协议上限，客户端再核对实际容量。
-        if (data.size()-pos<6 || msg.members.size()>=255) { return false; }
+        if (data.size()-pos<14 || msg.members.size()>=255) { return false; }
         auto id=getId();
         auto slot=data[pos++];
+        Appearance look;
+        if (!readLook(pos,look)) { return false; }
+        pos+=8;
         auto size=data[pos++];
         if (!id || size>data.size()-pos) { return false; }
         std::string name(data.begin()+pos,data.begin()+pos+size);
         if (!ValidNickname(name)) { return false; }
         for (const auto& member:msg.members) { if (member.id==id || member.slot==slot) { return false; } }
-        msg.members.push_back({id,name,slot});
+        msg.members.push_back({id,name,slot,look});
         foundSelf|=id==msg.self;
         pos+=size;
     }

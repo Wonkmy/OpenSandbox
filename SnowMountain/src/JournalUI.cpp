@@ -34,6 +34,7 @@ void CloseAlbum(bool exiting)
 {
     // 收起手记时不等待解码。退出游戏前回收最后一份后台图像。
     surveyTab=localAlbum=false;
+    LoadPhotoTags("");
     surveyNote="";
     wantedPath.clear();
     if (exiting && previewRead.valid()) { UnloadImage(previewRead.get()); }
@@ -53,6 +54,7 @@ static void SelectPhoto(int topic,int index)
         // previewPhoto=LoadTexture(pages[topic][index].path.c_str());
         wantedPath=pages[topic][index].path;
     }
+    if (multiplayer) { LoadPhotoTags(wantedPath); }
 }
 
 static void UpdateAlbumPreview()
@@ -171,7 +173,9 @@ static void DrawAlbum(int id)
     {
         float w=float(previewPhoto.width),h=float(previewPhoto.height);
         float scale=fminf(584/w,302/h);
-        DrawTexturePro(previewPhoto,{0,0,w,h},RectUI(825-w*scale*.5f,350-h*scale*.5f,w*scale,h*scale),{},0,WHITE);
+        Rectangle frame=RectUI(825-w*scale*.5f,350-h*scale*.5f,w*scale,h*scale);
+        DrawTexturePro(previewPhoto,{0,0,w,h},frame,{},0,WHITE);
+        if (multiplayer && total) { DrawPhotoTools(frame,list[photoIndex].path); }
     }
     else
     {
@@ -189,7 +193,7 @@ static void DrawAlbum(int id)
         SelectPhoto(albumTopic,photoIndex+(next?1:-1));
     }
     const char* note=albumTopic<landscapeTopic?notes[albumTopic]:routes[albumTopic-landscapeTopic].note;
-    Label(166,580,note,18,teal);
+    if (!multiplayer) { Label(166,580,note,18,teal); }
 #ifdef SNOW_PACKED_TERRAIN
     const char* photoNote="照片保存在文档/SnowMountain/Photos，重试和下山均保留。";
 #else
@@ -385,8 +389,16 @@ void DrawFieldHUD(bool hud,bool handheld,float x,float z)
     {
         if (handheld)
         {
-            Tile(444,bottom-42,392,42);
-            CenterText(640,bottom-31,"滚轮变焦     鼠标左键拍摄     C 返回",19,paper);
+            if (multiplayer)
+            {
+                Tile(343,bottom-42,594,42);
+                CenterText(640,bottom-31,"滚轮变焦    左键拍摄    T 三脚架定时合影 10 秒    C 返回",19,paper);
+            }
+            else
+            {
+                Tile(444,bottom-42,392,42);
+                CenterText(640,bottom-31,"滚轮变焦     鼠标左键拍摄     C 返回",19,paper);
+            }
         }
         else
         {
@@ -397,7 +409,7 @@ void DrawFieldHUD(bool hud,bool handheld,float x,float z)
             DrawCircleV(center,2.f*scaleUI,paper);
             Tile(380,bottom-58,520,58);
             CenterText(640,bottom-49,TextFormat("%.1fx    滚轮变焦     鼠标左键拍摄     C 返回",trip.zoom),19,paper);
-            CenterText(640,bottom-23,multiplayer?TextFormat("体力 %.0f    海拔 %.0f m",run.energy,run.alt):
+            CenterText(640,bottom-23,multiplayer?"T 三脚架定时合影 10 秒":
                 TextFormat("体力 %.0f    体温 %.1f°C    海拔 %.0f m",run.energy,run.temp,run.alt),15,teal);
             if (trip.flash>0) { DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),Fade(paper,trip.flash*1.8f)); }
         }

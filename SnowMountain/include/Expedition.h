@@ -1,5 +1,6 @@
 #pragma once
 #include "Wildlife.h"
+#include "GroupPhoto.h"
 #include <vector>
 
 // 每座山四项可选委托。登顶沿用原来的峰旗、计时和奖励，独立于委托。
@@ -12,6 +13,8 @@ FieldJob SceneJob(int id,int index);
 struct FieldTrip
 {
     bool done[4]={},folded=false,camera=false;
+    Camera3D tripod{};
+    double shutterAt=0; // 仅多人定时合影使用房间时钟。
     int paid[4]={}; // 本局实际领取额，首笔奖励不会在完成后变成再做的价格。
     int tracked=0,seen=0,species=0,finds=0;
     float zoom=1,flash=0,marked=0,shotHeight=0,fireTime=0,campTime=0;
@@ -44,4 +47,4 @@ void DrawFind(float daylight,int& triangles);
 void ResolveEncounter(int option);
 const char* PhotoFolder();
 bool PhotoReady(bool wait=false);
-void Photograph(float x,float z);
+void Photograph(float x,float z,std::vector<PhotoTag> tags);

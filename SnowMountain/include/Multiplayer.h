@@ -1,5 +1,6 @@
 #pragma once
 #include "MountainUI.h"
+#include <string>
 
 struct MountainScene;
 struct ClimbSession;
@@ -15,6 +16,8 @@ extern bool multiplayer;
 extern int onlinePack[6];
 extern const char* onlineEffects[6];
 void OpenMultiplayer(int choice);
+void EditOnlineProfile();
+Font MakeNicknameFont(const std::string& names);
 void ExitMultiplayer(int& choice);
 bool UpdateMultiplayer();
 bool LoadOnlineMountain(MountainScene& world,int choice);

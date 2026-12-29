@@ -2,6 +2,7 @@
 #include "BaseShop.h"
 #include "Climb.h"
 #include "Climbers.h"
+#include "Outfit.h"
 #include "MountainScene.h"
 #include "Settings.h"
 #include "Wind.h"
@@ -23,6 +24,8 @@ snow::net::RoomClient client;
 enum class Page { Server, Mountains, Rooms, Name, Kit };
 Page page=Page::Server;
 int singleChoice=0,room=0,roomPage=0,memberPage=0;
+snow::net::Appearance savedLook,draftLook;
+std::string draftName;
 std::string address="127.0.0.1:27850",nickname,notice;
 constexpr int roomsPerPage=20,membersPerPage=6;
 
@@ -51,9 +54,9 @@ void LoadOnlineFont()
     if (!fontBytes) { return; }
     std::vector<int> chars;
     for (int i=0;i<uiFont.glyphCount;++i) { chars.push_back(uiFont.glyphs[i].value); }
-    for (char32_t ch:U"房号闲彼名免好务器址端昵称符粘者己申其他据联致同步岸阵雨")
+    for (char32_t ch:U"房号闲彼名免好务器址端昵称符粘者己申其他据联致同步岸阵雨登山者造型头部冲锋衣裤子鞋短发侧分髻卷络腮胡轻量拼色连帽绗缝长款直筒工装束脚护膝宽松越野靴高帮雪地徒步一键随机恢复上次独立选择和颜眉须五官成套切换拖动旋转身全细节填写仅限保存继续取消修改确认无法写入三脚架定时合影进入镜头站位剩余秒原图带导出显示隐藏自己失败成功本机没有标签照昵称本次键使用镜头队友正在请走入画幅内外定时合影文件夹份到人部多请确认拍摄")
     {
-        if (ch) { chars.push_back(int(ch)); }
+        if (ch && std::find(chars.begin(),chars.end(),int(ch))==chars.end()) { chars.push_back(int(ch)); }
     }
     Font font=LoadFontFromMemory(".ttf",fontBytes,fontSize,54,chars.data(),int(chars.size()));
     if (!font.texture.id || font.texture.id==GetFontDefault().texture.id) { return; }
@@ -70,6 +73,13 @@ void PrepareNames(const std::string& names)
     visibleNames=names;
     if (nameFont.texture.id) { UnloadFont(nameFont); nameFont={}; }
     if (names.empty()) { return; }
+    nameFont=MakeNicknameFont(names);
+}
+}
+
+Font MakeNicknameFont(const std::string& names)
+{
+    if (!fontBytes || names.empty()) { return {}; }
     int count=0;
     int* codes=LoadCodepoints(names.c_str(),&count);
     std::vector<int> chars={'?'};
@@ -78,11 +88,14 @@ void PrepareNames(const std::string& names)
         if (std::find(chars.begin(),chars.end(),codes[i])==chars.end()) { chars.push_back(codes[i]); }
     }
     UnloadCodepoints(codes);
-    if (!fontBytes) { return; }
-    nameFont=LoadFontFromMemory(".ttf",fontBytes,fontSize,42,chars.data(),int(chars.size()));
-    if (nameFont.texture.id) { SetTextureFilter(nameFont.texture,TEXTURE_FILTER_BILINEAR); }
+    Font font=LoadFontFromMemory(".ttf",fontBytes,fontSize,42,chars.data(),int(chars.size()));
+    if (font.texture.id==GetFontDefault().texture.id) { return {}; }
+    if (font.texture.id) { SetTextureFilter(font.texture,TEXTURE_FILTER_BILINEAR); }
+    return font;
 }
 
+namespace
+{
 void DrawName(float x,float y,const std::string& name,float size)
 {
     DrawTextEx(nameFont.texture.id?nameFont:uiFont,name.c_str(),UIPos(x,y),size*scaleUI,scaleUI,paper);
@@ -173,7 +186,9 @@ void DrawRooms(int choice)
         {
             uiClick.store(true);
             room=first+i;
-            page=Page::Name;
+            // 原先选房后再填昵称。现在进入多人时已经确认，选房直接配装。
+            // page=Page::Name;
+            page=Page::Kit;
             notice.clear();
         }
     }
@@ -188,7 +203,7 @@ void DrawRooms(int choice)
 
 void DrawKit(int choice)
 {
-    if (Button(70,54,148,48,"返回上步") || IsKeyPressed(KEY_ESCAPE)) { page=Page::Name; return; }
+    if (Button(70,54,148,48,"返回房间") || IsKeyPressed(KEY_ESCAPE)) { page=Page::Rooms; return; }
     Label(252,37,"出发背包",40);
     Label(255,88,TextFormat("%s    /    %02d 号房",routes[choice].name,room+1),20,teal);
     PrepareNames(nickname);
@@ -221,7 +236,7 @@ void DrawKit(int choice)
     if (Button(466,590,348,68,full?"更换房间":"准备好并加入",true))
     {
         if (full) { page=Page::Rooms; }
-        else if (!client.Join(choice,room,nickname)) { notice=client.Error(); }
+        else if (!client.Join(choice,room,nickname,savedLook)) { notice=client.Error(); }
     }
 }
 }
@@ -233,7 +248,17 @@ void OpenMultiplayer(int choice)
     SetWindowState(FLAG_WINDOW_ALWAYS_RUN);
     LoadOnlineFont();
     std::copy_n(limit,6,onlinePack);
-    Connect();
+    // 原来直接 Connect()。先在本地选择外观，确认后再连接服务器。
+    savedLook=LoadOutfit();
+    EditOnlineProfile();
+}
+
+void EditOnlineProfile()
+{
+    page=Page::Name;
+    draftName=nickname;
+    draftLook=savedLook;
+    notice.clear();
 }
 
 void ExitMultiplayer(int& choice)
@@ -299,7 +324,7 @@ bool UpdateMultiplayer()
         notice=client.Error();
         page=Page::Rooms;
     }
-    if (client.Status()==State::Offline && page!=Page::Server)
+    if (client.Status()==State::Offline && page!=Page::Server && page!=Page::Name)
     {
         notice=client.Error();
         page=Page::Server;
@@ -361,6 +386,51 @@ const char* MountainPopulation(int id)
     return TextFormat("%d 间房    %d 人在线",int(client.Rooms()[id].size()),client.Population()[id]);
 }
 
+static void DrawProfile(int& choice)
+{
+    ReadInput(draftName,false);
+    PrepareNames(draftName);
+    Label(69,39,"登山者造型",38);
+    if (Button(737,37,170,48,"多人相册")) { journalOpen=true; }
+    Label(299,54,"MULTIPLAYER    /    01",17,teal);
+    Tile(516,115,696,542);
+    Label(542,137,"本次昵称",19,teal);
+    Label(680,139,"1 至 12 个字符    /    Ctrl + V 粘贴",16,muted);
+    Box(542,168,519,51,panel);
+    DrawName(558,180,draftName,24);
+    if (int(GetTime()*2)%2==0)
+    {
+        float cursor=MeasureTextEx(RoomNameFont(),draftName.c_str(),24,1).x;
+        Box(560+cursor,180,2,25,teal);
+    }
+    if (Button(1072,168,109,51,"清空")) { draftName.clear(); }
+    DrawOutfit(draftLook,savedLook);
+    bool valid=snow::net::ValidNickname(draftName);
+    const char* hint=!notice.empty()?notice.c_str():!valid && !draftName.empty()?"昵称无效":
+        "确认后保存造型和颜色，昵称仅限本次。";
+    Label(542,557,hint,16,notice.empty()?muted:gold);
+    if (Button(542,587,166,49,"取消") || IsKeyPressed(KEY_ESCAPE))
+    {
+        if (client.Status()==State::Lobby) { page=Page::Mountains; }
+        else { ExitMultiplayer(choice); }
+        return;
+    }
+    if (Button(724,587,457,49,"确认并选山",true,valid) || (valid && IsKeyPressed(KEY_ENTER)))
+    {
+        // 初次使用默认造型也保存，后续可直接复用。保存失败时允许再次确认，仅用于本次。
+        if (!SaveOutfit(draftLook) && notice.empty())
+        {
+            notice="造型保存失败，再次确认仅本次使用";
+            return;
+        }
+        nickname=draftName;
+        savedLook=draftLook;
+        notice.clear();
+        if (client.Status()==State::Lobby) { page=Page::Mountains; }
+        else { Connect(); }
+    }
+}
+
 bool DrawOnlineMenu(int& choice)
 {
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{7,19,31,115});
@@ -383,9 +453,11 @@ bool DrawOnlineMenu(int& choice)
         CenterText(640,330,TextFormat("已加入   %s    /    %02d 号房",routes[choice].name,room+1),28,teal);
         return true;
     }
+    if (page==Page::Name) { DrawProfile(choice); return false; }
     if (page==Page::Rooms) { DrawRooms(choice); return false; }
     if (page==Page::Kit) { DrawKit(choice); return false; }
 
+    /* 旧版把选房后的昵称输入与服务器共用一个弹窗。昵称现在在 DrawProfile 编辑。
     bool server=page==Page::Server;
     std::string& field=server?address:nickname;
     ReadInput(field,server);
@@ -419,6 +491,26 @@ bool DrawOnlineMenu(int& choice)
         if (server) { Connect(); }
         else { page=Page::Kit; }
     }
+    */
+    ReadInput(address,true);
+    Tile(333,156,614,395);
+    Label(378,194,"多人服务器",32);
+    Label(380,252,"IPv4 地址和端口",19,teal);
+    Box(378,289,519,65,panel);
+    Label(395,307,address.c_str(),25);
+    if (int(GetTime()*2)%2==0)
+    {
+        Box(398+MeasureTextEx(uiFont,address.c_str(),25,1).x,306,2,28,teal);
+    }
+    if (Button(812,299,75,44,"清空")) { address.clear(); }
+    const char* hint=notice.empty()?client.Error().c_str():notice.c_str();
+    Label(380,371,*hint?hint:"直接输入或按 Ctrl + V 粘贴",18,muted);
+    if (Button(378,443,174,55,"返回造型") || IsKeyPressed(KEY_ESCAPE))
+    {
+        EditOnlineProfile();
+        return false;
+    }
+    if (Button(568,443,329,55,"连接服务器",true,!address.empty()) || (!address.empty() && IsKeyPressed(KEY_ENTER))) { Connect(); }
     return false;
 }
 
@@ -452,6 +544,7 @@ ClimbAction DrawRoomPanel(bool result)
         bool self=members[i].id==client.Self();
         Box(384,y,512,35,self?panel:ink);
         Label(401,y+7,TextFormat("%02d",i+1),18,muted);
+        Box(438,y+11,12,12,OutfitColor(members[i].look.color[1]));
         DrawName(464,y+6,members[i].name,20);
         if (self) { Label(832,y+7,"自己",17,teal); }
     }

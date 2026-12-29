@@ -11,7 +11,7 @@ class RoomClient
 {
 public:
     bool Connect(const char* ip,std::uint16_t port=defaultPort);
-    bool Join(int mountain,int room,std::string_view nickname);
+    bool Join(int mountain,int room,std::string_view nickname,const Appearance& look={});
     // 兼容只指定山脉的旧调用，默认加入该山的 01 号房。
     bool Join(int mountain,std::string_view nickname) { return Join(mountain,0,nickname); }
     bool Leave();

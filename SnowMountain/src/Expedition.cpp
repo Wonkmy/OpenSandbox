@@ -19,6 +19,7 @@
 #include <fstream>
 #include <future>
 #include <string>
+#include <utility>
 
 const FieldJob jobs[5][4]={
     {
@@ -462,7 +463,7 @@ bool PhotoReady(bool wait)
     return true;
 }
 
-void Photograph(float x,float z)
+void Photograph(float x,float z,std::vector<PhotoTag> tags)
 {
     // 试玩保留取景、变焦、快门和物种识别，不写相册或收集进度。
     if (run.trial)
@@ -499,7 +500,7 @@ void Photograph(float x,float z)
         std::chrono::system_clock::now().time_since_epoch()).count();
     // 旧版用 SNOW_SAVE("FieldJournal/")，正式版照片和存档现已分目录。
     std::string path=std::string(PhotoFolder())+"/"+std::to_string(stamp)+"_"+std::to_string(topic)+"_"+std::to_string(mountain)+".png";
-    photoWrite=std::async(std::launch::async,[shot,path]()
+    photoWrite=std::async(std::launch::async,[shot,path,tags=std::move(tags)]()
     {
         std::error_code error;
         // std::filesystem::create_directories(SNOW_SAVE("FieldJournal"),error);
@@ -514,6 +515,6 @@ void Photograph(float x,float z)
         MemFree(bytes);
         if (file.fail()) { return false; }
         std::filesystem::rename(path+".tmp",path,error);
-        return !error;
+        return !error && SavePhotoTags(path,tags);
     });
 }

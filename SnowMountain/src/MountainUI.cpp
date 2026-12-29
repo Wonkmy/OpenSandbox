@@ -707,6 +707,7 @@ bool DrawMenu(int& choice)
     {
         CenterText(640,568,"所有山脉均已开放    /    选择山脉查看房间",17,muted);
         if (Button(70,608,180,52,"游戏设置")) { OpenSettings(); }
+        if (Button(266,608,155,52,"修改造型")) { EditOnlineProfile(); }
         if (Button(469,596,342,67,TextFormat("查看房间    /    %s",routes[choice].name),true)) { BrowseRooms(); }
         if (Button(1030,608,180,52,"退出联机") || IsKeyPressed(KEY_ESCAPE)) { ExitMultiplayer(choice); }
         return false;

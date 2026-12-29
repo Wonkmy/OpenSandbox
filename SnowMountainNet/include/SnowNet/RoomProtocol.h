@@ -22,11 +22,19 @@ struct RoomInfo
 using RoomList=std::vector<RoomInfo>;
 using RoomDirectory=std::array<RoomList,mountainCount>;
 
+struct Appearance
+{
+    std::array<std::uint8_t,4> style{}; // 头、冲锋衣、裤子、鞋
+    std::array<std::uint8_t,4> color{4,7,21,1};
+    bool operator==(const Appearance&) const=default;
+};
+
 struct Member
 {
     std::uint32_t id=0;
     std::string name;
     std::uint8_t slot=0; // 固定的营地站位，不随其他成员离开而改变。
+    Appearance look;
     bool operator==(const Member&) const=default;
 };
 
@@ -56,9 +64,17 @@ struct Message
     std::vector<Member> members;
     Rejection reason=Rejection::Full;
     RoomWorld world;
+    Appearance look;
 };
 
 enum class Gait : std::uint8_t { Idle, Walk, Run, Slide };
+
+// 仅在倒计时中附加三脚架位置，使用房间时钟标记快门时刻。
+struct Tripod
+{
+    std::uint32_t untilMs=0;
+    float x=0,y=0,z=0,yaw=0,pitch=0;
+};
 
 // 脚底世界坐标独立于相机摇晃。每次传送/重开递增段号，丢包后仍能识别换位。
 struct Motion
@@ -69,6 +85,7 @@ struct Motion
     std::uint8_t segment=0;
     bool lamp=false;
     std::uint8_t camera=0,shutter=0,site=0,zoom=0; // 举机进度、快门序号、候选灾害、镜头伸出比例
+    Tripod stand;
 };
 
 Bytes EncodeMotion(const Motion& pose);

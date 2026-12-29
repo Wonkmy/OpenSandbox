@@ -66,6 +66,12 @@
     <ClCompile Include="SnowMountain\src\Climbers.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
+    <ClCompile Include="SnowMountain\src\Outfit.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="SnowMountain\src\GroupPhoto.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
     <ClCompile Include="SnowMountain\src\ClimberModel.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
@@ -144,6 +150,12 @@
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="SnowMountain\include\MountainScene.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="SnowMountain\include\Outfit.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="SnowMountain\include\GroupPhoto.h">
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="SnowMountain\include\Climbers.h">

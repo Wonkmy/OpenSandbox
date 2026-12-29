@@ -1,33 +1,45 @@
 #include "Climbers.h"
 #include "ClimbSession.h"
+#include "Outfit.h"
 #include "raymath.h"
 #include "rlgl.h"
 #include <algorithm>
 #include <cmath>
 
 // 角色局部坐标：X 向右，Y 向上，Z 向前。关节和衣物共用一批顶点，不为每件装备建网格。
-int DrawClimberModel(const ClimberPose& p,const ClimbSession& play,Vector3 lamp,float distance)
+int DrawClimberModel(const ClimberPose& p,const ClimbSession* scene,Vector3 lamp,float distance)
 {
-    constexpr Color shell={222,73,37,255},orange={252,148,51,255},navy={43,59,76,255};
+    const auto& look=p.look;
+    int faceStyle=look.style[0],coat=look.style[1],pants=look.style[2],boot=look.style[3];
+    // 以前固定使用橙色外套和深蓝裤子，现在按四个独立色号取色。
+    const Color hair=OutfitColor(look.color[0]),shell=OutfitColor(look.color[1]);
+    const Color trouser=OutfitColor(look.color[2]),shoe=OutfitColor(look.color[3]);
+    const Color orange=coat==1?ColorLerp(shell,WHITE,.53f):ColorBrightness(shell,-.14f);
+    constexpr Color navy={43,59,76,255};
     constexpr Color rubber={29,34,42,255},pack={31,104,107,255},flap={57,140,138,255};
     constexpr Color strap={47,51,56,255},snow={232,227,205,255},glass={83,186,212,255};
     bool close=distance<18,farAway=distance>46;
     Vector3 front={sinf(p.yaw),0,-cosf(p.yaw)},right={-front.z,0,front.x},up={0,1,0};
     auto world=[&](Vector3 v){ return p.feet+right*v.x+up*v.y+front*v.z; };
-    Vector3 lightDir={Vector3DotProduct(right,play.skySun),play.skySun.y,Vector3DotProduct(front,play.skySun)};
-    Vector3 delta=p.feet+up-play.camera.position;
-    float beam=Smooth(.85f,.97f,Vector3DotProduct(Vector3Normalize(delta),lamp))*(1-Smooth(7,30,distance));
-    beam=fmaxf(beam,ClimberLightAt(p.feet+up));
-    float light=Lerp((.34f+.66f*play.daylightFactor)*(1-.15f*play.weather.y),1,beam);
-    float emission=0;
-    float fog=(1-expf(-distance*(.001f+.046f*play.weather.z)))*Smooth(.065f,.18f,play.weather.z);
-    fog=1-(1-fog)*expf(-.014f*play.weather.w*fminf(24,distance));
-    if (mountain==0)
+    Vector3 lightDir={.4f,.53f,.74f};
+    float light=1.03f,emission=0,fog=0;
+    if (scene)
     {
-        float depth=fminf(distance,85)*(1-.76f*Smooth(12,64,fmaxf(p.feet.y,play.y)));
-        fog=Lerp(fog,1,(1-Smooth(14,51,play.y))*(1-expf(-fmaxf(0,depth-3)*.026f)));
+        const auto& play=*scene;
+        lightDir={Vector3DotProduct(right,play.skySun),play.skySun.y,Vector3DotProduct(front,play.skySun)};
+        Vector3 delta=p.feet+up-play.camera.position;
+        float beam=Smooth(.85f,.97f,Vector3DotProduct(Vector3Normalize(delta),lamp))*(1-Smooth(7,30,distance));
+        beam=fmaxf(beam,ClimberLightAt(p.feet+up));
+        light=Lerp((.34f+.66f*play.daylightFactor)*(1-.15f*play.weather.y),1,beam);
+        fog=(1-expf(-distance*(.001f+.046f*play.weather.z)))*Smooth(.065f,.18f,play.weather.z);
+        fog=1-(1-fog)*expf(-.014f*play.weather.w*fminf(24,distance));
+        if (mountain==0)
+        {
+            float depth=fminf(distance,85)*(1-.76f*Smooth(12,64,fmaxf(p.feet.y,play.y)));
+            fog=Lerp(fog,1,(1-Smooth(14,51,play.y))*(1-expf(-fmaxf(0,depth-3)*.026f)));
+        }
     }
-    Vector3 mist=Vector3Lerp({58,82,122},{187,205,229},play.daylightFactor)*fog;
+    Vector3 mist=Vector3Lerp({58,82,122},{187,205,229},scene?scene->daylightFactor:1.f)*fog;
     int count=0;
     auto vertex=[](Vector3 v){ rlVertex3f(v.x,v.y,v.z); };
     auto tri=[&](Vector3 a,Vector3 b,Vector3 c){ vertex(a); vertex(b); vertex(c); ++count; };
@@ -118,17 +130,36 @@ int DrawClimberModel(const ClimberPose& p,const ClimbSession& play,Vector3 lamp,
         Vector3 foot={s*.128f+travel.x*reach*.38f,.105f+lift,travel.z*reach+.22f*p.slide};
         Vector3 offset=right*foot.x+front*foot.z;
         foot.y+=Clamp(Vector3DotProduct(slope,offset),-.21f,.21f);
-        if (farAway) { part(foot,thigh,.066f,.085f,1.24f,navy); }
+        if (farAway) { part(foot,thigh,.066f,.085f,1.24f,trouser); }
         else
         {
             // 两段等长腿的膝盖取朝前的解，屈膝量随脚下高度、步幅而变。
             Vector3 leg=thigh-foot;
             float bend=sqrtf(fmaxf(.002f,.395f*.395f-.25f*Vector3LengthSqr(leg)));
             Vector3 knee=(foot+thigh)*.5f+Vector3Normalize({0,-leg.z,leg.y})*bend;
-            part(knee-up*.03f,thigh+up*.04f,.077f,.088f,1.18f,navy);
-            part(foot,knee+up*.025f,.064f,.066f,1.16f,navy);
-            part(foot+Vector3{0,-.096f,.05f},foot+up*.065f,.084f,.147f,.84f,rubber);
-            if (close) { part(foot+up*.058f,foot+up*.096f,.073f,.075f,1,orange,false,false); }
+            // 轮廓由裤管收放和鞋帮高度决定。裤袋、护膝与鞋底只在近处画。
+            float width=pants==4?.094f:pants==2?.053f:.071f;
+            part(knee-up*.03f,thigh+up*.04f,pants==4?.091f:.077f,.088f,1.18f,trouser);
+            part(foot,knee+up*.025f,width,width, pants==2?1.55f:1.08f,trouser);
+            constexpr float cuff[]={.018f,.076f,.148f,.201f,.042f};
+            constexpr float toe[]={.154f,.14f,.157f,.165f,.145f};
+            part(foot+Vector3{0,-.096f,.05f},foot+up*.02f,boot==3?.101f:.085f,toe[boot],.83f,shoe);
+            if (boot!=0) { part(foot,foot+up*cuff[boot],boot==3?.097f:.081f,.092f,1,shoe); }
+            if (close)
+            {
+                Color seam=ColorBrightness(trouser,-.30f);
+                if (pants==1)
+                {
+                    Vector3 pocket=Vector3Lerp(thigh,knee,.52f)+Vector3{s*.087f,0,0};
+                    part(pocket-up*.068f,pocket+up*.068f,.035f,.075f,1,seam);
+                }
+                if (pants==2) { part(foot+up*.12f,foot+up*.18f,.077f,.078f,1,seam,false,false); }
+                if (pants==3) { part(knee+Vector3{0,-.083f,.062f},knee+Vector3{0,.08f,.08f},.079f,.049f,1,rubber); }
+                Vector3 sole=foot+Vector3{0,-.10f,.052f};
+                part(sole,sole+up*.026f,boot==3?.104f:.089f,toe[boot]+.005f,1,boot==0?snow:rubber,false,false);
+                if (boot==3) { part(foot+up*.162f,foot+up*.207f,.104f,.101f,1,snow,false,false); }
+                if (boot==4) { part(foot+Vector3{0,-.059f,.157f},foot+Vector3{0,.012f,.12f},.063f,.03f,1,rubber); }
+            }
         }
 
         Vector3 shoulder=chest+across*(s*.222f)-up*.023f;
@@ -156,19 +187,75 @@ int DrawClimberModel(const ClimberPose& p,const ClimbSession& play,Vector3 lamp,
         }
     }
 
-    part(hip-up*.046f,chest+up*.07f,.195f,.14f,1.17f,shell,true);
-    part(head-nod*.136f,head+nod*.135f,.142f,.156f,.87f,orange,true);
-    part(head+gaze*.123f-nod*.075f,head+gaze*.125f+nod*.065f,.117f,.049f,1,rubber);
+    // 长款下摆、拼色肩片、连帽和绗缝外层共用身体骨架。
+    float hem=coat==4?.183f:.046f;
+    part(hip-up*hem,chest+up*.07f,coat==4?.23f:.195f,.14f,coat==4?1.02f:1.17f,shell,true);
+    if (!farAway && coat==2)
+    {
+        part(chest+Vector3{0,-.012f,-.086f},chest+Vector3{0,.168f,-.13f},.207f,.16f,.84f,orange,true);
+    }
     if (close)
     {
-        part(head+gaze*.172f-nod*.012f,head+gaze*.172f+nod*.051f,.104f,.017f,1,glass);
-        part(chest+up*.047f,chest+up*.135f,.155f,.156f,.92f,navy,true);
+        if (coat==1) { part(chest-up*.063f,chest+up*.071f,.236f,.174f,1,orange,true); }
+        if (coat==3)
+        {
+            for (int i=0;i<4;++i)
+            {
+                Vector3 bottom=Vector3Lerp(hip,chest,i*.26f);
+                part(bottom,bottom+up*.118f,.215f+.006f*i,.171f,1.02f,i%2?shell:orange,true,false);
+            }
+        }
+        if (coat==4) { part(hip-up*.184f,hip-up*.146f,.235f,.149f,1,orange,true,false); }
+        part(chest+up*.047f,chest+up*.135f,.155f,.156f,.92f,orange,true);
         part(hip+up*.016f,hip+up*.092f,.213f,.158f,1,strap,true,false);
+        part(hip+Vector3{0,-hem,.146f},chest+Vector3{0,.07f,.177f},.009f,.009f,1,strap,false,false);
+    }
+
+    /* 原先所有人戴整面护目镜，遮住了自定义五官。
+    part(head-nod*.136f,head+nod*.135f,.142f,.156f,.87f,orange,true);
+    part(head+gaze*.123f-nod*.075f,head+gaze*.125f+nod*.065f,.117f,.049f,1,rubber);
+    part(head+gaze*.172f-nod*.012f,head+gaze*.172f+nod*.051f,.104f,.017f,1,glass);
+    */
+    constexpr Color skinTone[]={{228,169,123,255},{193,129,91,255},{242,190,149,255},{144,89,65,255},{214,151,106,255}};
+    constexpr float jaw[]={.114f,.104f,.096f,.111f,.127f};
+    constexpr float crown[]={.151f,.164f,.143f,.192f,.128f};
+    const Color skin=skinTone[faceStyle];
+    auto at=[&](float x,float y,float z){ return head+Vector3{x,0,0}+nod*y+gaze*z; };
+    part(at(0,-.139f,0),at(0,.109f,0),jaw[faceStyle],.126f,.134f/jaw[faceStyle],skin,true);
+    part(at(0,.069f,-.012f),at(0,crown[faceStyle],-.022f),faceStyle==3?.164f:.146f,.163f,.84f,hair,close);
+    if (!farAway)
+    {
+        part(at(0,-.051f,-.082f),at(0,.091f,-.073f),.139f,.085f,1,hair);
+        if (faceStyle==1) { part(at(-.061f,.041f,.118f),at(.018f,.158f,.085f),.071f,.054f,1,hair); }
+        if (faceStyle==2) { part(at(0,.109f,-.123f),at(0,.213f,-.175f),.086f,.085f,.81f,hair,true); }
+        if (faceStyle==3)
+        {
+            for (float s:{-1.f,1.f}) { part(at(s*.115f,-.012f,-.039f),at(s*.114f,.143f,0),.055f,.126f,1,hair,true); }
+        }
+        if (faceStyle==4) { part(at(0,-.163f,.048f),at(0,-.048f,.062f),.082f,.096f,1.48f,hair,true); }
+    }
+    if (close)
+    {
+        // 眼距、眉形、鼻型和嘴宽属于整套头部预设。眉须和发色联动，肤色保持自然。
+        constexpr float eyeGap[]={.052f,.048f,.057f,.061f,.05f};
+        constexpr float arch[]={.006f,.013f,.002f,.01f,-.006f};
+        float z=.126f*(1+(.134f/jaw[faceStyle]-1)*.58f);
+        Color brow=ColorBrightness(hair,-.24f);
+        for (float s:{-1.f,1.f})
+        {
+            float x=s*eyeGap[faceStyle];
+            part(at(x,-.012f,z),at(x,.012f,z),.012f,.012f,1,rubber);
+            part(at(x-s*.023f,.028f,z+.003f),at(x+s*.023f,.028f+arch[faceStyle],z+.003f),.006f,.013f,1,brow);
+            part(at(s*.12f,-.052f,0),at(s*.12f,.007f,0),.022f,.025f,.96f,skin);
+        }
+        part(at(0,-.052f,z+.007f),at(0,.008f,z),.014f+.002f*faceStyle,.021f,.59f,ColorBrightness(skin,-.11f));
+        float mouth=faceStyle==4?.16f:z-.005f;
+        part(at(0,-.085f,mouth),at(0,-.074f,mouth),.028f+.003f*faceStyle,.01f,1,ColorBrightness(skin,-.52f));
     }
 
     if (p.lamp>.01f)
     {
-        Vector3 bulb=head+gaze*.15f+nod*.096f;
+        Vector3 bulb=head+gaze*.178f+nod*.096f;
         if (close) { part(bulb-gaze*.032f,bulb+gaze*.035f,.069f,.038f,1,rubber); }
         emission=1.12f*p.lamp;
         part(bulb+gaze*.033f,bulb+gaze*.053f,.047f,.026f,1,{255,239,184,255});

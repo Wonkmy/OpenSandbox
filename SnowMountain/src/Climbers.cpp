@@ -6,6 +6,7 @@
 #include "SnowNet/RoomClient.h"
 #include "raymath.h"
 #include "rlgl.h"
+#include "external/glad.h"
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -25,6 +26,7 @@ struct Sample
 struct Remote
 {
     Member member;
+    snow::net::Tripod stand;
     std::vector<Sample> samples;
     ClimberPose pose;
     double received=0;
@@ -32,6 +34,7 @@ struct Remote
     std::uint8_t shutter=0;
 };
 std::vector<Remote> others;
+Remote photographer; // 第一人称不画自己，固定三脚架曝光时才绘制。
 double nextSend=0,lastFrame=0,nextSiteCheck=0;
 std::uint8_t lastSegment=0;
 
@@ -77,6 +80,7 @@ void PushSample(Remote& player,const Motion& motion,double now)
     if (samples.size()>=12) { samples.erase(samples.begin()); }
     samples.push_back({motion,time});
     player.received=now;
+    player.stand=motion.stand;
 }
 
 void Animate(Remote& player,double now,float dt)
@@ -155,6 +159,7 @@ void Animate(Remote& player,double now,float dt)
 void ClearClimbers()
 {
     others.clear();
+    photographer={};
     nextSend=lastFrame=nextSiteCheck=0;
 }
 
@@ -178,6 +183,7 @@ void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play)
         pose.lamp=run.lampOn && screen!=Result;
         pose.camera=static_cast<std::uint8_t>(play.cameraLift*255.f+.5f);
         pose.shutter=play.shutter;
+        pose.stand=LocalTripod();
         pose.zoom=static_cast<std::uint8_t>((trip.zoom-1)*85.f+.5f);
         // 岩壁搜索比普通位置同步慢一些即可，避免每包重复查询周围地形。
         if (now>=nextSiteCheck)
@@ -193,6 +199,27 @@ void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play)
     }
 
     const auto& members=client.Players();
+    if (photographer.member.id!=client.Self())
+    {
+        for (const auto& m:members) { if (m.id==client.Self()) { photographer.member=m; break; } }
+    }
+    if (trip.shutterAt)
+    {
+        // 用本人当前的脚底和视角。摄影者不经过远端插值，避免走进镜头后仍落后半步。
+        auto& self=photographer.pose;
+        self.look=photographer.member.look;
+        self.feet={play.x,run.footY,play.z};
+        self.yaw=play.yaw;
+        self.pitch=play.pitch;
+        self.alpha=1;
+        self.walk=play.moving?1.f:0.f;
+        self.sprint=run.sprint;
+        self.direction=play.flat;
+        self.step=play.stride;
+        self.lamp=run.lampOn?1.f:0.f;
+        self.grounded=FloorAt(play.x,play.z,run.footY+.35f,self.ground,self.slope) && fabsf(self.ground-run.footY)<.35f;
+        if (!self.grounded) { self.slope={}; }
+    }
     std::erase_if(others,[&](const Remote& p)
     {
         return std::none_of(members.begin(),members.end(),[&](const Member& m){ return m.id==p.member.id; });
@@ -213,6 +240,7 @@ void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play)
     for (auto& p:others)
     {
         Animate(p,now,dt);
+        p.pose.look=p.member.look;
         // 在脚下这一层采样，平滑相邻三角面之间的坡度变化，避免膝盖突然弹起。
         auto& pose=p.pose;
         Vector3 slope{};
@@ -224,26 +252,28 @@ void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play)
 }
 
 // 默认六人房最多有五盏队友灯。扩容房间只将最近的五盏投到地形，远处灯珠仍显示。
-static constexpr int maxLamps=5;
+// 固定机位拍照时额外保留摄影者本人的头灯。
+static constexpr int maxLamps=6;
 static int lampCount=0;
 static Vector4 origins[maxLamps];
 static Vector3 directions[maxLamps];
 
-void ApplyClimberLights(Shader shader,Vector3 eye)
+void ApplyClimberLights(Shader shader,Vector3 eye,bool timed)
 {
     lampCount=0;
+    int limit=timed?maxLamps:maxLamps-1;
     float distances[maxLamps]{};
-    for (const auto& player:others)
+    for (size_t j=0;j<others.size()+(timed?1:0);++j)
     {
-        const auto& p=player.pose;
+        const auto& p=j<others.size()?others[j].pose:photographer.pose;
         float power=p.lamp*p.alpha;
         if (power<.01f) { continue; }
         Vector3 dir={sinf(p.yaw)*cosf(p.pitch),sinf(p.pitch),-cosf(p.yaw)*cosf(p.pitch)};
         // 从额头向前投射，使用平滑后的脚底和视角，避免走跑时光斑随头部起伏跳动。
         Vector3 at=p.feet+Vector3{0,1.72f-.18f*p.slide,0}+dir*.17f;
         float d=Vector3DistanceSqr(eye,at);
-        if (d>=80*80 || (lampCount==maxLamps && d>=distances[maxLamps-1])) { continue; }
-        int i=std::min(lampCount,maxLamps-1);
+        if (d>=80*80 || (lampCount==limit && d>=distances[limit-1])) { continue; }
+        int i=std::min(lampCount,limit-1);
         while (i>0 && d<distances[i-1])
         {
             distances[i]=distances[i-1];
@@ -254,7 +284,7 @@ void ApplyClimberLights(Shader shader,Vector3 eye)
         distances[i]=d;
         origins[i]={at.x,at.y,at.z,power*(1-Smooth(62,80,sqrtf(d)))};
         directions[i]=dir;
-        lampCount=std::min(lampCount+1,maxLamps);
+        lampCount=std::min(lampCount+1,limit);
     }
     SetShaderValue(shader,GetShaderLocation(shader,"partyCount"),&lampCount,SHADER_UNIFORM_INT);
     if (!lampCount) { return; }
@@ -304,14 +334,60 @@ static void DrawNickname(const Remote& player,Camera3D view,float distance)
     rlPopMatrix();
 }
 
-void DrawClimbers(const ClimbSession& play,Camera3D view,Vector3 lamp,int& triangles,int& vertices)
+void DrawGroupCountdown(Vector3 eye)
 {
-    if (others.empty()) { return; }
+    if (trip.shutterAt)
+    {
+        // 只提示构图。遮挡由快门帧的深度判断，倒计时期间无需额外渲染。
+        const auto& cam=trip.tripod;
+        int w=GetScreenWidth(),h=GetScreenHeight();
+        bool framed=Vector3DotProduct(eye-cam.position,Vector3Normalize(cam.target-cam.position))>.6f;
+        for (float offset:{-eyeHeight,.22f})
+        {
+            if (!framed) { break; }
+            Vector2 point=GetWorldToScreenEx(eye+Vector3{0,offset,0},cam,w,h);
+            framed=point.x>w*.04f && point.x<w*.96f && point.y>0 && point.y<h;
+        }
+        DrawCountdown(LocalTripod(),true,framed);
+        return;
+    }
+    float nearest=24*24;
+    const snow::net::Tripod* active=nullptr;
+    for (const auto& p:others)
+    {
+        const auto& s=p.stand;
+        if (!s.untilMs || s.untilMs*.001<=OnlineSeconds() || p.pose.alpha<=0) { continue; }
+        float d=Vector3DistanceSqr(eye,{s.x,s.y,s.z});
+        if (d<nearest) { nearest=d; active=&s; }
+    }
+    if (active) { DrawCountdown(*active,false); }
+}
+
+void DrawClimbers(const ClimbSession& play,Camera3D view,Vector3 lamp,int& triangles,int& vertices,
+                  bool timed,std::vector<PhotoTag>* tags)
+{
+    // 刚放下三脚架时相机还在眼前，先让摄影者走开，避免机身遮满画面。
+    if (trip.shutterAt && !timed && Vector3DistanceSqr(view.position,trip.tripod.position)>.36f)
+    {
+        DrawTripod(LocalTripod(),triangles);
+    }
+    for (const auto& p:others)
+    {
+        const auto& s=p.stand;
+        if (s.untilMs && p.pose.alpha>0 && Vector3DistanceSqr(view.position,{s.x,s.y,s.z})>.36f)
+        {
+            DrawTripod(s,triangles);
+        }
+    }
+    if (others.empty() && !timed) { return; }
     // 所有登山者合为一批。相机贴入同伴时隐去模型，避免背包或头部遮住整个视野。
     constexpr Vector3 extent={.87f,1.17f,.87f};
     bool drawing=false;
-    for (const auto& player:others)
+    std::vector<const Remote*> inFrame;
+    // 原先只遍历 others。三脚架快门这帧额外加入本人的同款角色。
+    for (size_t i=0;i<others.size()+(timed?1:0);++i)
     {
+        const auto& player=i<others.size()?others[i]:photographer;
         const auto& pose=player.pose;
         Vector3 center=pose.feet+Vector3{0,1,0};
         if (pose.alpha<=0 || !InFrustum({center-extent,center+extent})) { continue; }
@@ -327,15 +403,48 @@ void DrawClimbers(const ClimbSession& play,Camera3D view,Vector3 lamp,int& trian
         }
         ClimberPose visible=pose;
         visible.alpha*=fade;
-        int faces=DrawClimberModel(visible,play,lamp,distance);
+        if (tags && visible.alpha>.10f) { inFrame.push_back(&player); }
+        int faces=DrawClimberModel(visible,&play,lamp,distance);
         triangles+=faces;
         vertices+=faces*3;
     }
     if (!drawing) { return; }
     rlEnd();
     rlDrawRenderBatchActive();
-    // 字形的透明区不写深度。取景和拍照不把昵称烙进照片。
-    if (play.hud && !trip.camera && play.cameraLift<.05f)
+    if (tags && !inFrame.empty())
+    {
+        // 仅快门帧复用最终深度。只统计真正露出的角色像素，不标墙后、山后或被队友挡住的人。
+        glColorMask(GL_FALSE,GL_FALSE,GL_FALSE,GL_FALSE);
+        rlDisableDepthMask();
+        glDepthFunc(GL_LEQUAL);
+        GLuint query=0;
+        glGenQueries(1,&query);
+        for (const auto* player:inFrame)
+        {
+            auto pose=player->pose;
+            pose.grounded=false; // 接触影不算入镜。
+            float distance=Vector3Distance(view.position,pose.feet+Vector3{0,1,0});
+            glBeginQuery(GL_SAMPLES_PASSED,query);
+            rlBegin(RL_TRIANGLES);
+            DrawClimberModel(pose,&play,lamp,distance);
+            rlEnd();
+            rlDrawRenderBatchActive();
+            glEndQuery(GL_SAMPLES_PASSED);
+            GLuint samples=0;
+            glGetQueryObjectuiv(query,GL_QUERY_RESULT,&samples);
+            if (samples<6) { continue; }
+            int w=GetScreenWidth(),h=GetScreenHeight();
+            Vector3 anchor=pose.feet+Vector3{0,1.93f-.18f*pose.slide,0};
+            auto pin=GetWorldToScreenEx(anchor,view,w,h);
+            const auto& m=player->member;
+            tags->push_back({m.id,m.name,Clamp(pin.x/w,0,1),Clamp(pin.y/h,0,1),player==&photographer});
+        }
+        glDeleteQueries(1,&query);
+        rlEnableDepthMask();
+        glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+    }
+    // 字形的透明区不写深度。取景、手持快门和定时合影都不把昵称烙进照片。
+    if (!tags && play.hud && !trip.camera && play.cameraLift<.05f)
     {
         rlDisableDepthMask();
         for (const auto& player:others)

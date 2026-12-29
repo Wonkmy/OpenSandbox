@@ -33,7 +33,7 @@ bool Transport::Open(std::uint16_t listenPort,std::size_t capacity)
         enet_deinitialize();
         return false;
     }
-    // 旧六人房限制为 512 字节。最大名单为 27 + 255 * (4 + 1 + 1 + 48) 字节。
+    // v5 名单上限 27 + 255 * (4 + 1 + 8 + 1 + 48) 字节，仍在 16 KiB 内。
     // host->maximumPacketSize=512;
     // host->maximumWaitingData=16*1024;
     host->maximumPacketSize=16*1024;

@@ -21,6 +21,7 @@
 #include "Sea/SceneShader.h"
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 // 准备阶段仅绘制二维界面，不创建或提交山体。
 bool DrawMenuFrame(int& choice)
@@ -45,7 +46,7 @@ bool DrawMenuFrame(int& choice)
     return start;
 }
 
-static void ApplySceneUniforms(const ClimbSession& play,Vector3 beam,Vector4 groundArrow,float guideHeight)
+static void ApplySceneUniforms(const ClimbSession& play,Vector3 beam,Vector4 groundArrow,float guideHeight,bool timed)
 {
     const auto& world=play.world;
     SetShaderValue(world.sky,GetShaderLocation(world.sky,"sun"),&play.skySun,SHADER_UNIFORM_VEC3);
@@ -57,15 +58,16 @@ static void ApplySceneUniforms(const ClimbSession& play,Vector3 beam,Vector4 gro
         SetShaderValue(s,GetShaderLocation(s,"weather"),&play.weather,SHADER_UNIFORM_VEC4);
         SetShaderValue(s,GetShaderLocation(s,"daylightFactor"),&play.daylightFactor,SHADER_UNIFORM_FLOAT);
     }
-    SetShaderValue(world.land,GetShaderLocation(world.land,"eye"),&play.camera.position,SHADER_UNIFORM_VEC3);
-    float grove=mountain==0?1-Smooth(14,51,play.camera.position.y):0.f;
+    const Vector3 eye=timed?trip.tripod.position:play.camera.position;
+    SetShaderValue(world.land,GetShaderLocation(world.land,"eye"),&eye,SHADER_UNIFORM_VEC3);
+    float grove=mountain==0?1-Smooth(14,51,eye.y):0.f;
     SetShaderValue(world.sky,GetShaderLocation(world.sky,"grove"),&grove,SHADER_UNIFORM_FLOAT);
     SetShaderValue(world.land,GetShaderLocation(world.land,"grove"),&grove,SHADER_UNIFORM_FLOAT);
     Vector4 floraMotion{play.x,play.z,play.time,play.wind};
     SetShaderValue(world.land,GetShaderLocation(world.land,"floraMotion"),&floraMotion,SHADER_UNIFORM_VEC4);
     SetShaderValue(world.land,GetShaderLocation(world.land,"floraTrail"),&play.floraTrail,SHADER_UNIFORM_VEC2);
     SetShaderValue(world.land,GetShaderLocation(world.land,"lampDirection"),&beam,SHADER_UNIFORM_VEC3);
-    if (multiplayer) { ApplyClimberLights(world.land,play.camera.position); }
+    if (multiplayer) { ApplyClimberLights(world.land,eye,timed); }
     SetShaderValue(world.land,GetShaderLocation(world.land,"groundArrow"),&groundArrow,SHADER_UNIFORM_VEC4);
     SetShaderValue(world.land,GetShaderLocation(world.land,"guideHeight"),&guideHeight,SHADER_UNIFORM_FLOAT);
 }
@@ -261,6 +263,7 @@ static ClimbAction DrawClimbOverlay(ClimbSession& play,float dt,bool showGroundG
         }
         if (screen==Climbing && (trip.camera || play.cameraLift<.45f)) { DrawFieldHUD(play.hud,play.cameraLift>0,play.x,play.z); }
         if (screen==Climbing && play.hud) { DrawHazardNotice(play.hazard); }
+        if (multiplayer && screen==Climbing && !trip.camera) { DrawGroupCountdown(play.camera.position); }
         if (screen==Climbing && play.hud && !trip.camera && NearTrialSign(play.x,play.z))
         {
             float y=398;
@@ -296,7 +299,8 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
     else { play.cameraLift=0; }
     // 直接使用含俯仰的镜头方向，零向量表示关灯。
     Vector3 beam{};
-    if (run.lampOn && screen!=Menu && screen!=Result)
+    bool timed=multiplayer && screen==Climbing && trip.shutterAt>0 && OnlineSeconds()>=trip.shutterAt && readyToShoot;
+    if (!timed && run.lampOn && screen!=Menu && screen!=Result)
     {
         beam=Vector3Normalize(play.camera.target-play.camera.position);
     }
@@ -306,7 +310,7 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
     // 箭头和文字共用开关，休息时临时隐藏，保留玩家设置。
     // 只有携带并主动开启引导仪时才投射箭头。
     // bool showGroundGuide=screen==Climbing && !run.resting && settings.groundGuide && settings.transparency<100;
-    bool showGroundGuide=screen==Climbing && run.items[4] && run.guiding && !run.resting &&
+    bool showGroundGuide=!timed && screen==Climbing && run.items[4] && run.guiding && !run.resting &&
         !run.falling && !trip.camera && play.cameraLift==0 && settings.groundGuide && settings.transparency<100;
     if (showGroundGuide)
     {
@@ -356,7 +360,7 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
         EndFrameStats();
         return action;
     }
-    ApplySceneUniforms(play,beam,groundArrow,guideHeight);
+    ApplySceneUniforms(play,beam,groundArrow,guideHeight,timed);
     BeginRenderTimer(screen==Climbing && IsWindowFocused());
     if (useScene)
     {
@@ -371,10 +375,11 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
     frozenHeight=rh;
     ClearBackground({181,202,220,255});
     BeginSceneStats();
-    bool shoot=screen==Climbing && trip.camera && play.locked && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    std::vector<PhotoTag> tags;
+    bool shoot=timed || (screen==Climbing && trip.camera && play.locked && IsMouseButtonPressed(MOUSE_BUTTON_LEFT));
     if (shoot && !readyToShoot) { FieldMessage("上一张照片保存中"); shoot=false; }
     // 预览时从自然视野取中央区域。快门帧仍以原变焦视角全分辨率绘制和识别动物。
-    Camera3D view=play.camera;
+    Camera3D view=timed?trip.tripod:play.camera;
     if (play.cameraLift>0 && !shoot) { view.fovy=float(settings.fov); }
     BeginMode3D(view);
     int triangles=1,vertices=0,meshCount=0;
@@ -383,8 +388,9 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
     // DrawWildlife(camera.position,dt,time,weather,beam,daylightFactor,triangles);
     DrawTent(play.daylightFactor,triangles);
     DrawFind(play.daylightFactor,triangles);
-    if (multiplayer) { DrawClimbers(play,view,beam,triangles,vertices); }
-    DrawWildlife(play.camera.position,dt,play.time,play.weather,beam,play.daylightFactor,triangles,shoot?&play.camera:nullptr);
+    // 原先只从 play.camera 拍摄。合影仅快门帧改用固定机位，不挪动玩家本身。
+    DrawWildlife(view.position,dt,play.time,play.weather,beam,play.daylightFactor,triangles,shoot?&view:nullptr);
+    if (multiplayer) { DrawClimbers(play,view,beam,triangles,vertices,timed,shoot?&tags:nullptr); }
     if (screen!=Menu && run.fuel>0)
     {
         // DrawFire(time);
@@ -418,8 +424,17 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
     // 从后处理完成的画面拍照，随后叠加操作界面和最上层调试面板。
     if (shoot)
     {
-        Photograph(play.x,play.z);
+        Photograph(play.x,play.z,std::move(tags));
         if (multiplayer) { ++play.shutter; }
+        if (timed) { trip.shutterAt=0; }
+    }
+    // 定时曝光时用短暂的暗场遮住机位切换，完成后仍在原地自由活动。
+    static double curtainUntil=0;
+    if (timed) { curtainUntil=GetTime()+.14; }
+    if (multiplayer && GetTime()<curtainUntil)
+    {
+        // 即使窗口切到后台暂停本人的动作，暗场也按实时时间结束。
+        DrawRectangle(0,0,sw,sh,Fade(BLACK,Clamp(float((curtainUntil-GetTime())/.14),0,1)));
     }
     if (play.cameraLift>0) { DrawHeldCamera(play,rw,rh,shoot); }
     ClimbAction action=DrawClimbOverlay(play,dt,showGroundGuide,groundArrow,guideHeight);

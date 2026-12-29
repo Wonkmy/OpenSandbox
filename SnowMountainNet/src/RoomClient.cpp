@@ -51,7 +51,7 @@ Counts RoomClient::Population() const
     return counts;
 }
 
-bool RoomClient::Join(int targetMountain,int targetRoom,std::string_view nickname)
+bool RoomClient::Join(int targetMountain,int targetRoom,std::string_view nickname,const Appearance& look)
 {
     if (state!=State::Lobby) { return false; }
     // 旧版仅检查 target<roomCount。现在按所选山脉实际下发的数量检查房号。
@@ -66,6 +66,7 @@ bool RoomClient::Join(int targetMountain,int targetRoom,std::string_view nicknam
     msg.mountain=static_cast<std::uint8_t>(targetMountain);
     msg.room=static_cast<std::uint8_t>(targetRoom);
     msg.name=nickname;
+    msg.look=look;
     if (!network.Send(0,Encode(msg))) { return Fail("进房申请发送失败"); }
     mountain=msg.mountain;
     room=msg.room;

@@ -205,6 +205,7 @@ void ClimbSession::TravelTo(int index)
         run.resting=false;
         run.camping=false;
         trip.campTime=trip.fireTime=0;
+        trip.shutterAt=0;
         // 单机原地点的灾害不跟随传送。联机仍从房间取落点，保留本次受击记录。
         if (!multiplayer) { hazard={}; }
         trip.event=-1;
@@ -288,7 +289,7 @@ void ClimbSession::HandleScreens()
         screen=Climbing;
         if (locked) { DisableCursor(); }
     }
-    if (screen!=Climbing) { trip.camera=false; trip.search=0; }
+    if (screen!=Climbing) { trip.camera=false; trip.search=0; trip.shutterAt=0; }
 }
 
 void ClimbSession::HandleControls()
@@ -298,6 +299,19 @@ void ClimbSession::HandleControls()
     if (screen==Climbing && !run.falling)
     {
         if (!multiplayer && IsKeyPressed(KEY_T)) { trip.folded=!trip.folded; }
+        if (multiplayer && locked && IsKeyPressed(KEY_T))
+        {
+            if (trip.shutterAt>0) { trip.shutterAt=0; FieldMessage("已取消定时合影"); }
+            else if (trip.camera)
+            {
+                // 固定上一帧取景位置、朝向和变焦，摄影者恢复第一人称自由走位。
+                trip.tripod=camera;
+                trip.tripod.fovy=2*RAD2DEG*atanf(tanf(settings.fov*DEG2RAD*.5f)/trip.zoom);
+                trip.shutterAt=OnlineSeconds()+10;
+                trip.camera=false;
+                cameraLift=0;
+            }
+        }
         if (!multiplayer && IsKeyPressed(settings.keys[5]))
         {
             run.resting=!run.resting;
@@ -306,7 +320,7 @@ void ClimbSession::HandleControls()
         else if (IsKeyPressed(KEY_C))
         {
             if (run.resting || !locked) { NotifyClimb("请先继续攀登并锁定鼠标"); }
-            else { trip.camera=!trip.camera; trip.zoom=1; }
+            else { trip.shutterAt=0; trip.camera=!trip.camera; trip.zoom=1; }
         }
         if (trip.camera) { trip.zoom=Clamp(trip.zoom+GetMouseWheelMove()*.5f,1,4); }
     }

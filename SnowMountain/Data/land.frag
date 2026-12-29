@@ -12,8 +12,8 @@ uniform sampler2D snowTex,snowN,stoneTex,stoneN,depthTex;
 uniform vec3 eye,sun;
 uniform vec3 lampDirection;
 uniform int partyCount;
-uniform vec4 partyLights[5]; // 队友头灯位置和渐变亮度
-uniform vec3 partyDirs[5];
+uniform vec4 partyLights[6]; // 五盏队友灯，三脚架快门额外容纳摄影者的灯光
+uniform vec3 partyDirs[6];
 uniform vec4 weather; // 时间、阴云、雾、风雪
 uniform mat4 lightVP,ridgeVP;
 uniform vec3 forestGrid; // 透光图每行层数、最低高度、层间距倒数
