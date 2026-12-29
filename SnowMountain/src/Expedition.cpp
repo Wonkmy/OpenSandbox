@@ -1,5 +1,6 @@
 #include "Expedition.h"
 #include "Climb.h"
+#include "Multiplayer.h"
 #include "ResourcePack.h"
 #include "Landscape.h"
 #include "MountainMesh.h"
@@ -166,7 +167,7 @@ int JobProgress(const FieldJob& job)
 static void CheckJobs(float x,float z)
 {
     // 摄影和徒步都可能触发检查。试玩中只展示委托内容。
-    if (run.trial || run.falling || run.jobsDone==4) { return; }
+    if (multiplayer || run.trial || run.falling || run.jobsDone==4) { return; }
     // 直接取实际水面横断面。瀑顶与下方潭边不可互相触发。
     for (int i=0;i<4;i++)
     {
@@ -328,6 +329,8 @@ void UpdateField(float x,float z,float moved,float dt,bool locked,Vector3 forwar
     trip.messageTime=fmaxf(0,trip.messageTime-dt);
     trip.flash=fmaxf(0,trip.flash-dt);
     if (run.falling) { run.camping=run.resting=false; trip.camera=false; }
+    // 联机不触发单机搜寻、奇遇和委托，摄影快门与消息倒计时仍正常刷新。
+    if (multiplayer) { return; }
     trip.fireTime=!run.trial && run.resting && run.warm?trip.fireTime+dt:0;
     trip.campTime=!run.trial && run.camping && (mountain!=4 || run.alt>=3200)?trip.campTime+dt:0;
     bool available=locked && !run.falling && !run.resting && !trip.camera;
@@ -432,11 +435,18 @@ int albumTopic=-1;
 static std::future<bool> photoWrite;
 // 同时最多一张在写。工作线程不接触金币、存档或界面。
 static int pendingTopic=-1,pendingMountain=-1,photoJobGold=0;
+const char* PhotoFolder()
+{
+    static const std::string online=std::string(photoDirectory)+"/Multiplayer";
+    return multiplayer?online.c_str():photoDirectory;
+}
+
 bool PhotoReady(bool wait)
 {
     if (!photoWrite.valid()) { return true; }
     if (!wait && photoWrite.wait_for(std::chrono::seconds(0))!=std::future_status::ready) { return false; }
     if (!photoWrite.get()) { FieldMessage("照片保存失败，请检查目录写入权限"); return true; }
+    if (multiplayer) { return true; }
     int reward=PhotoPay(pendingMountain,pendingTopic);
     if (reward>0 && !run.trial)
     {
@@ -478,7 +488,7 @@ void Photograph(float x,float z)
     trip.shotHeight=fmaxf(trip.shotHeight,run.alt);
     trip.flash=.15f;
     uiClick.store(true);
-    FieldMessage(TextFormat("拍摄    %s    /    J 查看图鉴",subjects[topic]));
+    FieldMessage(TextFormat(multiplayer?"拍摄    %s    /    J 查看相册":"拍摄    %s    /    J 查看图鉴",subjects[topic]));
     pendingTopic=topic;
     pendingMountain=mountain;
     int before=run.jobGold;
@@ -488,12 +498,12 @@ void Photograph(float x,float z)
     auto stamp=std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
     // 旧版用 SNOW_SAVE("FieldJournal/")，正式版照片和存档现已分目录。
-    std::string path=std::string(photoDirectory)+"/"+std::to_string(stamp)+"_"+std::to_string(topic)+"_"+std::to_string(mountain)+".png";
+    std::string path=std::string(PhotoFolder())+"/"+std::to_string(stamp)+"_"+std::to_string(topic)+"_"+std::to_string(mountain)+".png";
     photoWrite=std::async(std::launch::async,[shot,path]()
     {
         std::error_code error;
         // std::filesystem::create_directories(SNOW_SAVE("FieldJournal"),error);
-        std::filesystem::create_directories(photoDirectory,error);
+        std::filesystem::create_directories(std::filesystem::path(path).parent_path(),error);
         int size=0;
         auto bytes=ExportImageToMemory(shot,".png",&size);
         UnloadImage(shot);

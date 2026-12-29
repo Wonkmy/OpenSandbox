@@ -10,6 +10,8 @@ namespace snow::net
 {
 using Bytes=std::vector<std::uint8_t>;
 using Peer=std::uint16_t;
+// ENet 单个主机最多管理 4095 个连接。
+inline constexpr std::size_t maxConnections=4095;
 std::uint16_t ParsePort(std::string_view text);
 
 struct Event

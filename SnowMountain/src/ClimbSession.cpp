@@ -1,4 +1,5 @@
 #include "ClimbSession.h"
+#include "Multiplayer.h"
 #include "BaseShop.h"
 #include "Biomes.h"
 #include "Climb.h"
@@ -27,8 +28,14 @@ void ClimbSession::Start(int choice)
     if (choice<0 || choice>=5) { return; }
     bool trial=!MountainUnlocked(choice);
     if (trial && (!confirmed || screen!=Menu || coins<trialAreas[choice].price)) { return; }
-    if (!world.Load(choice))
+    bool loaded=multiplayer?LoadOnlineMountain(world,choice):world.Load(choice);
+    if (!loaded)
     {
+        if (multiplayer)
+        {
+            HandleAction(ClimbAction::ReturnToMenu,choice);
+            return;
+        }
 #ifdef SNOW_PACKED_TERRAIN
         // 发布数据异常时在扣票前退回补给站，避免使用其他山的碰撞或任务区域。
         world.Release();
@@ -57,7 +64,7 @@ void ClimbSession::Start(int choice)
         markPage=0;
     }
     // 新一局重新选择委托，照片、金币、标记和背包沿用本地记录。
-    run.startCoins=coins;
+    run.startCoins=multiplayer?0:coins;
     trip=FieldTrip{};
     hazard={};
     // 地形沿用固定种子。生成结束后才切换到本局的奇遇随机序列。
@@ -90,13 +97,15 @@ void ClimbSession::Start(int choice)
         }
     }
     */
-    run.items[4]=pack[4];
-    run.items[5]=pack[5];
-    if (run.items[5]) { run.battery=float(LampCapacity()); }
+    // 同房重试沿用准备时的选择，消耗只发生在本次攀登的副本里。
+    const int* loadout=multiplayer?onlinePack:pack;
+    run.items[4]=loadout[4];
+    run.items[5]=loadout[5];
+    if (run.items[5]) { run.battery=multiplayer?lampSeconds:float(LampCapacity()); }
     for (int i=0;i<4;i++)
     {
-        run.items[i]=pack[i];
-        run.equipped[i]=pack[i]>0;
+        run.items[i]=loadout[i];
+        run.equipped[i]=loadout[i]>0;
     }
     run.coatOn=run.equipped[3];
     z=startZ; x=Trail(z);
@@ -133,7 +142,7 @@ void ClimbSession::Start(int choice)
     if (mountain==4) { yaw=.14f; pitch=.16f; }
     // 旧版每局强制自动天气，现使用出发前的选择，重试也保持一致。
     // stride=cycle=0; manual=-1; climate=climates[0];
-    stride=cycle=0; manual=departureWeather;
+    stride=cycle=0; manual=multiplayer?-1:departureWeather;
     climate=climates[manual<0?0:manual];
     daylight=adapted=world.SunlightAt(x,z);
     hud=locked=true;
@@ -142,6 +151,7 @@ void ClimbSession::Start(int choice)
     guide=false;
     // NotifyClimb("穿过木门，沿方向针前往橙色峰旗");
     if (run.trial) { NotifyClimb("靠近橙色围栏的路牌，按 X 查看"); }
+    else if (multiplayer) { NotifyClimb("已加入房间，按 Esc 查看同房名单"); }
     else if (!run.notice) { NotifyClimb(marks[mountain].empty()?"F 标记落脚点，避开陡崖":"按 G 查看本山标记并传送"); }
     DisableCursor();
 }
@@ -262,8 +272,8 @@ void ClimbSession::HandleControls()
     // if (screen==Climbing && !run.falling && IsKeyPressed(settings.keys[5])) { run.resting=!run.resting; }
     if (screen==Climbing && !run.falling)
     {
-        if (IsKeyPressed(KEY_T)) { trip.folded=!trip.folded; }
-        if (IsKeyPressed(settings.keys[5]))
+        if (!multiplayer && IsKeyPressed(KEY_T)) { trip.folded=!trip.folded; }
+        if (!multiplayer && IsKeyPressed(settings.keys[5]))
         {
             run.resting=!run.resting;
             run.camping=trip.camera=false;
@@ -287,7 +297,8 @@ void ClimbSession::HandleControls()
         else
         {
             list.push_back({x,z,yaw,run.footY});
-            if (run.trial) { NotifyClimb("已标记，仅本次试玩有效"); }
+            if (multiplayer) { NotifyClimb("已标记，仅本房间有效"); }
+            else if (run.trial) { NotifyClimb("已标记，仅本次试玩有效"); }
             else
             {
                 trip.marked=fmaxf(trip.marked,AltitudeAt(x,z,run.footY)*routes[mountain].peak);
@@ -412,10 +423,10 @@ float ClimbSession::MovePlayer(float dt)
     }
     if (screen==Climbing)
     {
-        if (!run.falling && !trip.camera && locked && IsKeyPressed(KEY_B)) { ToggleCamp(x,z,flat); }
+        if (!multiplayer && !run.falling && !trip.camera && locked && IsKeyPressed(KEY_B)) { ToggleCamp(x,z,flat); }
         // 直接采用画面中的风力、降雪和雾量，手动天气与自动天气规则一致。
         PrepareClimb(x,z,dt,flat,altitude,wind,weather.w,climate,1-daylightFactor);
-        ApplyExposure(hazard);
+        if (!multiplayer) { ApplyExposure(hazard); }
     }
     if (screen==Climbing && (run.falling || (locked && IsWindowFocused())))
     {
@@ -552,7 +563,7 @@ float ClimbSession::Update()
     time+=dt;
     HandleControls();
     UpdateWeather(dt);
-    UpdateHazard(*this,dt);
+    if (!multiplayer) { UpdateHazard(*this,dt); }
     driftTime+=dt*wind;
     cloudDrift+=dt*weather.w;
     float moved=MovePlayer(dt);
@@ -579,7 +590,8 @@ void ClimbSession::HandleAction(ClimbAction action,int choice)
     if (action==ClimbAction::ReturnToMenu)
     {
         EndMapExploration();
-        if (run.trial)
+        if (multiplayer) { LeaveOnlineRoom(screen==Menu); }
+        if (run.trial || multiplayer)
         {
             CurrentMarks().clear();
             trip=FieldTrip{};

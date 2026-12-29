@@ -8,6 +8,25 @@
 
 static volatile std::sig_atomic_t stopping=0;
 
+// 从快捷方式、VS 或终端启动时，始终读取服务器程序旁的同一份配置。
+static std::filesystem::path ConfigFile(const char* program)
+{
+#ifdef _WIN32
+    std::wstring path(32768,L'\0');
+    auto length=GetModuleFileNameW(nullptr,path.data(),static_cast<DWORD>(path.size()));
+    if (length && length<path.size())
+    {
+        path.resize(length);
+        return std::filesystem::path(path).parent_path()/"rooms.ini";
+    }
+#elif defined(__linux__)
+    std::error_code error;
+    auto path=std::filesystem::read_symlink("/proc/self/exe",error);
+    if (!error) { return path.parent_path()/"rooms.ini"; }
+#endif
+    return std::filesystem::absolute(program).parent_path()/"rooms.ini";
+}
+
 int main(int argc,char** argv)
 {
 #ifdef _WIN32
@@ -21,15 +40,15 @@ int main(int argc,char** argv)
         return 1;
     }
     RoomServer server;
-    if (!server.Start(port))
-    {
-        std::fprintf(stderr,"无法监听 UDP %d，请检查端口是否被占用。\n",port);
-        return 1;
-    }
+    // 旧版 server.Start(port) 使用固定名额，现从配置文件读取并在启动前校验。
+    auto config=ConfigFile(argv[0]);
+    auto path=config.u8string();
+    std::printf("房间配置：%s\n",reinterpret_cast<const char*>(path.c_str()));
+    if (!server.Start(port,config)) { return 1; }
     std::signal(SIGINT,[](int){ stopping=1; });
     std::signal(SIGTERM,[](int){ stopping=1; });
-    std::printf("雪境之巅 | UDP 0.0.0.0:%d | 每座山最多 %d 人 | Ctrl+C 停止\n",port,roomCapacity);
-    for (int i=0;i<roomCount;++i) { std::printf("%d  %s\n",i+1,mountains[i]); }
+    // 各山的房间数和人数上限由 RoomServer::Start 分别输出。
+    std::printf("雪境之巅 | UDP 0.0.0.0:%d | Ctrl+C 停止\n",port);
     while (!stopping)
     {
         if (!server.Update() && !stopping)

@@ -1,0 +1,23 @@
+#pragma once
+#include "MountainUI.h"
+
+struct MountainScene;
+
+// 进入多人选山时才联网。单机背包和联机配装从不互相覆盖。
+extern bool multiplayer;
+extern int onlinePack[6];
+extern const char* onlineEffects[6];
+void OpenMultiplayer(int choice);
+void ExitMultiplayer(int& choice);
+bool UpdateMultiplayer();
+bool LoadOnlineMountain(MountainScene& world,int choice);
+void LeaveOnlineRoom(bool loadFailed=false);
+void ShutdownMultiplayer();
+
+bool PickingOnlineMountain();
+void EditServer();
+void BrowseRooms();
+const char* MountainPopulation(int id);
+bool DrawOnlineMenu(int& choice);
+ClimbAction DrawRoomPanel(bool result);
+void DrawRoomStatus(float x,float y);

@@ -1,5 +1,6 @@
 ﻿#include "Climb.h"
 #include "Landscape.h"
+#include "Multiplayer.h"
 #include "ResourcePack.h"
 #include "MountainMesh.h"
 #include "SceneBatch.h"
@@ -50,7 +51,7 @@ bool recordSaved=true;
 bool MountainUnlocked(int id)
 {
     if (id<0 || id>=5) { return false; }
-    if (id<2) { return true; }
+    if (multiplayer || id<2) { return true; }
     // 前两山可按任意顺序完成，第三山起依次检查前置最佳结局。
     for (int i=0;i<id;i++)
     {
@@ -64,7 +65,7 @@ std::vector<Marker>& CurrentMarks()
 {
     // 试玩只能访问本次放置的标记，不能利用旧存档传送进限制区域。
     static std::vector<Marker> temporary;
-    return run.trial?temporary:marks[mountain];
+    return (run.trial || multiplayer)?temporary:marks[mountain];
 }
 int markPage=0;
 
@@ -88,13 +89,13 @@ float TravelCost(float x,float z,Marker p)
     // 远距离费用逐渐趋缓，满体力时仍能返回高海拔标记。
     float distance=hypotf(x-p.x,z-p.z);
     float alt=AltitudeAt(p.x,p.z,p.y)*routes[mountain].peak;
-    float effort=(distance*.085f+alt*.004f+fabsf(alt-run.alt)*.003f)*(1+loadCost*Weight(run.items));
+    float effort=(distance*.085f+alt*.004f+fabsf(alt-run.alt)*.003f)*(multiplayer?1.f:1+loadCost*Weight(run.items));
     return ceilf(5+90*effort/(80+effort));
 }
 bool SaveProgress()
 {
     // 入场费在切换到试玩状态前结算，漫游期间禁止覆盖正式存档。
-    if (run.trial) { return false; }
+    if (run.trial || multiplayer) { return false; }
     // 先完成临时文件，再替换存档，避免交易写入失败丢掉原库存。
     // std::ofstream file("../../expedition.txt");
     std::ofstream file(SNOW_SAVE("expedition.tmp"));
@@ -234,7 +235,7 @@ void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
         else if (run.battery<=0) { NotifyClimb("头灯电量已耗尽"); }
         else { run.lampOn=!run.lampOn; }
     }
-    if (run.lampOn)
+    if (run.lampOn && !multiplayer)
     {
         float before=run.battery;
         run.battery=fmaxf(0,run.battery-dt);
@@ -254,6 +255,13 @@ void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
         else { use[i]=true; }
     }
     if (use[0]) { NotifyClimb(run.energy>=100?"体力已满":"已补充能量"); }
+    if (use[1] && multiplayer)
+    {
+        // 多人没有失温，热饮改为小份体力补给。
+        NotifyClimb(run.energy>=100?"体力已满":"已补充能量");
+        if (run.energy<100) { run.items[1]--; run.energy=fminf(100,run.energy+18); }
+        use[1]=false;
+    }
     if (use[1]) { NotifyClimb(run.temp>=37?"体温已达上限":"喝下热饮，体温回升"); }
     if (use[3])
     {
@@ -275,7 +283,7 @@ void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
         use[2]=false;
         NotifyClimb("请在围栏外生火");
     }
-    if (use[2]) { NotifyClimb(nearby && run.fuel>0?"火堆仍在燃烧":"已生火，靠近火堆取暖"); }
+    if (use[2]) { NotifyClimb(nearby && run.fuel>0?"火堆仍在燃烧":multiplayer?"已生火，附近体力恢复加快":"已生火，靠近火堆取暖"); }
     if (use[2] && (!nearby || run.fuel<=0))
     {
         run.items[2]--;
@@ -292,7 +300,7 @@ void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
     bool consumed=false;
     for (int i=0;i<3;i++)
     {
-        if (!run.trial && run.items[i]<pack[i])
+        if (!multiplayer && !run.trial && run.items[i]<pack[i])
         {
             // owned[i]-=pack[i]-run.items[i]; // 现只扣一次背包数量。
             pack[i]=run.items[i];
@@ -302,7 +310,7 @@ void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
     if (consumed && !SaveProgress()) { NotifyClimb("消耗记录未保存，请检查存档目录"); }
     run.warm=nearby && run.fuel>0;
     // 背包升级只降低徒步惩罚，背包界面和传送仍按实际千克数计算。
-    float weight=LoadPenalty(Weight(run.items));
+    float weight=multiplayer?0.f:LoadPenalty(Weight(run.items));
     float tired=1-Smooth(0,40,run.energy);
     float chilled=1-Smooth(32,36,run.temp);
     float storm=Clamp(.55f*wind+.30f*snow+.15f*climate.y,0,1);
@@ -314,6 +322,12 @@ void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
         *(1-.22f*storm-.07f*climate.y));
     run.cost=(.53f+.06f*mountain+.15f*altitude)*(1+loadCost*weight)
         *(1+.20f*storm+.19f*chilled+.08f*tired);
+    if (multiplayer)
+    {
+        // 天气和温度只影响表现，保留低体力减速以及下方统一的冲刺过渡。
+        run.pace=1-.12f*tired;
+        run.cost=.53f+.06f*mountain+.15f*altitude;
+    }
     // 原快跑瞬间切换且始终消耗 1.42 倍体力。速度与体力消耗同步过渡，松开方向键立即停步。
     // if (IsKeyDown(settings.keys[4])) { run.cost*=1.42f; }
     const int* keys=settings.keys;
@@ -327,6 +341,11 @@ void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
         run.sprint+=Clamp(target-run.sprint,-9.f*dt,6.f*dt);
     }
     run.cost*=1+.42f*run.sprint;
+    if (multiplayer)
+    {
+        run.recovery=run.warm?8.f:5.f;
+        return;
+    }
 
     // 行进可以产热，疲劳时产热减少。保暖衣减缓散热，火堆抵消露天休息的惩罚。
     // 夜间即使在较暖的山脚也会多散热，保暖衣与火堆仍有效。
@@ -362,7 +381,7 @@ void UpdateClimb(float x,float z,float moved,float dt)
     if (stage>run.stage)
     {
         run.stage=stage;
-        if (run.noticeTime<=0) { NotifyClimb(stage==1?"越过林线，注意风力":stage==2?"进入雪线，留意体温":"最后一段，靠近橙色峰旗"); }
+        if (!multiplayer && run.noticeTime<=0) { NotifyClimb(stage==1?"越过林线，注意风力":stage==2?"进入雪线，留意体温":"最后一段，靠近橙色峰旗"); }
     }
     /* 旧版独立计算温度、固定恢复与每米消耗，改为共用本帧的攀登状态。
     float progress=Clamp((startZ-z)/(startZ-end),0,1);
@@ -394,10 +413,10 @@ void UpdateClimb(float x,float z,float moved,float dt)
     // 以实际位移判断运动量，撞墙或只按住快跑键不会减少散热。
     float activity=Clamp(moved/fmaxf(.001f,dt*3),0,1);
     float loss=run.cooling*(run.resting?2.65f:1.12f-.32f*activity);
-    run.temp=Clamp(run.temp+dt*(run.warm?.26f:-loss),32,37);
+    if (!multiplayer) { run.temp=Clamp(run.temp+dt*(run.warm?.26f:-loss),32,37); }
     if (run.drop>=6 || run.footY<-55) { run.falling=true; run.outcome="坠入山谷"; }
     else if (run.energy<=0) { run.outcome="体力耗尽"; }
-    else if (run.temp<=32) { run.outcome="严重失温"; }
+    else if (!multiplayer && run.temp<=32) { run.outcome="严重失温"; }
     // 从任何方向靠近峰顶均可登顶，越过山背不能隔空触发。
     // else if (z<=end+1.4f && fabsf(x-Trail(end))<2.8f)
     else if (!run.falling && hypotf(x-summitPoint.x,z-summitPoint.z)<2.5f &&
@@ -405,9 +424,9 @@ void UpdateClimb(float x,float z,float moved,float dt)
     {
         run.best=run.alt=float(peak);
         run.outcome="成功登顶";
-        if (run.trial)
+        if (run.trial || multiplayer)
         {
-            // 可以走到峰旗，试玩不结算奖励、用时纪录或解锁。
+            // 试玩与多人均不结算单机奖励、用时纪录或解锁。
             screen=Result;
             EnableCursor();
             return;

@@ -56,6 +56,12 @@ try {
         $sources=@('rcore','rglfw','rshapes','rtextures','rtext','rmodels','raudio') | ForEach-Object { "$lib\$_.c" }
         & cl.exe @flags /c /MP4 /std:c11 /DPLATFORM_DESKTOP /DGRAPHICS_API_OPENGL_33 "/I$lib\external\glfw\include" @sources
         if ($LASTEXITCODE) { throw 'raylib 编译失败' }
+        # 独立发布脚本和 VS 共用网络源码，沿用发布版的 /MT，不混用调试库。
+        $enet=Join-Path $root 'vendor\enet'
+        $net=Join-Path $root 'SnowMountainNet'
+        $enetSources=@('callbacks','compress','host','list','packet','peer','protocol','win32') | ForEach-Object { "$enet\$_.c" }
+        & cl.exe @flags /c /MP4 /std:c11 "/I$enet\include" @enetSources
+        if ($LASTEXITCODE) { throw 'ENet 编译失败' }
         $objects=Get-ChildItem -Filter *.obj | Select-Object -ExpandProperty FullName
         & rc.exe /nologo "/I$PSScriptRoot" /fo Summit.res "$PSScriptRoot\Summit.rc"
         if ($LASTEXITCODE) { throw '图标编译失败' }
@@ -63,6 +69,9 @@ try {
         # & cl.exe @flags Summit.res /std:c++20 /EHsc "/I$root" "$PSScriptRoot\main.cpp" @objects "/Fe:$bin\SnowMountain.exe" /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup /OPT:REF /OPT:ICF opengl32.lib winmm.lib gdi32.lib user32.lib shell32.lib
         [xml]$project=Get-Content -LiteralPath "$root\SnowMountain.vcxproj" -Raw -Encoding UTF8
         $gameSources=$project.Project.ItemGroup.ClCompile | Where-Object { $_.Include } | ForEach-Object { Join-Path $root $_.Include }
+        $gameSources+=@("$net\src\Transport.cpp","$net\src\RoomProtocol.cpp","$net\src\RoomClient.cpp")
+        $flags+="/I$net\include"
+        $objects+='ws2_32.lib'
         # 工具留在工作目录，不随包分发。始终从项目原始 OBJ 生成五座山与后三座的试玩版本。
         $baker=Join-Path $work 'SnowTerrainBaker.exe'
         $pak=Join-Path $bin 'SnowMountain.pak'
@@ -112,9 +121,10 @@ try {
         $guide=$guide.Replace('程序旁的 summits.txt','Saves 中的 summits.txt')
         $guide=$guide.Replace('程序旁的 settings.ini','文档\SnowMountain\settings.ini')
         $guide=$guide.Replace('程序旁的 FieldJournal 目录','文档\SnowMountain\Photos 目录')
-        $guide -replace '^[^\r\n]+','雪境之巅    /    单机版' | Set-Content -LiteralPath "$bin\游戏说明.txt" -Encoding UTF8 -NoNewline
+        $guide -replace '^[^\r\n]+','雪境之巅' | Set-Content -LiteralPath "$bin\游戏说明.txt" -Encoding UTF8 -NoNewline
         Copy-Item -LiteralPath "$PSScriptRoot\CREDITS.md" -Destination $bin
         Copy-Item -LiteralPath "$lib\..\LICENSE" -Destination "$bin\raylib-LICENSE.txt"
+        Copy-Item -LiteralPath "$enet\LICENSE" -Destination "$bin\enet-LICENSE.txt"
         # 在临时目录生成 ZIP，写完前不影响上一次分发包。
         # $archive=Join-Path $root 'out\雪境之巅_单机试玩版_地标更新_Win64.zip'
         # Compress-Archive -LiteralPath $bin -DestinationPath $archive -Force

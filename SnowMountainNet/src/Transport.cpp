@@ -5,6 +5,8 @@
 
 namespace snow::net
 {
+static_assert(maxConnections==ENET_PROTOCOL_MAXIMUM_PEER_ID);
+
 std::uint16_t ParsePort(std::string_view text)
 {
     if (text.empty()) { return 0; }
@@ -30,9 +32,11 @@ bool Transport::Open(std::uint16_t listenPort,std::size_t capacity)
         enet_deinitialize();
         return false;
     }
-    // 房间消息最多只有六个昵称，限制单包及单连接积压量。
-    host->maximumPacketSize=512;
-    host->maximumWaitingData=16*1024;
+    // 旧六人房限制为 512 字节。最大名单为 10 + 255 * (4 + 1 + 48) 字节。
+    // host->maximumPacketSize=512;
+    // host->maximumWaitingData=16*1024;
+    host->maximumPacketSize=16*1024;
+    host->maximumWaitingData=64*1024;
     return true;
 }
 

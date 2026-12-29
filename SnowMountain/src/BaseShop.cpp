@@ -1,4 +1,5 @@
 #include "BaseShop.h"
+#include "Multiplayer.h"
 #include "Climb.h"
 #include "Landscape.h"
 #include "MountainUI.h"
@@ -12,7 +13,7 @@
 #include <cstdio>
 
 // 商品货架和背包共用图标。指南针、头灯与山峰和天气图标分开绘制。
-static void ShopIcon(int i,float x,float y,float size,Color c)
+void ShopIcon(int i,float x,float y,float size,Color c)
 {
     if (i<4) { SymbolUI(i,x,y,size,c); return; }
     auto p=[&](float a,float b){ return UIPos(x+a*size,y+b*size); };
@@ -441,8 +442,12 @@ bool DrawBackpack(bool shop)
         GoldCoin(589,210,10);
         Label(609,199,TextFormat("%d 金币",coins),19,gold);
     }
-    Label(770,200,TextFormat("负重   %.2f / 10 kg",Weight(items)),19,teal);
-    Meter(292,246,694,Weight(items)/10,teal);
+    if (multiplayer) { Label(770,200,"多人模式    免费物资",19,teal); }
+    else
+    {
+        Label(770,200,TextFormat("负重   %.2f / 10 kg",Weight(items)),19,teal);
+        Meter(292,246,694,Weight(items)/10,teal);
+    }
     bool modal=bagItem>=0;
     // 商店用六个格子显示全部装备，攀登时保留原四个快捷物资格。
     float step=shop?117.f:177.f;
@@ -475,13 +480,19 @@ bool DrawBackpack(bool shop)
             uiClick.store(true);
         }
     }
-    if (!shop && run.items[4]) { Label(293,452,run.guiding?"V  引导仪已开启   0.80 kg":"V  引导仪已携带   0.80 kg",17,gold); }
-    if (!shop && run.items[5])
+    if (multiplayer)
+    {
+        if (items[4]) { Label(293,452,run.guiding?"V  引导仪已开启":"V  引导仪已携带",17,gold); }
+        if (items[5]) { Label(601,452,run.lampOn?"L  头灯 开":"L  头灯 关",17,gold); }
+    }
+    if (!multiplayer && !shop && run.items[4]) { Label(293,452,run.guiding?"V  引导仪已开启   0.80 kg":"V  引导仪已携带   0.80 kg",17,gold); }
+    if (!multiplayer && !shop && run.items[5])
     {
         int left=int(ceilf(run.battery));
         Label(601,452,TextFormat("L  头灯   %.2f kg    剩余 %02d:%02d",kg[5],left/60,left%60),17,gold);
     }
     const char* tip=shop?"点击物品选择售出数量，按原价的一半回收。":"点击物品调整快捷栏，放回背包不改变负重。";
+    if (multiplayer) { tip="点击物品调整快捷栏。"; }
     Label(293,489,bagNote[0]?bagNote:tip,17,muted);
     if (!modal)
     {
@@ -532,7 +543,7 @@ bool DrawBackpack(bool shop)
         if (Button(792,232,55,42,"X") || IsKeyPressed(KEY_ESCAPE)) { bagItem=-1; return false; }
         const char* effects[]={"恢复 32 点体力","体温回升 1.4°C","生火取暖 24 秒","穿上后降温减缓 38%"};
         effects[3]=TextFormat("穿上后降温减缓 %d%%",CoatProtection());
-        Label(438,308,effects[i],19,muted);
+        Label(438,308,multiplayer?onlineEffects[i]:effects[i],19,muted);
         Label(438,352,run.equipped[i]?TextFormat("当前快捷键   %s",KeyLabel(settings.keys[i+6])):"当前在背包内",19,teal);
         if (Button(435,420,192,54,"携带",true))
         {

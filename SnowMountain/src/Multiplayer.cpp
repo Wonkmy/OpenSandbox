@@ -1,0 +1,441 @@
+#include "Multiplayer.h"
+#include "BaseShop.h"
+#include "Climb.h"
+#include "MountainScene.h"
+#include "Settings.h"
+#include "Wind.h"
+#include "SnowNet/RoomClient.h"
+#include <algorithm>
+#include <chrono>
+#include <string>
+#include <thread>
+#include <vector>
+
+bool multiplayer=false;
+int onlinePack[6]={};
+const char* onlineEffects[]={"体力 +32","体力 +18","火堆附近加快体力恢复","可穿脱，不计算失温","V  指示峰顶方位","L  照明，不耗电"};
+
+namespace
+{
+using snow::net::State;
+snow::net::RoomClient client;
+enum class Page { Server, Mountains, Rooms, Name, Kit };
+Page page=Page::Server;
+int singleChoice=0,room=0,roomPage=0,memberPage=0;
+std::string address="127.0.0.1:27850",nickname,notice;
+constexpr int roomsPerPage=20,membersPerPage=6;
+
+// 随包字体是单机文案的子集。仅在联机时加载系统字库，原字体保留到切回单机。
+Font soloFont{};
+unsigned char* fontBytes=nullptr;
+int fontSize=0;
+void UseFont(Font font)
+{
+    uiFont=font;
+    auto atlas=font.texture;
+    if (atlas.id && atlas.id!=GetFontDefault().texture.id)
+    {
+        SetTextureFilter(atlas,TEXTURE_FILTER_BILINEAR);
+        SetShapesTexture(atlas,{atlas.width-2.f,atlas.height-2.f,1,1});
+    }
+}
+
+void LoadOnlineFont()
+{
+    for (auto file:{"C:/Windows/Fonts/Deng.ttf","C:/Windows/Fonts/simhei.ttf","C:/Windows/Fonts/msyh.ttc"})
+    {
+        if (FileExists(file)) { fontBytes=LoadFileData(file,&fontSize); }
+        if (fontBytes) { break; }
+    }
+    if (!fontBytes) { return; }
+    std::vector<int> chars;
+    for (int i=0;i<uiFont.glyphCount;++i) { chars.push_back(uiFont.glyphs[i].value); }
+    for (char32_t ch:U"房号闲彼名免好务器址端昵称符粘者己申其他据联致")
+    {
+        if (ch) { chars.push_back(int(ch)); }
+    }
+    Font font=LoadFontFromMemory(".ttf",fontBytes,fontSize,54,chars.data(),int(chars.size()));
+    if (!font.texture.id || font.texture.id==GetFontDefault().texture.id) { return; }
+    soloFont=uiFont;
+    UseFont(font);
+}
+
+// 昵称按当前输入或当前页名单取字，避免加载整套中文字库。
+Font nameFont{};
+std::string visibleNames;
+void PrepareNames(const std::string& names)
+{
+    if (names==visibleNames) { return; }
+    visibleNames=names;
+    if (nameFont.texture.id) { UnloadFont(nameFont); nameFont={}; }
+    if (names.empty()) { return; }
+    int count=0;
+    int* codes=LoadCodepoints(names.c_str(),&count);
+    std::vector<int> chars={'?'};
+    for (int i=0;i<count;i++)
+    {
+        if (std::find(chars.begin(),chars.end(),codes[i])==chars.end()) { chars.push_back(codes[i]); }
+    }
+    UnloadCodepoints(codes);
+    if (!fontBytes) { return; }
+    nameFont=LoadFontFromMemory(".ttf",fontBytes,fontSize,42,chars.data(),int(chars.size()));
+    if (nameFont.texture.id) { SetTextureFilter(nameFont.texture,TEXTURE_FILTER_BILINEAR); }
+}
+
+void DrawName(float x,float y,const std::string& name,float size)
+{
+    DrawTextEx(nameFont.texture.id?nameFont:uiFont,name.c_str(),UIPos(x,y),size*scaleUI,scaleUI,paper);
+}
+
+void Connect()
+{
+    auto split=address.find(':');
+    auto port=split==std::string::npos?snow::net::defaultPort:snow::net::ParsePort(address.substr(split+1));
+    page=Page::Server;
+    notice.clear();
+    if (!client.Connect(address.substr(0,split).c_str(),port)) { notice=client.Error(); }
+}
+
+// 单行输入，退格按 UTF-8 字符删除。中文昵称也可以直接从输入法粘贴。
+void ReadInput(std::string& value,bool server)
+{
+    bool ctrl=IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
+    if (IsKeyPressed(KEY_DELETE)) { value.clear(); }
+    if (!value.empty() && (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)))
+    {
+        size_t last=value.size()-1;
+        while (last && (value[last]&0xc0)==0x80) { --last; }
+        value.resize(last);
+    }
+    auto append=[&](int ch)
+    {
+        if (ch<32 || ch==127 || ch>0x10ffff) { return; }
+        if (server && (value.size()>=21 || !((ch>='0' && ch<='9') || ch=='.' || ch==':'))) { return; }
+        if (!server && GetCodepointCount(value.c_str())>=12) { return; }
+        int length=0;
+        const char* bytes=CodepointToUTF8(ch,&length);
+        value.append(bytes,length);
+    };
+    if (ctrl && IsKeyPressed(KEY_V))
+    {
+        const char* p=GetClipboardText();
+        if (p && *p)
+        {
+            value.clear();
+            for (int i=0;*p && i<64;i++)
+            {
+                int bytes=0;
+                append(GetCodepointNext(p,&bytes));
+                p+=bytes;
+            }
+        }
+    }
+    for (int ch=GetCharPressed();ch;ch=GetCharPressed()) { if (!ctrl) { append(ch); } }
+}
+
+bool Full(int choice)
+{
+    const auto& list=client.Rooms()[choice];
+    return room>=int(list.size()) || list[room].players>=list[room].capacity;
+}
+
+void DrawRooms(int choice)
+{
+    const auto& list=client.Rooms()[choice];
+    int pages=std::max(1,(int(list.size())+roomsPerPage-1)/roomsPerPage);
+    roomPage=std::clamp(roomPage-int(GetMouseWheelMove()),0,pages-1);
+    if (Button(70,56,148,48,"返回选山") || IsKeyPressed(KEY_ESCAPE))
+    {
+        page=Page::Mountains;
+        return;
+    }
+    Label(255,37,routes[choice].name,42);
+    Label(258,92,TextFormat("多人模式    /    %s",MountainPopulation(choice)),20,teal);
+    Label(70,138,notice.empty()?"选择房间，准备完成后加入":notice.c_str(),20,notice.empty()?paper:gold);
+    const int first=roomPage*roomsPerPage;
+    for (int i=0;i<roomsPerPage && first+i<int(list.size());++i)
+    {
+        const auto info=list[first+i];
+        bool full=info.players>=info.capacity;
+        float x=70.f+289*(i%4),y=181.f+84*(i/4);
+        Rectangle card=RectUI(x,y,273,72);
+        bool hover=!full && UIHit(card);
+        Color tint=full?muted:info.players?gold:teal;
+        Tile(x,y,273,72);
+        if (hover) { DrawRectangleRoundedLinesEx(card,.12f,8,2*scaleUI,paper); }
+        Label(x+16,y+10,TextFormat("%02d 号房",first+i+1),23,full?muted:paper);
+        Label(x+16,y+40,full?"已满":info.players?"攀登中":"空闲",16,tint);
+        CenterText(x+205,y+14,TextFormat("%d / %d",info.players,info.capacity),21,tint);
+        Box(x+156,y+47,98,4,panel);
+        if (info.players) { Box(x+156,y+47,98.f*info.players/info.capacity,4,tint); }
+        if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+        {
+            uiClick.store(true);
+            room=first+i;
+            page=Page::Name;
+            notice.clear();
+        }
+    }
+    if (pages>1)
+    {
+        if (Button(416,623,128,46,"上一页",false,roomPage>0)) { --roomPage; }
+        CenterText(640,633,TextFormat("%d / %d",roomPage+1,pages),22,paper);
+        if (Button(736,623,128,46,"下一页",false,roomPage+1<pages)) { ++roomPage; }
+    }
+    else { CenterText(640,638,"人数实时更新    /    仅同一座山的同一房间内可见彼此名单",18,muted); }
+}
+
+void DrawKit(int choice)
+{
+    if (Button(70,54,148,48,"返回上步") || IsKeyPressed(KEY_ESCAPE)) { page=Page::Name; return; }
+    Label(252,37,"出发背包",40);
+    Label(255,88,TextFormat("%s    /    %02d 号房",routes[choice].name,room+1),20,teal);
+    PrepareNames(nickname);
+    DrawName(563,57,nickname,24);
+    Label(70,139,"物资免费，携带不计负重。停下即可恢复体力。",20,muted);
+    const auto& info=client.Rooms()[choice][room];
+    CenterText(1050,615,TextFormat("房间人数   %d / %d",info.players,info.capacity),20,teal);
+    for (int i=0;i<6;i++)
+    {
+        float x=70.f+388*(i%3),y=180.f+184*(i/3);
+        int& count=onlinePack[i];
+        Tile(x,y,364,166);
+        Color tint=count?accents[i]:muted;
+        ShopIcon(i,x+23,y+23,49,tint);
+        Label(x+93,y+18,supplies[i],26,tint);
+        Label(x+93,y+55,onlineEffects[i],17,paper);
+        Box(x+22,y+87,320,1,Fade(muted,.3f));
+        if (i<3)
+        {
+            if (Button(x+22,y+102,64,44,"-",false,count>0)) { --count; }
+            CenterText(x+182,y+112,TextFormat("携带  %d",count),20,tint);
+            if (Button(x+278,y+102,64,44,"+",false,count<limit[i])) { ++count; }
+        }
+        else if (Button(x+22,y+102,320,44,count?"已携带":"携带",count!=0)) { count=1-count; }
+    }
+    if (Button(70,600,157,51,"全部携带")) { std::copy_n(limit,6,onlinePack); }
+    if (Button(241,600,128,51,"清空")) { std::fill_n(onlinePack,6,0); }
+    bool full=Full(choice);
+    CenterText(640,550,full?"房间已满，请更换房间":"本局不消耗单机物资，不记录单机进度",18,full?gold:muted);
+    if (Button(466,590,348,68,full?"更换房间":"准备好并加入",true))
+    {
+        if (full) { page=Page::Rooms; }
+        else if (!client.Join(choice,room,nickname)) { notice=client.Error(); }
+    }
+}
+}
+
+void OpenMultiplayer(int choice)
+{
+    singleChoice=choice;
+    multiplayer=true;
+    SetWindowState(FLAG_WINDOW_ALWAYS_RUN);
+    LoadOnlineFont();
+    std::copy_n(limit,6,onlinePack);
+    Connect();
+}
+
+void ExitMultiplayer(int& choice)
+{
+    client.Disconnect();
+    ClearWindowState(FLAG_WINDOW_ALWAYS_RUN);
+    nickname.clear();
+    multiplayer=false;
+    choice=singleChoice;
+}
+
+void ShutdownMultiplayer()
+{
+    client.Disconnect();
+    PrepareNames("");
+    if (soloFont.texture.id)
+    {
+        Font old=uiFont;
+        UseFont(soloFont);
+        soloFont={};
+        UnloadFont(old);
+    }
+    if (fontBytes) { UnloadFileData(fontBytes); fontBytes=nullptr; }
+}
+
+bool UpdateMultiplayer()
+{
+    if (!multiplayer)
+    {
+        // 上一帧已提交完毕，此时才能释放多人菜单用过的字体。
+        if (fontBytes) { ShutdownMultiplayer(); }
+        return true;
+    }
+    auto before=client.Status();
+    client.Update();
+    if (before==State::Connecting && client.Status()==State::Lobby) { page=Page::Mountains; }
+    // 只在拒绝回包到达时退回列表。下次选房仍可使用原来的配装。
+    if (before==State::Joining && client.Status()==State::Lobby)
+    {
+        notice=client.Error();
+        page=Page::Rooms;
+    }
+    if (client.Status()==State::Offline && page!=Page::Server)
+    {
+        notice=client.Error();
+        page=Page::Server;
+    }
+    return screen==Menu || client.Status()==State::InRoom;
+}
+
+bool LoadOnlineMountain(MountainScene& world,int choice)
+{
+    if (client.Status()!=State::InRoom || client.Mountain()!=choice) { return false; }
+    bool loaded=false;
+    {
+        // 场景加载会阻塞主循环。只在此期间由后台线程独占 ENet，返回菜单前已停止。
+        std::jthread keepAlive([](std::stop_token stop)
+        {
+            while (!stop.stop_requested())
+            {
+                client.Update();
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+        });
+        loaded=world.Load(choice);
+    }
+    return loaded && client.Status()==State::InRoom;
+}
+
+void LeaveOnlineRoom(bool loadFailed)
+{
+    if (client.Status()==State::InRoom) { client.Leave(); }
+    if (client.Status()==State::Offline)
+    {
+        page=Page::Server;
+        notice=client.Error();
+        return;
+    }
+    page=Page::Rooms;
+    notice=loadFailed?"场景加载失败，已退出房间":"";
+}
+
+bool PickingOnlineMountain() { return page==Page::Mountains; }
+
+void EditServer()
+{
+    client.Disconnect();
+    page=Page::Server;
+    notice.clear();
+}
+
+void BrowseRooms()
+{
+    roomPage=0;
+    page=Page::Rooms;
+    notice.clear();
+}
+
+const char* MountainPopulation(int id)
+{
+    return TextFormat("%d 间房    %d 人在线",int(client.Rooms()[id].size()),client.Population()[id]);
+}
+
+bool DrawOnlineMenu(int& choice)
+{
+    DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{7,19,31,115});
+    auto state=client.Status();
+    if (state==State::Joining || state==State::Leaving || state==State::Connecting)
+    {
+        Tile(376,232,528,220);
+        CenterText(640,278,state==State::Connecting?"正在连接服务器":state==State::Joining?"正在加入房间":"正在离开房间",30,paper);
+        CenterText(640,328,address.c_str(),19,teal);
+        if (Button(531,373,218,49,state==State::Connecting?"更换服务器":"取消连接") || IsKeyPressed(KEY_ESCAPE))
+        {
+            EditServer();
+        }
+        return false;
+    }
+    // 只有收到服务器的同房名单才开始加载，准备页不占用房间名额。
+    if (state==State::InRoom)
+    {
+        memberPage=0;
+        CenterText(640,330,TextFormat("已加入   %s    /    %02d 号房",routes[choice].name,room+1),28,teal);
+        return true;
+    }
+    if (page==Page::Rooms) { DrawRooms(choice); return false; }
+    if (page==Page::Kit) { DrawKit(choice); return false; }
+
+    bool server=page==Page::Server;
+    std::string& field=server?address:nickname;
+    ReadInput(field,server);
+    Tile(333,156,614,395);
+    Label(378,194,server?"多人服务器":TextFormat("%s    /    %02d 号房",routes[choice].name,room+1),32);
+    Label(380,252,server?"IPv4 地址和端口":"本次昵称    /    1 至 12 个字符",19,teal);
+    Box(378,289,519,65,panel);
+    if (server) { Label(395,307,field.c_str(),25); }
+    else { PrepareNames(nickname); DrawName(395,307,nickname,25); }
+    if (int(GetTime()*2)%2==0)
+    {
+        Font font=server || !nameFont.texture.id?uiFont:nameFont;
+        Box(398+MeasureTextEx(font,field.c_str(),25,1).x,306,2,28,teal);
+    }
+    if (Button(812,299,75,44,"清空")) { field.clear(); }
+    const char* hint="直接输入或按 Ctrl + V 粘贴";
+    if (server && !client.Error().empty()) { hint=client.Error().c_str(); }
+    if (server && !notice.empty()) { hint=notice.c_str(); }
+    if (!server && !field.empty() && !snow::net::ValidNickname(field)) { hint="昵称无效"; }
+    if (!server && Full(choice)) { hint="房间已满，请更换房间"; }
+    Label(380,371,hint,18,muted);
+    if (Button(378,443,174,55,server?"单人模式":"更换房间") || IsKeyPressed(KEY_ESCAPE))
+    {
+        if (server) { ExitMultiplayer(choice); }
+        else { page=Page::Rooms; }
+        return false;
+    }
+    bool valid=server?!address.empty():!Full(choice) && snow::net::ValidNickname(nickname);
+    if (Button(568,443,329,55,server?"连接服务器":"选择物资",true,valid) || (valid && IsKeyPressed(KEY_ENTER)))
+    {
+        if (server) { Connect(); }
+        else { page=Page::Kit; }
+    }
+    return false;
+}
+
+void DrawRoomStatus(float x,float y)
+{
+    Tile(x,y,274,66);
+    Label(x+15,y+9,TextFormat("%02d 号房     %d / %d 人",client.Room()+1,int(client.Players().size()),
+        client.Rooms()[client.Mountain()][client.Room()].capacity),19,teal);
+    Label(x+15,y+37,"Esc  同房名单      J  相册",16,paper);
+}
+
+ClimbAction DrawRoomPanel(bool result)
+{
+    const auto& members=client.Players();
+    const int pages=std::max(1,(int(members.size())+membersPerPage-1)/membersPerPage);
+    memberPage=std::clamp(memberPage,0,pages-1);
+    Tile(338,78,604,556);
+    CenterText(640,108,result?run.outcome:"同房登山者",33,gold);
+    CenterText(640,163,TextFormat("%s   /   %02d 号房   /   %d 人在线",routes[client.Mountain()].name,
+        client.Room()+1,int(members.size())),21,teal);
+    CenterText(640,201,TextFormat("海拔 %.0f m     用时 %02d:%02d",run.alt,int(run.seconds)/60,int(run.seconds)%60),17,muted);
+    int first=memberPage*membersPerPage,end=std::min(first+membersPerPage,int(members.size()));
+    std::string names;
+    for (int i=first;i<end;++i) { names+=members[i].name; }
+    PrepareNames(names);
+    for (int i=first;i<end;++i)
+    {
+        float y=244.f+38*(i-first);
+        bool self=members[i].id==client.Self();
+        Box(384,y,512,35,self?panel:ink);
+        Label(401,y+7,TextFormat("%02d",i+1),18,muted);
+        DrawName(464,y+6,members[i].name,20);
+        if (self) { Label(832,y+7,"自己",17,teal); }
+    }
+    if (pages>1)
+    {
+        if (Button(389,482,109,36,"上一页",false,memberPage>0)) { --memberPage; }
+        CenterText(640,490,TextFormat("%d / %d",memberPage+1,pages),18,paper);
+        if (Button(782,482,109,36,"下一页",false,memberPage+1<pages)) { ++memberPage; }
+    }
+    if (Button(379,544,169,52,"退出房间")) { return ClimbAction::ReturnToMenu; }
+    if (!result && Button(560,544,125,52,"设置")) { OpenSettings(); }
+    if (Button(697,544,204,52,result?"再次攀登":"继续攀登",true)) { return result?ClimbAction::Retry:ClimbAction::Resume; }
+    return ClimbAction::Idle;
+}

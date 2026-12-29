@@ -34,11 +34,16 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\main.cpp" />
+    <ClCompile Include="src\RoomConfig.cpp" />
     <ClCompile Include="src\RoomServer.cpp" />
   </ItemGroup>
   <ItemGroup>
     <None Include="README.md" />
+    <None Include="rooms.ini" />
     <None Include="CMakeLists.txt" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Target Name="CopyRoomConfig" AfterTargets="Build" Inputs="$(ProjectDir)rooms.ini" Outputs="$(OutDir)rooms.ini">
+    <Copy SourceFiles="$(ProjectDir)rooms.ini" DestinationFolder="$(OutDir)" />
+  </Target>
 </Project>

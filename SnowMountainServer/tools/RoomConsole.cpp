@@ -15,10 +15,13 @@ static int Run(const std::vector<std::string>& args)
 {
     const char* ip=args.size()>1?args[1].c_str():"127.0.0.1";
     auto port=args.size()>2?ParsePort(args[2]):defaultPort;
-    int room=args.size()==5?ParsePort(args[3]):0;
-    if (!port || args.size()==4 || args.size()>5 || (args.size()==5 && (room<1 || room>roomCount)))
+    // 旧格式“山脉 昵称”仍进入 01 号房。只指定山脉时持续查看该山的房间列表。
+    // int room=args.size()==5?ParsePort(args[3]):0;
+    int mountain=args.size()>=4?ParsePort(args[3]):0;
+    int room=args.size()==6?ParsePort(args[4]):1;
+    if (!port || args.size()>6 || (args.size()>=4 && (mountain<1 || mountain>mountainCount)) || !room)
     {
-        std::fprintf(stderr,"用法：SnowMountainRoomConsole [IPv4] [端口] [山脉编号 1-5 昵称]\n");
+        std::fprintf(stderr,"用法：SnowMountainRoomConsole [IPv4] [端口] [山脉编号 1-5] [房间编号 昵称]\n");
         return 1;
     }
     std::signal(SIGINT,[](int){ stopping=1; });
@@ -28,21 +31,38 @@ static int Run(const std::vector<std::string>& args)
     if (!client.Connect(ip,port)) { std::fprintf(stderr,"%s\n",client.Error().c_str()); return 1; }
     State previous=State::Offline;
     Counts counts{};
+    RoomList list;
     std::vector<Member> members;
     while (!stopping)
     {
         client.Update();
         if (!client.Error().empty()) { std::fprintf(stderr,"%s\n",client.Error().c_str()); return 1; }
         auto state=client.Status();
-        if (state==State::Lobby && (previous!=state || counts!=client.Population()))
+        if (state==State::Lobby && !mountain && (previous!=state || counts!=client.Population()))
         {
             counts=client.Population();
-            for (int i=0;i<roomCount;++i)
+            for (int i=0;i<mountainCount;++i)
             {
-                std::printf("%d %s %d/%d    ",i+1,mountains[i],counts[i],roomCapacity);
+                const auto& rooms=client.Rooms()[i];
+                int seats=0;
+                for (const auto& info:rooms) { seats+=info.capacity; }
+                std::printf("%d %s  %zu 间房  %d/%d\n",i+1,mountains[i],rooms.size(),counts[i],seats);
             }
             std::printf("\n");
-            if (room && !client.Join(room-1,args[4]))
+        }
+        else if (state==State::Lobby && mountain && list!=client.Rooms()[mountain-1])
+        {
+            // 房间间转移不一定改变本山总人数，因此比较每间房的状态。
+            list=client.Rooms()[mountain-1];
+            std::printf("%s  共 %zu 间房\n",mountains[mountain-1],list.size());
+            for (std::size_t i=0;i<list.size();++i)
+            {
+                const auto& info=list[i];
+                const char* status=info.players==info.capacity?"已满":info.players?"可加入":"空闲";
+                std::printf("  %02zu 号房  %d/%d  %s\n",i+1,info.players,info.capacity,status);
+            }
+            // 旧版 client.Join(room-1,args[4]) 仅传山脉编号。
+            if (args.size()>=5 && !client.Join(mountain-1,room-1,args.back()))
             {
                 std::fprintf(stderr,"%s\n",client.Error().c_str());
                 return 1;
@@ -51,7 +71,8 @@ static int Run(const std::vector<std::string>& args)
         if (state==State::InRoom && members!=client.Players())
         {
             members=client.Players();
-            std::printf("%s  %zu/%d\n",mountains[client.Room()],members.size(),roomCapacity);
+            const auto& info=client.Rooms()[client.Mountain()][client.Room()];
+            std::printf("%s %02d 号房  %zu/%d\n",mountains[client.Mountain()],client.Room()+1,members.size(),info.capacity);
             for (const auto& player:members)
             {
                 std::printf("  #%u %s%s\n",player.id,player.name.c_str(),player.id==client.Self()?" (我)":"");

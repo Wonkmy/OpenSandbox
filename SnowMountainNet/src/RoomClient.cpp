@@ -7,7 +7,8 @@ void RoomClient::Disconnect()
 {
     network.Close();
     state=State::Offline;
-    counts={};
+    rooms={};
+    mountain=lobby;
     room=lobby;
     self=0;
     members.clear();
@@ -37,15 +38,33 @@ bool RoomClient::Connect(const char* ip,std::uint16_t port)
     return true;
 }
 
-bool RoomClient::Join(int target,std::string_view nickname)
+Counts RoomClient::Population() const
+{
+    Counts counts{};
+    for (int i=0;i<mountainCount;++i)
+    {
+        for (const auto& info:rooms[i]) { counts[i]+=info.players; }
+    }
+    return counts;
+}
+
+bool RoomClient::Join(int targetMountain,int targetRoom,std::string_view nickname)
 {
     if (state!=State::Lobby) { return false; }
-    if (target<0 || target>=roomCount) { error="山脉不存在"; return false; }
+    // 旧版仅检查 target<roomCount。现在按所选山脉实际下发的数量检查房号。
+    if (targetMountain<0 || targetMountain>=mountainCount) { error="山脉不存在"; return false; }
+    if (targetRoom<0 || targetRoom>=static_cast<int>(rooms[targetMountain].size()))
+    {
+        error="该山脉没有此房间";
+        return false;
+    }
     if (!ValidNickname(nickname)) { error="请输入 1 到 12 个有效字符作为昵称"; return false; }
     Message msg{Op::Join};
-    msg.room=static_cast<std::uint8_t>(target);
+    msg.mountain=static_cast<std::uint8_t>(targetMountain);
+    msg.room=static_cast<std::uint8_t>(targetRoom);
     msg.name=nickname;
     if (!network.Send(0,Encode(msg))) { return Fail("进房申请发送失败"); }
+    mountain=msg.mountain;
     room=msg.room;
     WaitForReply(State::Joining);
     return true;
@@ -67,10 +86,12 @@ bool RoomClient::Receive(const Bytes& bytes)
     {
         // 申请尚未确认时可能先收到旧的大厅人数，不能把它误认为进房成功。
         if (state==State::InRoom) { return false; }
-        counts=msg.counts;
+        if (state==State::Joining && room>=msg.rooms[mountain].size()) { return false; }
+        rooms=std::move(msg.rooms);
         if (state!=State::Joining)
         {
             state=State::Lobby;
+            mountain=lobby;
             room=lobby;
             members.clear();
             self=0;
@@ -80,17 +101,19 @@ bool RoomClient::Receive(const Bytes& bytes)
     if (msg.op==Op::Rejected && state==State::Joining)
     {
         state=State::Lobby;
+        mountain=lobby;
         room=lobby;
-        error=msg.reason==Rejection::Full?"房间已满，请选择其他山脉":
-              msg.reason==Rejection::BadName?"昵称无效":"山脉不存在";
+        error=msg.reason==Rejection::Full?"房间已满，请选择其他房间":
+              msg.reason==Rejection::BadName?"昵称无效":"山脉或房间不存在";
         return true;
     }
-    if (msg.op!=Op::Roster || msg.room!=room || (self && self!=msg.self)) { return false; }
+    if (msg.op!=Op::Roster || msg.mountain!=mountain || msg.room!=room || (self && self!=msg.self)) { return false; }
+    if (room>=rooms[mountain].size() || msg.members.size()>rooms[mountain][room].capacity) { return false; }
     if (state==State::Leaving) { return true; }
     if (state!=State::Joining && state!=State::InRoom) { return false; }
     self=msg.self;
     members=std::move(msg.members);
-    counts[room]=static_cast<std::uint8_t>(members.size());
+    rooms[mountain][room].players=static_cast<std::uint8_t>(members.size());
     state=State::InRoom;
     return true;
 }

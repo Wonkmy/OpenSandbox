@@ -63,6 +63,9 @@
     <ClCompile Include="SnowMountain\src\MountainScene.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
+    <ClCompile Include="SnowMountain\src\Multiplayer.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
     <ClCompile Include="SnowMountain\src\MountainUI.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
@@ -135,6 +138,9 @@
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="SnowMountain\include\MountainScene.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="SnowMountain\include\Multiplayer.h">
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="SnowMountain\include\MountainUI.h">

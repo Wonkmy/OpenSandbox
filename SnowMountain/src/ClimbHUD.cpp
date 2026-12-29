@@ -1,5 +1,6 @@
 #include "ClimbHUD.h"
 #include "Climb.h"
+#include "Multiplayer.h"
 #include "MountainUI.h"
 #include "Progression.h"
 #include "Settings.h"
@@ -20,7 +21,7 @@ int DrawMarkers(float x,float z)
     markPage=std::min(markPage,pages-1);
     Label(266,118,TextFormat("%s   /   我的标记",routes[mountain].name),28,paper);
     Label(835,124,TextFormat("当前体力  %.1f",run.energy),20,teal);
-    Label(266,163,run.trial?"试玩标记仅本局有效。传送仍会消耗体力，退出后清除。":
+    Label(266,163,multiplayer?"标记仅自己可见，退出房间后清除。传送消耗体力。":run.trial?"试玩标记仅本局有效。传送仍会消耗体力，退出后清除。":
         "传送消耗受距离、海拔、高差和负重影响。传送后不计徒步纪录，登顶奖励按步行距离计算。",16,muted);
     if (!count) { CenterText(640,346,"还没有标记。攀登时按 F 保存当前位置。",22,muted); }
     for (int j=0;j<5;j++)
@@ -43,7 +44,7 @@ int DrawMarkers(float x,float z)
         if (Button(906,y+8,96,42,"删除"))
         {
             list.erase(list.begin()+i);
-            if (!run.trial && !SaveProgress()) { list.insert(list.begin()+i,p); NotifyClimb("保存失败"); return -2; }
+            if (!multiplayer && !run.trial && !SaveProgress()) { list.insert(list.begin()+i,p); NotifyClimb("保存失败"); return -2; }
             break;
         }
     }
@@ -432,25 +433,26 @@ void DrawClimbHUD(float z,float x,Vector3 forward,int weatherIcon,const char* sk
     int minute=int(GameHour()*60)%1440;
     bool night=minute<360 || minute>=1080;
     SymbolUI(ClockIcon,right-179,weatherY+62,18,muted);
-    Label(right-151,weatherY+61,TextFormat("%02d:%02d   %s",minute/60,minute%60,night?"夜间降温":"白天"),17,night?teal:paper);
+    Label(right-151,weatherY+61,TextFormat("%02d:%02d   %s",minute/60,minute%60,night?(multiplayer?"夜间":"夜间降温"):"白天"),17,night?teal:paper);
 
     // 状态条只读，低体力和低体温时转为橙红色。
-    Tile(left,bottom-170,279,170);
+    float lift=multiplayer?39.f:0.f;
+    Tile(left,bottom-170+lift,279,170-lift);
     if (run.resting || (run.recovery>0 && run.energy<100))
     {
-        Label(left+17,bottom-157,run.energy>=100?"体力已满":
+        Label(left+17,bottom-157+lift,run.energy>=100?"体力已满":
             TextFormat("%s  +%.1f / 秒",run.resting?"休息恢复":"原地恢复",run.recovery),17,teal);
     }
     else
     {
         // 快跑的读数也按基础步行速度换算，随起步和低体力减速同步变化。
         float speed=run.pace*Lerp(walkSpeed,sprintSpeed,run.sprint)/walkSpeed;
-        Label(left+17,bottom-157,TextFormat("%s %.0f%%    体力 -%.2f / 米",run.sprint>0?"快跑":"步速",speed*100,run.cost),
+        Label(left+17,bottom-157+lift,TextFormat("%s %.0f%%    体力 -%.2f / 米",run.sprint>0?"快跑":"步速",speed*100,run.cost),
             17,run.pace<.75f?gold:paper);
     }
-    for (int i=0;i<2;i++)
+    for (int i=0;i<(multiplayer?1:2);i++)
     {
-        float y=bottom-122+39*i;
+        float y=bottom-122+lift+39*i;
         float t=i?Clamp((run.temp-32)/5,0,1):run.energy/100;
         Color c=(i?run.temp<34:run.energy<22)?Color{255,119,79,255}:i?accents[1]:teal;
         SymbolUI(i?TempIcon:BoltIcon,left+12,y,26,c);
@@ -461,7 +463,7 @@ void DrawClimbHUD(float z,float x,Vector3 forward,int weatherIcon,const char* sk
     }
     Box(left+16,bottom-43,247,1,{111,146,167,100});
     SymbolUI(BagIcon,left+16,bottom-33,21,muted);
-    Label(left+44,bottom-32,TextFormat("%.2f kg",Weight(run.items)),17,paper);
+    Label(left+44,bottom-32,multiplayer?"免费物资":TextFormat("%.2f kg",Weight(run.items)),17,paper);
     SymbolUI(ClockIcon,left+151,bottom-33,20,muted);
     Label(left+180,bottom-32,TextFormat("%02d:%02d",int(run.seconds)/60,int(run.seconds)%60),17,paper);
 
@@ -478,9 +480,13 @@ void DrawClimbHUD(float z,float x,Vector3 forward,int weatherIcon,const char* sk
         Color lampColor=run.battery<=30?accents[2]:run.lampOn?gold:muted;
         Tile(bx,by,151,35);
         Label(bx+9,by+5,run.lampOn?"L  头灯 开":"L  头灯 关",16,lampColor);
-        CenterText(bx+118,by+5,TextFormat("%.0f%%",ceilf(run.battery*100/LampCapacity())),16,lampColor);
-        Box(bx+9,by+26,133,3,panel);
-        if (run.battery>0) { Box(bx+9,by+26,133*run.battery/LampCapacity(),3,lampColor); }
+        if (multiplayer) { CenterText(bx+118,by+6,"常供电",15,lampColor); }
+        else
+        {
+            CenterText(bx+118,by+5,TextFormat("%.0f%%",ceilf(run.battery*100/LampCapacity())),16,lampColor);
+            Box(bx+9,by+26,133,3,panel);
+            if (run.battery>0) { Box(bx+9,by+26,133*run.battery/LampCapacity(),3,lampColor); }
+        }
     }
     Tile(right-119,bottom-137,119,35);
     SymbolUI(BagIcon,right-108,bottom-131,22,gold);
@@ -500,10 +506,13 @@ void DrawClimbHUD(float z,float x,Vector3 forward,int weatherIcon,const char* sk
         SymbolUI(i,sx+22,sy+31,34,c);
         CenterText(sx+39,sy+71,supplies[i],16,present?paper:muted);
     }
-    Tile(538,bottom-49,204,49);
-    Box(552,bottom-38,55,27,gold);
-    CenterText(579,bottom-34,KeyLabel(settings.keys[5]),16,ink);
-    Label(624,bottom-35,run.resting?"继续攀登":"原地休息",18,paper);
+    if (!multiplayer)
+    {
+        Tile(538,bottom-49,204,49);
+        Box(552,bottom-38,55,27,gold);
+        CenterText(579,bottom-34,KeyLabel(settings.keys[5]),16,ink);
+        Label(624,bottom-35,run.resting?"继续攀登":"原地休息",18,paper);
+    }
     if (settings.tips && (run.seconds<10 || !locked))
     {
         Tile(412,bottom-91,456,34);
@@ -528,9 +537,10 @@ void DrawClimbHUD(float z,float x,Vector3 forward,int weatherIcon,const char* sk
         if (run.camping && !run.warm && run.temp>=34) { detail="帐篷挡风，体温缓慢下降"; }
         CenterText(640,cy+5,detail,22,paper);
     }
+    else if (multiplayer && run.warm) { tip=TextFormat("火堆附近恢复加快  %.0f 秒",ceilf(run.fuel)); }
     else if (run.warm) { tip=TextFormat("体温恢复   火堆取暖  %.0f 秒",ceilf(run.fuel)); }
     else if (run.temp<34) { tip="体温过低   喝热饮或生火取暖"; }
-    else if (run.energy<22 && !run.resting) { tip="体力不足   休息或吃能量棒"; }
+    else if (run.energy<22 && !run.resting) { tip=multiplayer?"体力不足   停下恢复或补充能量":"体力不足   休息或吃能量棒"; }
     // else if (z<=WorldZ(-106)+3 && fabsf(x-Trail(WorldZ(-106)))>=2.8f) { tip="靠近橙色峰旗完成登顶"; }
     if (run.falling) { tip="正在滑落！"; }
     if (tip)

@@ -1,5 +1,6 @@
 #include "MountainScene.h"
 #include "Biomes.h"
+#include "Multiplayer.h"
 #include "Climb.h"
 #include "ClimbHUD.h"
 #include "Expedition.h"
@@ -556,7 +557,7 @@ bool MountainScene::BuildMountain(const char* title,int begin,int end)
     }
 #endif
     // 玩家标记可能在两次进山之间变化，不从场景缓存恢复。
-    if (MountainUnlocked(mountain)) { AdjustMarkers(); }
+    if (!multiplayer && MountainUnlocked(mountain)) { AdjustMarkers(); }
     UploadLandscape(buffers);
     progress(83);
 #ifndef SNOW_TERRAIN_BAKER

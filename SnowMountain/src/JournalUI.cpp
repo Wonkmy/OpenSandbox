@@ -1,5 +1,6 @@
 #include "JournalUI.h"
 #include "Climb.h"
+#include "Multiplayer.h"
 #include "ResourcePack.h"
 #include "Expedition.h"
 #include "Landscape.h"
@@ -89,10 +90,10 @@ static void ReadAlbum(int selected)
     albumLoaded=true;
     for (auto& list:pages) { list.clear(); }
     // if (DirectoryExists(SNOW_SAVE("FieldJournal")))  // 沿用拍摄时的目录。
-    if (DirectoryExists(photoDirectory))
+    if (DirectoryExists(PhotoFolder()))
     {
         // auto files=LoadDirectoryFilesEx(SNOW_SAVE("FieldJournal"),".png",false);
-        auto files=LoadDirectoryFilesEx(photoDirectory,".png",false);
+        auto files=LoadDirectoryFilesEx(PhotoFolder(),".png",false);
         for (unsigned i=0;i<files.count;i++)
         {
             int topic=-1,id=-1;
@@ -150,7 +151,7 @@ static void DrawAlbum(int id)
         Box(x,y,w,51,i==albumTopic?gold:over?Color{51,78,98,255}:panel);
         CenterText(x+w*.5f,y+9,subjects[i],17,i==albumTopic?ink:found?paper:muted);
         const char* state=found?TextFormat("%d 张",int(pages[i].size())):"未收录";
-        if (!found && localAlbum && !run.trial && MountainUnlocked(id) && PhotoPay(id,i)>0)
+        if (!multiplayer && !found && localAlbum && !run.trial && MountainUnlocked(id) && PhotoPay(id,i)>0)
         {
             state=TextFormat("首次收录 +%d 金币",PhotoPay(id,i));
         }
@@ -194,7 +195,7 @@ static void DrawAlbum(int id)
 #else
     const char* photoNote="照片保存在程序旁的 FieldJournal 目录，重试和下山均保留。";
 #endif
-    Label(166,614,run.trial?"试玩可以拍照和识别物种，照片不会保存到图鉴。":photoNote,16,muted);
+    Label(166,614,multiplayer?"多人照片仅保存在本机。":run.trial?"试玩可以拍照和识别物种，照片不会保存到图鉴。":photoNote,16,muted);
 }
 
 static void DrawJobs(int id,bool active)
@@ -290,6 +291,16 @@ bool DrawJournal(int id,bool active)
 {
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{4,13,23,164});
     Tile(128,65,1024,592);
+    if (multiplayer)
+    {
+        Label(165,95,"多人相册",32,paper);
+        DrawAlbum(id);
+        if (Button(929,588,185,45,"返回   Esc") || IsKeyPressed(KEY_ESCAPE))
+        {
+            rlDrawRenderBatchActive(); CloseAlbum(); return true;
+        }
+        return false;
+    }
     Label(165,95,"探险手记",32,paper);
     if (Button(384,88,163,46,"本山委托",!albumTab && !surveyTab)) { albumTab=surveyTab=false; }
     if (Button(558,88,163,46,"摄影图鉴",albumTab)) { albumTab=true; surveyTab=false; }
@@ -357,7 +368,8 @@ void DrawCameraReadout(Rectangle lcd,float zoom)
     DrawTextEx(uiFont,"AF",{lcd.x+25,lcd.y+16},26,1,paper);
     DrawRectangleRec({lcd.x+lcd.width-100,lcd.y+12,88,34},Fade(BLACK,.55f));
     DrawTextEx(uiFont,TextFormat("%.1fx",zoom),{lcd.x+lcd.width-88,lcd.y+16},26,1,paper);
-    const char* status=TextFormat("体力 %.0f    体温 %.1f°C    海拔 %.0f m",run.energy,run.temp,run.alt);
+    const char* status=multiplayer?TextFormat("体力 %.0f    海拔 %.0f m",run.energy,run.alt):
+        TextFormat("体力 %.0f    体温 %.1f°C    海拔 %.0f m",run.energy,run.temp,run.alt);
     float size=fminf(24,lcd.width*.92f/MeasureTextEx(uiFont,status,24,1).x*24);
     float width=MeasureTextEx(uiFont,status,size,1).x;
     DrawRectangleRec({lcd.x,lcd.y+lcd.height-40,lcd.width,40},Fade(BLACK,.53f));
@@ -385,7 +397,8 @@ void DrawFieldHUD(bool hud,bool handheld,float x,float z)
             DrawCircleV(center,2.f*scaleUI,paper);
             Tile(380,bottom-58,520,58);
             CenterText(640,bottom-49,TextFormat("%.1fx    滚轮变焦     鼠标左键拍摄     C 返回",trip.zoom),19,paper);
-            CenterText(640,bottom-23,TextFormat("体力 %.0f    体温 %.1f°C    海拔 %.0f m",run.energy,run.temp,run.alt),15,teal);
+            CenterText(640,bottom-23,multiplayer?TextFormat("体力 %.0f    海拔 %.0f m",run.energy,run.alt):
+                TextFormat("体力 %.0f    体温 %.1f°C    海拔 %.0f m",run.energy,run.temp,run.alt),15,teal);
             if (trip.flash>0) { DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),Fade(paper,trip.flash*1.8f)); }
         }
         if (trip.messageTime>0)
@@ -397,6 +410,16 @@ void DrawFieldHUD(bool hud,bool handheld,float x,float z)
     }
     if (!hud) { return; }
     float y=top+101;
+    if (multiplayer)
+    {
+        DrawRoomStatus(left,y);
+        if (trip.messageTime>0)
+        {
+            Tile(left,y+72,274,42);
+            CenterText(left+137,y+83,trip.message,15,teal);
+        }
+        return;
+    }
     Tile(left,y,274,trip.folded?36:107);
     Label(left+15,y+8,run.trial?"单次试玩    J  浏览委托":TextFormat("J  委托   %d / 4",run.jobsDone),17,teal);
     Label(left+197,y+9,trip.folded?"T 展开":"T 收起",15,muted);

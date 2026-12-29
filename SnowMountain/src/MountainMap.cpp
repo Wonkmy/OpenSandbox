@@ -1,5 +1,6 @@
 #include "MountainMap.h"
 #include "Climb.h"
+#include "Multiplayer.h"
 #include "ResourcePack.h"
 #include "ClimbSession.h"
 #include "Landscape.h"
@@ -60,7 +61,7 @@ void BeginMapExploration()
     fog.rows=int(ceilf(fog.region.height/fogCell));
     fog.revealed.assign(fog.cols*fog.rows,0);
     // 试玩没有存档路径，既不继承也不写入正式探索记录。
-    if (run.trial) { return; }
+    if (run.trial || multiplayer) { fog.path.clear(); return; }
     fog.path=TextFormat(SNOW_SAVE("exploration_%02d.bin"),mountain+1);
     fog.header=TextFormat("Map1 %d %d %d %d %d",int(fog.region.x),int(fog.region.y),fog.cols,fog.rows,fogCell);
     fog.nextSave=GetTime()+15;
@@ -496,7 +497,7 @@ bool DrawMountainMap(int id,const ClimbSession* play)
     {
         Label(738,357,"当前海拔",18,muted);
         Label(738,385,TextFormat("%.0f m",run.alt),28,gold);
-        Label(738,421,run.trial?"试玩探索仅本次有效":"峰顶方位请使用引导仪查看",16,muted);
+        Label(738,421,multiplayer?"探索仅本房间有效":run.trial?"试玩探索仅本次有效":"峰顶方位请使用引导仪查看",16,muted);
     }
     else
     {

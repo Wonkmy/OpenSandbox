@@ -42,5 +42,6 @@ bool CanCollect(int i);
 void UpdateField(float x,float z,float moved,float dt,bool locked,Vector3 forward);
 void DrawFind(float daylight,int& triangles);
 void ResolveEncounter(int option);
+const char* PhotoFolder();
 bool PhotoReady(bool wait=false);
 void Photograph(float x,float z);

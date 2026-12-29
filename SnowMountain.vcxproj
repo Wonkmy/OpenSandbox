@@ -32,14 +32,14 @@
     <ClCompile>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc11</LanguageStandard_C>
-      <AdditionalIncludeDirectories>$(ProjectDir)SnowMountain\include;$(ProjectDir);vendor\raylib\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)SnowMountain\include;$(ProjectDir)SnowMountainNet\include;$(ProjectDir);vendor\raylib\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalOptions>/utf-8 /bigobj %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
       <!-- 先解析 raylib 的 CloseWindow，避免链接到 user32 的同名函数。 -->
-      <AdditionalDependencies>$(ProjectDir)build\raylib-dev\$(Configuration)\raylib.lib;opengl32.lib;winmm.lib;gdi32.lib;user32.lib;shell32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>$(ProjectDir)build\raylib-dev\$(Configuration)\raylib.lib;$(ProjectDir)build\raylib-dev\$(Configuration)\SnowMountainServer\SnowMountainNet.lib;opengl32.lib;winmm.lib;ws2_32.lib;gdi32.lib;user32.lib;shell32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <!-- 仅本地调试构建可以落盘原始场景数据。Release 和独立打包脚本均不定义此宏。 -->
@@ -73,6 +73,7 @@
     <ClCompile Include="SnowMountain\src\MountainMap.cpp" />
     <ClCompile Include="SnowMountain\src\MountainScene.cpp" />
     <ClCompile Include="SnowMountain\src\MountainUI.cpp" />
+    <ClCompile Include="SnowMountain\src\Multiplayer.cpp" />
     <ClCompile Include="SnowMountain\src\RenderStats.cpp" />
     <ClCompile Include="SnowMountain\src\SceneBatch.cpp" />
     <ClCompile Include="SnowMountain\src\SceneRenderer.cpp" />
@@ -99,6 +100,7 @@
     <ClInclude Include="SnowMountain\include\MountainMap.h" />
     <ClInclude Include="SnowMountain\include\MountainScene.h" />
     <ClInclude Include="SnowMountain\include\MountainUI.h" />
+    <ClInclude Include="SnowMountain\include\Multiplayer.h" />
     <ClInclude Include="SnowMountain\include\RenderStats.h" />
     <ClInclude Include="SnowMountain\include\SceneBatch.h" />
     <ClInclude Include="SnowMountain\include\SceneRenderer.h" />
@@ -119,6 +121,10 @@
       <Project>{B2E34A9D-277B-45CA-81B2-CEBF3BD11DB6}</Project>
       <LinkLibraryDependencies>false</LinkLibraryDependencies>
     </ProjectReference>
+    <ProjectReference Include="SnowMountainNet\SnowMountainNet.vcxproj" Condition="'$(SnowTerrainBaker)'!='true'">
+      <Project>{7205B05C-5572-4E98-BF6B-96242CD48260}</Project>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ItemGroup>
@@ -127,6 +133,9 @@
     <SnowData Include="SnowMountain\Data\Mountains\**\*" Condition="'$(Configuration)'=='Debug'" />
     <TerrainModels Include="SnowMountain\Data\Mountains\*.obj" />
   </ItemGroup>
+  <Target Name="CopySnowNetLicense" AfterTargets="Build" Condition="'$(SnowTerrainBaker)'!='true'">
+    <Copy SourceFiles="vendor\enet\LICENSE" DestinationFiles="$(OutDir)enet-LICENSE.txt" SkipUnchangedFiles="true" />
+  </Target>
   <Target Name="CopySnowData" AfterTargets="Build" Condition="'$(Configuration)'=='Debug'">
     <Copy SourceFiles="@(SnowData)" DestinationFiles="@(SnowData->'$(OutDir)%(Identity)')" SkipUnchangedFiles="true" />
   </Target>

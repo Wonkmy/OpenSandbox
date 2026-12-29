@@ -1,4 +1,6 @@
 #include "Climb.h"
+#include "BaseShop.h"
+#include "Multiplayer.h"
 #include "ClimbSession.h"
 #include "Expedition.h"
 #include "JournalUI.h"
@@ -29,7 +31,7 @@ int main()
 #ifdef SNOW_PACKED_TERRAIN
     InitWindow(1280,720,"雪境之巅  |  SnowMountain");
 #else
-    InitWindow(1280,720,"雪境之巅  |  SnowMountain   ·   单机试玩版");
+    InitWindow(1280,720,"雪境之巅  |  SnowMountain   ·   试玩版");
 #endif
     SetExitKey(KEY_NULL);
     SetWindowMinSize(960,540);
@@ -87,6 +89,21 @@ int main()
 
     while (!WindowShouldClose() && !quitDemo)
     {
+        // 暂停、背包、相册和设置界面也持续收包，掉线统一释放本局资源。
+        if (!UpdateMultiplayer())
+        {
+            CloseAlbum(true);
+            settingsOpen=bagBinding=false;
+            play.HandleAction(ClimbAction::ReturnToMenu,choice);
+            continue;
+        }
+        // 最小化时只维持房间连接，避免在后台持续绘制山体。
+        if (multiplayer && IsWindowMinimized())
+        {
+            WaitTime(.03);
+            PollInputEvents();
+            continue;
+        }
         bool readyToShoot=PhotoReady();
         if (!settingsOpen && IsKeyPressed(KEY_F11))
         {
@@ -110,6 +127,7 @@ int main()
     }
 
     PhotoReady(true);
+    ShutdownMultiplayer();
     CloseAlbum(true);
     world.Release();
     UnloadMountainMaps();

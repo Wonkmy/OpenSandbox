@@ -1,5 +1,6 @@
 #include "MountainUI.h"
 #include "MountainMap.h"
+#include "Multiplayer.h"
 #include "Progression.h"
 #include "BaseShop.h"
 #include "Climb.h"
@@ -578,22 +579,49 @@ bool DrawMenu(int& choice)
     static int mapId=-1;
     // if (!MountainUnlocked(choice)) { choice=0; packing=false; } // 锁定山峰允许进入试玩准备页。
     if (choice<0 || choice>=5) { choice=0; packing=false; }
+    if (multiplayer && !PickingOnlineMountain())
+    {
+        mapId=-1;
+        return DrawOnlineMenu(choice);
+    }
     if (packing) { return DrawBaseShop(choice); }
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{7,19,31,115});
     int completed=0;
     // for (int t:bestTimes) { if (t>0) { completed++; } }
     for (bool done:reached) { if (done) { completed++; } }
     Label(70,39,"雪境之巅",52);
+    if (multiplayer) { Label(74,107,"S N O W   M O U N T A I N    /    多人模式",16,teal); }
+    else
+    {
 #ifdef SNOW_PACKED_TERRAIN
-    Label(74,107,"S N O W   M O U N T A I N    /    单人游戏",16,paper);
+        Label(74,107,"S N O W   M O U N T A I N    /    单人游戏",16,paper);
 #else
-    Label(74,107,"S N O W   M O U N T A I N    /    单人试玩版",16,paper);
+        Label(74,107,"S N O W   M O U N T A I N    /    单人试玩版",16,paper);
 #endif
+    }
     float badgeX=settings.showFPS && statsDocked?722.f:966.f;
-    Tile(badgeX,53,240,60);
-    SymbolUI(PeakIcon,badgeX+17,65,32,gold);
-    Label(badgeX+65,65,TextFormat("已登顶    %d / 5",completed),18);
-    for (int i=0;i<5;i++) { Box(badgeX+67+31*i,94,25,4,reached[i]?gold:muted); }
+    bool active=mapId<0 && !guide;
+    if (Button(365,56,154,55,"单人模式",!multiplayer,true,active) && multiplayer)
+    {
+        ExitMultiplayer(choice);
+        return false;
+    }
+    if (Button(529,56,154,55,"多人模式",multiplayer,true,active) && !multiplayer)
+    {
+        OpenMultiplayer(choice);
+        return false;
+    }
+    if (multiplayer)
+    {
+        if (Button(badgeX,56,240,55,"更换服务器",false,true,active)) { EditServer(); return false; }
+    }
+    else
+    {
+        Tile(badgeX,53,240,60);
+        SymbolUI(PeakIcon,badgeX+17,65,32,gold);
+        Label(badgeX+65,65,TextFormat("已登顶    %d / 5",completed),18);
+        for (int i=0;i<5;i++) { Box(badgeX+67+31*i,94,25,4,reached[i]?gold:muted); }
+    }
     if (guide) { DrawGuide(); return false; }
     for (int i=0;i<5;i++)
     {
@@ -626,7 +654,7 @@ bool DrawMenu(int& choice)
             GoldCoin(x+62,y+167,9);
             Label(x+80,y+157,TextFormat("%d  试玩一次",trialAreas[i].price),16,gold);
         }
-        else if (hasBestEnd[i])
+        else if (!multiplayer && hasBestEnd[i])
         {
             // 右上角留给地图，结局移至编号下方。
             // Box(x+106,y+21,84,23,ink);
@@ -635,7 +663,11 @@ bool DrawMenu(int& choice)
             CenterText(x+63,y+55,"BEST END",15,gold);
         }
         if (DrawMapBadge(i,x+120,y+26,mapId<0)) { mapId=i; }
-        else if (over && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) { choice=i; uiClick.store(true); }
+        else if (over && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+        {
+            choice=i; uiClick.store(true);
+            if (multiplayer) { BrowseRooms(); }
+        }
         Label(x+17,y+210,routes[i].name,28,selected?gold:locked?muted:paper);
         Label(x+125,y+216,TextFormat("%d m",routes[i].peak),17,paper);
         Label(x+19,y+246,routes[i].note,18,muted);
@@ -658,12 +690,25 @@ bool DrawMenu(int& choice)
             }
             continue;
         }
+        if (multiplayer)
+        {
+            CenterText(x+106,y+343,MountainPopulation(i),17,teal);
+            continue;
+        }
         SymbolUI(ClockIcon,x+18,y+342,20,reached[i]?teal:muted);
         Label(x+48,y+342,bestTimes[i]?TextFormat("徒步最佳  %02d:%02d",bestTimes[i]/60,bestTimes[i]%60):reached[i]?"已登顶":"尚未登顶",17,reached[i]?teal:muted);
     }
     if (mapId>=0)
     {
         if (DrawMountainMap(mapId)) { mapId=-1; }
+        return false;
+    }
+    if (multiplayer)
+    {
+        CenterText(640,568,"所有山脉均已开放    /    选择山脉查看房间",17,muted);
+        if (Button(70,608,180,52,"游戏设置")) { OpenSettings(); }
+        if (Button(469,596,342,67,TextFormat("查看房间    /    %s",routes[choice].name),true)) { BrowseRooms(); }
+        if (Button(1030,608,180,52,"退出联机") || IsKeyPressed(KEY_ESCAPE)) { ExitMultiplayer(choice); }
         return false;
     }
     if (!packing)
@@ -822,6 +867,7 @@ static int DrawResult()
 ClimbAction DrawPause()
 {
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{5,14,22,165});
+    if (multiplayer) { return DrawRoomPanel(false); }
     if (guide) { DrawGuide(); return ClimbAction::Idle; }
     Tile(380,91,520,538);
     CenterText(640,129,"攀登暂停",35,paper);
@@ -882,6 +928,7 @@ ClimbAction DrawPause()
 ClimbAction DrawResult()
 {
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{6,15,25,143});
+    if (multiplayer) { return DrawRoomPanel(true); }
     bool won=run.alt==routes[mountain].peak;
     // Color accent=won?gold:accents[2];
     bool all=run.jobsDone==4;
