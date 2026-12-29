@@ -1,0 +1,15 @@
+[
+  {
+    "Name": "SnowMountain 本机联调",
+    "Projects": [
+      {
+        "Path": "SnowMountainServer\\SnowMountainServer.vcxproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "SnowMountain.vcxproj",
+        "Action": "Start"
+      }
+    ]
+  }
+]

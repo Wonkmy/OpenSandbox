@@ -1,9 +1,10 @@
 # 雪境之巅 · 多人联机
 
-独立服务器在 [SnowMountainServer.sln](../SnowMountainServer.sln)，无需显卡、场景资源或数据库。游戏客户端在 [RaylibDemo.sln](../RaylibDemo.sln) 的 SnowMountain 项目。两端使用相同版本的网络协议，单机离线可玩。
+打开 [RaylibDemo.sln](../RaylibDemo.sln) 即可管理以下四个项目。服务器可独立构建和部署，无需显卡、场景资源或数据库。单机离线可玩。
 
 | 项目 | 用途 |
 | --- | --- |
+| SnowMountain | 游戏客户端，包含单人和多人模式。 |
 | SnowMountainServer | 独立控制台服务，负责连接、房间名额和成员变动。 |
 | [SnowMountainNet](../SnowMountainNet/) | 公用网络静态库。Transport 封装 ENet，RoomProtocol 定义数据格式，RoomClient 管理客户端状态。 |
 | SnowMountainRoomConsole | 手动联机工具，可查看山脉、房间列表或加入指定房间。不随单机版分发。 |
@@ -25,7 +26,9 @@ room.8=4      ; 可选，只有 08 号房最多 4 人
 
 ## Windows 游戏客户端联机
 
-1. 在 VS 2022 分别用 Debug x64 生成 SnowMountainServer 和 SnowMountain。在仓库的 `build\raylib-dev\Debug` 下，先启动 `SnowMountainServer\SnowMountainServer.exe`，再开两个 `SnowMountain\SnowMountain.exe`。
+1. 在 VS 2022 打开 `RaylibDemo.sln`，选择 `Debug | x64`，用「生成解决方案」一起生成客户端和服务器。只生成 SnowMountain 项目时不会生成服务器。
+   - 联合调试时，在启动项中选择「SnowMountain 本机联调」并按 F5，依次启动服务器和一个客户端。若没有该选项，可在解决方案属性中选择「多个启动项目」，依次把 SnowMountainServer 和 SnowMountain 设为「启动」。详见 [Visual Studio 多项目启动配置](https://learn.microsoft.com/zh-cn/visualstudio/ide/how-to-set-multiple-startup-projects?view=vs-2022)。
+   - 手动运行时，在仓库的 `build\raylib-dev\Debug` 下启动 `SnowMountainServer\SnowMountainServer.exe` 和 `SnowMountain\SnowMountain.exe`。验证同房名单时再开一个客户端，服务器只需启动一次。
 2. 选择「多人模式」，默认连接本机 UDP `127.0.0.1:27850`。其他电脑点「更换服务器」，填入服务器的 IPv4 地址和端口。可粘贴或清空后输入。
 3. 两个客户端都选雾杉峰 08 号房，分别输入不同昵称。停在配装页时不占名额。点「准备好并加入」后进入场景，按 Esc 查看名单，应有两人。第二阶段只展示在线名单，人物和移动在第三阶段接入。
 4. 让一人退出房间，改进银脊山 08 号房。两个房间应各有一人。若要观察抢占最后一个空位，在服务器旁的配置中把雾杉峰 `room.8` 改成 1 后重启，两人先停在配装页，再依次加入。
