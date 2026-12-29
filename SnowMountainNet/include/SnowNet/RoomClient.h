@@ -18,7 +18,7 @@ public:
     // 兼容只指定山脉的旧调用，默认加入该山的 01 号房。
     bool Join(int mountain,std::string_view nickname) { return Join(mountain,0,nickname); }
     bool Leave();
-    void SendMotion(Motion pose);
+    void SendMotion(Motion pose,bool important=false);
     const std::vector<Motion>& Movements() const { return movements; }
     bool SendWhistle(float x,float y,float z);
     const std::vector<Whistle>& Whistles() const { return whistles; }

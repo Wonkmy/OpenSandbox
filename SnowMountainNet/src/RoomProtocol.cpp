@@ -20,8 +20,10 @@ namespace snow::net
 // static constexpr std::uint8_t version=9; // v10 环境目录由动态端口改为 IPv4。
 // static constexpr std::uint8_t version=10; // v11 在每个环境的地址后增加一个状态字节。
 // static constexpr std::uint8_t version=11; // v12 新增房内哨声，移动包长度不变。
-static constexpr std::uint8_t version=12;
+// static constexpr std::uint8_t version=12; // v13 压缩姿态，上行单人、下行按接收者合包。
+static constexpr std::uint8_t version=13;
 
+#if 0 // 原版逐条转发浮点坐标，六人同行时每个样本都需要独立的协议头。
 // 普通移动包 39 字节，三脚架只附加位置和朝向共 20 字节。
 static constexpr std::size_t motionBytes=39;
 Bytes EncodeMotion(const Motion& pose)
@@ -93,6 +95,153 @@ bool DecodeMotion(const Bytes& data,Motion& pose)
         if (std::abs(s.yaw)>3.142f || std::abs(s.pitch)>1.58f) { return false; }
     }
     return pose.id && std::abs(pose.yaw)<=3.142f && std::abs(pose.pitch)<=1.58f;
+}
+#endif
+
+namespace
+{
+// 普通记录 16 字节。保留完整入房 ID 和传送段号，时间只传低 16 位，接收端用差值插值。
+constexpr std::uint8_t hasCamera=32,hasStand=64,widePosition=128;
+void PutNumber(Bytes& data,std::uint32_t value,int bytes)
+{
+    for (int i=bytes-1;i>=0;--i) { data.push_back(static_cast<std::uint8_t>(value>>(8*i))); }
+}
+
+std::uint32_t ReadNumber(const Bytes& data,std::size_t& pos,int bytes)
+{
+    std::uint32_t value=0;
+    while (bytes--) { value=(value<<8)|data[pos++]; }
+    return value;
+}
+
+void WritePose(Bytes& data,const Motion& p)
+{
+    auto wide=[](const auto& point)
+    {
+        return std::max({std::abs(point.x),std::abs(point.y),std::abs(point.z)})>1023.96f;
+    };
+    // 常规山体以 1/32 米量化。超范围的自定义地形回退到浮点，不把坐标截在边界上。
+    auto flags=static_cast<std::uint8_t>(static_cast<unsigned>(p.gait) | (p.lamp?4:0) | (static_cast<unsigned>(p.range)<<3));
+    if (p.camera || p.zoom || p.shutter) { flags|=hasCamera; }
+    if (p.stand.placed) { flags|=hasStand; }
+    if (wide(p) || (p.stand.placed && wide(p.stand))) { flags|=widePosition; }
+    auto point=[&](const auto& v)
+    {
+        for (float f:{v.x,v.y,v.z})
+        {
+            if (flags&widePosition) { PutNumber(data,std::bit_cast<std::uint32_t>(f),4); }
+            else { PutNumber(data,static_cast<std::uint16_t>(std::lround(f*32)),2); }
+        }
+        // 水平方向首尾相连；俯仰用对称范围，平视时精确为 0。
+        data.push_back(static_cast<std::uint8_t>(std::lround(v.yaw*(128.f/3.14159265f))));
+        data.push_back(static_cast<std::uint8_t>(std::lround(v.pitch*(127.f/1.58f))+127));
+    };
+    data.push_back(flags);
+    PutNumber(data,p.id,4);
+    PutNumber(data,p.ms,2);
+    data.push_back(p.segment);
+    point(p);
+    if (flags&hasCamera)
+    {
+        data.push_back(static_cast<std::uint8_t>(((p.camera+8)/17<<4) | ((p.zoom+8)/17)));
+        data.push_back(p.shutter);
+    }
+    if (flags&hasStand) { point(p.stand); }
+}
+
+bool ReadPose(const Bytes& data,std::size_t& pos,Motion& p)
+{
+    if (data.size()-pos<16) { return false; }
+    const auto flags=data[pos++];
+    const std::size_t pointBytes=flags&widePosition?14:8;
+    if (data.size()-pos<7+pointBytes+(flags&hasCamera?2:0)+(flags&hasStand?pointBytes:0)) { return false; }
+    p={};
+    p.gait=static_cast<Gait>(flags&3);
+    p.lamp=(flags&4)!=0;
+    p.range=static_cast<MotionRange>((flags>>3)&3);
+    p.id=ReadNumber(data,pos,4);
+    p.ms=ReadNumber(data,pos,2);
+    p.segment=data[pos++];
+    auto point=[&](auto& v)
+    {
+        for (float* f:{&v.x,&v.y,&v.z})
+        {
+            if (flags&widePosition) { *f=std::bit_cast<float>(ReadNumber(data,pos,4)); }
+            else { *f=static_cast<std::int16_t>(ReadNumber(data,pos,2))/32.f; }
+            if (!std::isfinite(*f) || std::abs(*f)>100000.f) { return false; }
+        }
+        v.yaw=static_cast<std::int8_t>(data[pos++])*(3.14159265f/128.f);
+        if (data[pos]==255) { return false; }
+        v.pitch=(int(data[pos++])-127)*(1.58f/127.f);
+        return true;
+    };
+    if (!p.id || p.range>MotionRange::Far || !point(p)) { return false; }
+    if (flags&hasCamera)
+    {
+        const auto lens=data[pos++];
+        p.camera=static_cast<std::uint8_t>((lens>>4)*17);
+        p.zoom=static_cast<std::uint8_t>((lens&15)*17);
+        p.shutter=data[pos++];
+    }
+    p.stand.placed=(flags&hasStand)!=0;
+    return !p.stand.placed || point(p.stand);
+}
+}
+
+bool ImportantChange(const Motion& before,const Motion& after)
+{
+    // 只保证关键转折可靠到达。镜头微调、脚步仍可合并。
+    return before.segment!=after.segment || before.shutter!=after.shutter || before.lamp!=after.lamp ||
+           before.stand.placed!=after.stand.placed || before.camera!=after.camera ||
+           (before.gait==Gait::Slide)!=(after.gait==Gait::Slide);
+}
+
+bool IsMotionPacket(const Bytes& data)
+{
+    // 关键动作与位置使用相同的快照格式，但经可靠通道传输。
+    return data.size()>=4 && data[0]=='S' && data[1]=='M' && data[2]==version && (data[3]=='P' || data[3]=='B');
+}
+
+Bytes EncodeMotion(const Motion& pose)
+{
+    Bytes data;
+    data.reserve(43);
+    data.insert(data.end(),{'S','M',version,'P',pose.site});
+    WritePose(data,pose);
+    return data;
+}
+
+bool DecodeMotion(const Bytes& data,Motion& pose)
+{
+    if (data.size()<5 || data[0]!='S' || data[1]!='M' || data[2]!=version || data[3]!='P' || data[4]>10) { return false; }
+    std::size_t pos=5;
+    if (!ReadPose(data,pos,pose) || pos!=data.size() || pose.range!=MotionRange::Near) { return false; }
+    pose.site=data[4];
+    return true;
+}
+
+Bytes EncodeMotionBatch(std::uint32_t receiver,const MotionBatch& poses,std::size_t count)
+{
+    if (!count || count>poses.size()) { return {}; }
+    Bytes data;
+    data.reserve(8+count*38);
+    data.insert(data.end(),{'S','M',version,'B'});
+    PutNumber(data,receiver,4);
+    for (std::size_t i=0;i<count;++i) { WritePose(data,poses[i]); }
+    return data;
+}
+
+std::size_t DecodeMotionBatch(const Bytes& data,std::uint32_t receiver,MotionBatch& poses)
+{
+    if (data.size()<8 || data[0]!='S' || data[1]!='M' || data[2]!=version || data[3]!='B') { return 0; }
+    std::size_t pos=4,count=0;
+    if (ReadNumber(data,pos,4)!=receiver) { return 0; }
+    while (pos<data.size())
+    {
+        if (count>=poses.size() || !ReadPose(data,pos,poses[count])) { return 0; }
+        ++count;
+    }
+    return count;
 }
 
 // 按 UTF-8 码点限制长度，避免把一个汉字算成三个字符，也不允许控制符和空白昵称。

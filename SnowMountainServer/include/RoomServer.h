@@ -20,18 +20,35 @@ struct EnvironmentConfig
     std::vector<RealmConfig> realms;
 };
 
-bool LoadServerConfig(const std::filesystem::path& file,std::vector<EnvironmentConfig>& entries);
+bool LoadServerConfig(const std::filesystem::path& file,std::vector<EnvironmentConfig>& entries,int& outboundMbps);
 
 class RoomServer
 {
 public:
     bool Start(const EnvironmentConfig& config,const char* bindIp);
     bool Update(std::uint32_t waitMs=0);
+    std::uint64_t CollectTraffic(unsigned& connections,unsigned& playing);
+    void SetMotionBudget(unsigned bytesPerSecond) { motionBudget=bytesPerSecond; }
 
 private:
+    struct Delivery
+    {
+        std::uint32_t revision=0;
+        MotionRange range=MotionRange::Near;
+        std::chrono::steady_clock::time_point due{};
+    };
+    struct MotionState
+    {
+        Motion latest;
+        std::uint32_t revision=0,actionRevision=0;
+        std::size_t actionBytes=0;
+        std::chrono::steady_clock::time_point received{},nextBatch{};
+        std::array<Delivery,maxRoomPlayers> sent{}; // 按接收者各自的同房站位记录。
+    };
     struct Session
     {
         Member player;
+        MotionState motion;
         ResumeTicket ticket{};
         std::uint8_t realm=0;
         std::uint8_t mountain=lobby;
@@ -55,6 +72,8 @@ private:
         std::vector<Peer> peers;
         std::vector<HeldSeat> held; // 掉线保留席位，不向失效连接发送任何数据。
         bool changed=false;
+        unsigned pendingActions=0; // 需要优先可靠广播的站位，每人一位。
+        std::chrono::steady_clock::time_point nextAction{};
         std::chrono::steady_clock::time_point started{};
         RoomWorld world{};
         std::uint32_t nextHazard=13000,lastSync=0;
@@ -67,6 +86,8 @@ private:
         std::string name;
         std::array<std::vector<Room>,mountainCount> rooms;
         bool refreshLobby=false;
+        bool lobbyPending=false;
+        std::chrono::steady_clock::time_point nextLobby{};
         std::uint32_t nextId=0;
     };
     std::vector<Session> sessions;
@@ -74,6 +95,7 @@ private:
     Bytes realmList;
     // std::uint32_t nextId=1; // 全局流水号改为每服独立分配。
     Transport network;
+    unsigned motionBudget=1000; // 每名接收者每秒的移动包字节数，启动后按总出口调整。
 
     // bool LoadRooms(const std::filesystem::path& config); // 原来每个环境重复读取同一份房间配置。
     Bytes Occupancy(std::uint8_t id) const;
@@ -84,6 +106,8 @@ private:
     unsigned consecutiveErrors=0;
     std::chrono::steady_clock::time_point retryAfter{};
     void Publish(std::uint8_t id,Realm& realm);
+    void PublishMotions();
+    std::chrono::steady_clock::time_point nextMotionCheck{};
     void PublishWorlds();
     std::chrono::steady_clock::time_point nextWorldCheck{};
 };

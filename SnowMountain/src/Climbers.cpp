@@ -13,12 +13,14 @@
 #include <vector>
 
 using snow::net::Motion;
+using snow::net::MotionRange;
 using snow::net::Gait;
 using snow::net::Member;
 
 namespace
 {
-constexpr double sendInterval=.05,bufferTime=.12;
+// constexpr double sendInterval=.05,bufferTime=.12; // 原来统一按 20 Hz 发送和播放。
+constexpr double sendInterval=.1;
 struct Sample
 {
     Motion motion;
@@ -37,8 +39,8 @@ struct Remote
 };
 std::vector<Remote> others;
 Remote photographer; // 第一人称不画自己，三脚架取景与拍摄时绘制。
-double nextSend=0,lastFrame=0,nextSiteCheck=0;
-std::uint8_t lastSegment=0;
+double nextSend=0,lastFrame=0,nextSiteCheck=0,nextHeartbeat=0;
+// std::uint8_t lastSegment=0; // 传送段号与其他关键状态一起和 sentPose 比较。
 Motion sentPose{};
 unsigned knownRoster=0;
 
@@ -53,25 +55,36 @@ float Turn(float from,float to,float t)
 void PushSample(Remote& player,const Motion& motion,double now)
 {
     auto& samples=player.samples;
-    double time=now+bufferTime;
+    // 缓冲覆盖该距离档的一个正常更新间隔。站定后不需要为远景额外等待一秒。
+    const double buffer=motion.gait==Gait::Idle || motion.range==MotionRange::Near ? .20 :
+                        motion.range==MotionRange::Middle ? .44 : 1.10;
+    double time=now+buffer;
     if (!samples.empty())
     {
         const auto& previous=samples.back();
-        // 无符号差值兼容毫秒计数回绕，忽略重复和倒序的位置。
-        std::uint32_t elapsed=motion.ms-previous.motion.ms;
-        if (!elapsed || elapsed>=0x80000000u) { return; }
+        // 旧版使用完整的 uint32 时间戳。现在每 65.536 秒回绕，长时间断流后直接建立新基准。
+        const bool expired=now-player.received>3.5;
+        const auto elapsed=static_cast<std::uint16_t>(motion.ms-previous.motion.ms);
+        if (!expired && (!elapsed || elapsed>=0x8000u)) { return; }
         float gap=Vector3Distance(Position(motion),Position(previous.motion));
-        if (motion.segment!=previous.motion.segment || gap>3.f || elapsed>650)
+        // 旧版 gap>3.f || elapsed>650 会把一秒一次的远景奔跑误判为传送。
+        if (motion.segment!=previous.motion.segment || expired || gap>3.f+elapsed*.016f)
         {
             // 传送和重开只在新旧落点淡出、淡入，不沿连线穿过山体。
             player.relocate=motion.segment!=previous.motion.segment || gap>.6f;
             samples.clear();
         }
+        else if ((motion.gait==Gait::Slide)!=(previous.motion.gait==Gait::Slide))
+        {
+            // 踏空和落地立即切换；继续用每帧的位移上限平滑跟随，不等待旧的远景样本。
+            samples.clear();
+            time=now;
+        }
         else
         {
             // 用发送端实时间隔还原一组连到的包。小幅校准播放时钟，避免把到包抖动变成速度变化。
             // 静止心跳间隔较长，起步和转向仍只用一个动作周期衔接，避免突然慢半拍。
-            if (elapsed>100 && previous.motion.gait==Gait::Idle)
+            if (elapsed>150 && previous.motion.gait==Gait::Idle)
             {
                 // 补一个停留点，不改之前的时间，否则急停后会把最后一步倒放。
                 time=std::max(time,previous.time+.001);
@@ -83,7 +96,15 @@ void PushSample(Remote& player,const Motion& motion,double now)
             else
             {
                 double expected=previous.time+elapsed*.001;
-                time=expected+std::clamp((time-expected)*.04,-.002,.002);
+                // 跨档时及时调整缓冲，但不得把新样本排到上一帧之前。
+                if (previous.motion.range!=motion.range || motion.gait==Gait::Idle || std::abs(time-expected)>.30)
+                {
+                    time=std::max(previous.time+.025,time);
+                }
+                else
+                {
+                    time=expected+std::clamp((time-expected)*.08,-.012,.012);
+                }
             }
         }
     }
@@ -117,7 +138,8 @@ void Animate(Remote& player,double now,float dt)
         player.relocate=false;
     }
     // 短时丢包先停步，长时间无样本则隐去；退房由可靠名单即时移除。
-    bool stale=now-player.received>1.5;
+    // bool stale=now-player.received>1.5; // 每秒一次的站立保活允许漏收两次。
+    bool stale=now-player.received>3.5;
     pose.alpha=Clamp(pose.alpha+dt*(stale?-4.f:5.f),0,1);
     while (samples.size()>2 && samples[1].time<=now) { samples.erase(samples.begin()); }
     const auto& a=samples.front();
@@ -126,11 +148,14 @@ void Animate(Remote& player,double now,float dt)
     float t=span>0?Clamp(float(now-a.time)/span,0,1):0;
     Vector3 segment=Position(b.motion)-Position(a.motion);
     Vector3 target=Position(a.motion)+segment*t;
-    const auto& action=t<.5f?a.motion:b.motion;
-    Gait gait=action.gait;
-    // 相机举放和头灯使用与身体相同的插值时刻。快门按序号触发一次，不重放旧照片。
-    float lift=Lerp(float(a.motion.camera),float(b.motion.camera),t)/255.f;
-    pose.camera=Lerp(pose.camera,lift,1-expf(-dt*32));
+    // 旧版 const auto& action=t<.5f?a.motion:b.motion 会让快门和灯光等到远景位置播完。
+    // 最新动作立即生效，只有位置和步相使用延后播放的样本。
+    const auto& action=samples.back().motion;
+    Gait gait=t<.5f?a.motion.gait:b.motion.gait;
+    if (action.gait==Gait::Slide || gait==Gait::Slide) { gait=action.gait; }
+    // float lift=Lerp(float(a.motion.camera),float(b.motion.camera),t)/255.f;
+    // 和手持相机使用相同的举起、收起时长。只同步开关，玩家中途松手可以直接反向播放。
+    pose.camera=action.stand.placed?0:Clamp(pose.camera+(action.camera?dt/.43f:-dt/.32f),0,1);
     pose.zoom=Lerp(pose.zoom,action.zoom/255.f,1-expf(-dt*16));
     pose.lamp=Lerp(pose.lamp,action.lamp?1.f:0.f,1-expf(-dt*26));
     pose.flash=fmaxf(0,pose.flash-dt*6);
@@ -141,8 +166,8 @@ void Animate(Remote& player,double now,float dt)
     }
     if (now>b.time && span>.01f && gait!=Gait::Idle)
     {
-        // 最多预测 60 毫秒，随后停在最后的可信位置附近，不无限延长移动。
-        float extra=std::min(.06f,float(now-b.time));
+        // 只对短时缺包作有限预测，避免从悬崖边继续走出去。
+        float extra=std::min(b.motion.range==MotionRange::Near?.10f:.18f,float(now-b.time));
         target+=Vector3ClampValue(segment/span,0,7)*extra;
     }
     float blend=1-expf(-dt*32);
@@ -152,8 +177,11 @@ void Animate(Remote& player,double now,float dt)
     float speedLimit=gait==Gait::Slide?12.f:6.4f;
     Vector3 horizontal=Vector3ClampValue({correction.x,0,correction.z},0,speedLimit*dt);
     pose.feet=old+horizontal+Vector3{0,Clamp(correction.y,-14*dt,11*dt),0};
-    pose.yaw=Turn(pose.yaw,Turn(a.motion.yaw,b.motion.yaw,t),blend);
-    pose.pitch=Lerp(pose.pitch,Lerp(a.motion.pitch,b.motion.pitch,t),blend);
+    // 灯束和拍摄朝向跟随最新输入，不让光斑落后于开灯、转身的动作。
+    const bool aiming=action.lamp || action.camera;
+    const float turnBlend=aiming?1-expf(-dt*16):blend;
+    pose.yaw=Turn(pose.yaw,aiming?action.yaw:Turn(a.motion.yaw,b.motion.yaw,t),turnBlend);
+    pose.pitch=Lerp(pose.pitch,aiming?action.pitch:Lerp(a.motion.pitch,b.motion.pitch,t),turnBlend);
     Vector3 travel=pose.feet-old;
     travel.y=0;
     float distance=Vector3Length(travel);
@@ -165,7 +193,8 @@ void Animate(Remote& player,double now,float dt)
     // 步相只跟随水平位移，原地转身不踏步，走跑切换不从第一帧重播。
     float moving=dt>0?Smooth(.05f,1.25f,distance/dt):0;
     float ease=1-expf(-dt*13);
-    pose.slide=Lerp(pose.slide,gait==Gait::Slide?moving:0,ease);
+    // pose.slide=Lerp(pose.slide,gait==Gait::Slide?moving:0,ease); // 垂直坠落时水平位移可能为零。
+    pose.slide=Lerp(pose.slide,gait==Gait::Slide?1.f:0.f,ease);
     pose.walk=Lerp(pose.walk,moving*(1-pose.slide),ease);
     pose.sprint=Lerp(pose.sprint,gait==Gait::Run?moving:0,ease);
     pose.step=fmodf(pose.step+distance*Lerp(4.25f,3.05f,pose.sprint),2*PI);
@@ -177,7 +206,7 @@ void ClearClimbers()
 {
     others.clear();
     photographer={};
-    nextSend=lastFrame=nextSiteCheck=0;
+    nextSend=lastFrame=nextSiteCheck=nextHeartbeat=0;
     sentPose={};
     knownRoster=0;
 }
@@ -187,30 +216,38 @@ void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play)
     double now=GetTime();
     float dt=lastFrame?float(std::clamp(now-lastFrame,0.,.08)):0;
     lastFrame=now;
-    if (now>=nextSend || play.segment!=lastSegment)
+    // 先看关键动作，不让本地操作等待位置采样周期。
+    Motion pose{};
+    pose.segment=play.segment;
+    pose.lamp=run.lampOn && screen!=Result;
+    // pose.camera=static_cast<std::uint8_t>(play.cameraLift*255.f+.5f); // 不再逐帧发送举机进度。
+    pose.camera=trip.camera?255:0;
+    pose.shutter=play.shutter;
+    pose.stand.placed=trip.tripodActive;
+    if (screen==Climbing && !IsWindowMinimized() && (play.moving || run.falling))
+    {
+        pose.gait=run.falling?Gait::Slide:run.sprint>.5f?Gait::Run:Gait::Walk;
+    }
+    const bool important=snow::net::ImportantChange(sentPose,pose);
+    // 起步、急停也在本帧上报，不把连续脚步塞进可靠通道。
+    const bool movingChanged=(sentPose.gait==Gait::Idle)!=(pose.gait==Gait::Idle);
+    if (now>=nextSend || important || movingChanged)
     {
         // 帧率低时只发最新姿态，不补发同一位置。菜单和失焦时仍发送站立状态。
         nextSend+=sendInterval;
-        if (nextSend<=now || play.segment!=lastSegment) { nextSend=now+sendInterval; }
-        lastSegment=play.segment;
-        Motion pose{};
+        if (nextSend<=now || important || movingChanged) { nextSend=now+sendInterval; }
         // 时间戳放到比较姿态之后写入，避免每次都判定为动作变化。
-        pose.segment=play.segment;
         pose.x=play.x; pose.y=run.footY; pose.z=play.z;
         pose.yaw=std::remainder(play.yaw,2*PI);
         pose.pitch=play.pitch;
-        pose.lamp=run.lampOn && screen!=Result;
-        pose.camera=static_cast<std::uint8_t>(play.cameraLift*255.f+.5f);
-        pose.shutter=play.shutter;
         pose.stand=LocalTripod();
         pose.zoom=static_cast<std::uint8_t>((trip.zoom-1)*85.f+.5f);
-        if (screen==Climbing && !IsWindowMinimized() && play.moving)
+        // 旧版 now>=nextSiteCheck 导致静止时也要发 4 次/秒。移动时仍独立检查候选灾害。
+        if (pose.gait!=Gait::Idle || pose!=sentPose || now>=nextHeartbeat)
         {
-            pose.gait=run.falling?Gait::Slide:run.sprint>.5f?Gait::Run:Gait::Walk;
-        }
-        // 旧版无条件 client.SendMotion(pose)。动作有变化仍走 20 Hz，静止时只随灾害采样保活。
-        if (pose.gait!=Gait::Idle || pose!=sentPose || now>=nextSiteCheck)
-        {
+            // 急停额外确认一次，避免最后一步丢包后仍要等待一秒保活。
+            const bool stopped=pose.gait==Gait::Idle && sentPose.gait!=Gait::Idle;
+            nextHeartbeat=now+(stopped?.2:1.);
             sentPose=pose;
             pose.ms=static_cast<std::uint32_t>(static_cast<std::uint64_t>(now*1000));
             if (now>=nextSiteCheck)
@@ -218,7 +255,7 @@ void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play)
                 nextSiteCheck=now+.25;
                 pose.site=static_cast<std::uint8_t>(HazardSite(play));
             }
-            client.SendMotion(pose);
+            client.SendMotion(pose,important);
         }
     }
 

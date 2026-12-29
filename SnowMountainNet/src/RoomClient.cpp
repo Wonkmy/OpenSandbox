@@ -101,7 +101,9 @@ int RoomClient::SecondsLeft() const
 
 double RoomClient::SyncAge() const
 {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now()-clockAnchor).count();
+    // 旧版只看校时包。保留断线提示时限，并单独检测网络仍连通但房间不再推进的情况。
+    const double age=std::chrono::duration<double>(std::chrono::steady_clock::now()-clockAnchor).count();
+    return std::max(age-worldSyncMs*.001,std::min(age,network.AckAgeMs()*.001));
 }
 
 void RoomClient::UpdateReconnect()
@@ -170,11 +172,12 @@ bool RoomClient::Join(int targetMountain,int targetRoom,std::string_view nicknam
     return true;
 }
 
-void RoomClient::SendMotion(Motion pose)
+void RoomClient::SendMotion(Motion pose,bool important)
 {
     if (state!=State::InRoom) { return; }
     pose.id=self;
-    if (network.Send(0,EncodeMotion(pose),true)) { network.Flush(); }
+    // 关键动作丢失时由可靠通道补发，普通移动仍然只取最新位置。
+    if (network.Send(0,EncodeMotion(pose),!important)) { network.Flush(); }
 }
 
 bool RoomClient::SendWhistle(float x,float y,float z)
@@ -374,14 +377,27 @@ void RoomClient::Update()
             ConnectionLost();
             return;
         }
-        if (event.realtime)
+        if (event.realtime || IsMotionPacket(event.bytes))
         {
             // 名单与移动跨通道，迟到的上一房间消息和早于名单的消息均直接忽略。
+            if (state!=State::InRoom) { continue; }
+#if 0 // 旧版每个包只包含一名玩家。
             Motion pose;
             if (state==State::InRoom && DecodeMotion(event.bytes,pose) && pose.id!=self &&
                 std::any_of(members.begin(),members.end(),[&](const Member& m){ return m.id==pose.id; }))
             {
                 movements.push_back(pose);
+            }
+#endif
+            MotionBatch poses;
+            const auto count=DecodeMotionBatch(event.bytes,self,poses);
+            for (std::size_t i=0;i<count;++i)
+            {
+                const auto& pose=poses[i];
+                if (pose.id!=self && std::any_of(members.begin(),members.end(),[&](const Member& m){ return m.id==pose.id; }))
+                {
+                    movements.push_back(pose);
+                }
             }
             continue;
         }
@@ -391,7 +407,7 @@ void RoomClient::Update()
             return;
         }
     }
-    // 正常时约每秒收到一次可靠校时。先排空本帧已有消息，再判定单向失联。
+    // 先排空本帧已有消息，再结合 ENet 确认和房间校时判定单向失联。
     // 达到单帧上限时，校时包可能还在队列中，下一帧接着处理。
     if (drained && state==State::InRoom && SyncAge()>4.5) { ConnectionLost(); return; }
     if ((state==State::Connecting || state==State::Selecting || state==State::Joining || state==State::Leaving) &&

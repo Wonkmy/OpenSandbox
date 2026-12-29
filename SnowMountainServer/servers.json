@@ -1,5 +1,6 @@
 {
   "defaults": {
+    "outboundMbps": 3,
     "rooms": 20,
     "capacity": 6
   },

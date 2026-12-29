@@ -6,6 +6,17 @@
 
 namespace snow::net
 {
+std::uint64_t RoomServer::CollectTraffic(unsigned& connections,unsigned& playing)
+{
+    for (const auto& session:sessions)
+    {
+        if (!session.connected) { continue; }
+        ++connections;
+        if (session.room!=lobby) { ++playing; }
+    }
+    return network.TakeOutboundBytes();
+}
+
 bool RoomServer::Start(const EnvironmentConfig& config,const char* bindIp)
 {
     // if (!LoadRooms(config)) { return false; } // 各环境只创建自身配置中的游戏服和房间。
@@ -97,11 +108,13 @@ void RoomServer::Leave(Peer peer)
     auto& realm=realms.at(session.realm);
     auto& room=realm.rooms[session.mountain][session.room];
     std::erase(room.peers,peer);
+    room.pendingActions&=~(1u<<session.player.slot);
     room.changed=true;
     session.mountain=lobby;
     session.room=lobby;
     // 原 session.player.name.clear() 只清昵称。退房后清掉旧服身份，掉线保留的信息已存入原房间。
     session.player={};
+    session.motion={};
     session.ticket={};
     session.nextWhistle={};
     realm.refreshLobby=true;
@@ -156,6 +169,7 @@ bool RoomServer::Resume(Peer peer,const Message& request)
         *old=peer;
     }
     session.ticket=request.ticket;
+    room.pendingActions&=~(1u<<session.player.slot);
     session.mountain=request.mountain;
     session.room=request.room;
     room.changed=realm.refreshLobby=true;
@@ -179,13 +193,18 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
         session.requests=session.updates=0;
     }
     if (!session.connected) { return; }
-    if (realtime)
+    if (realtime || IsMotionPacket(data))
     {
         // 和每秒 8 次的进退房请求分开限流。服务器只认当前连接占用的房间及 ID。
         Motion pose;
         if (session.room==lobby || ++session.updates>40 || !DecodeMotion(data,pose) || pose.id!=session.player.id) { return; }
         // 移动通道只由服务端绑定的游戏服和房间决定转发对象，不信任客户端传入的路由。
         auto& room=realms.at(session.realm).rooms[session.mountain][session.room];
+        auto& state=session.motion;
+        const auto& old=state.latest;
+        // 可靠动作重发可能晚于下一次位置更新。新快照已包含动作结果，不允许旧包把它改回去。
+        const auto elapsed=static_cast<std::uint16_t>(pose.ms-old.ms);
+        if (old.id && now-state.received<std::chrono::seconds(4) && (!elapsed || elapsed>=0x8000u)) { return; }
         // 手动快门没有时间限制。机位和快门序号随该玩家的动作转发。
         // if (pose.stand.untilMs && pose.stand.untilMs>room.ElapsedMs()+12000) { return; }
         // 服务器不读取地形。只从符合条件的玩家脚下选一个事件，落点取本次同步的位置。
@@ -202,7 +221,25 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
             }
         }
         // 旧版逐个 network.Send(other,data,true)，每位接收者都要重新复制。
-        network.RelayMotion(room.peers,peer,data);
+        // network.RelayMotion(room.peers,peer,data); // 旧版每个上行包立即转发五次。
+        // 始终只留最后一帧。短时间内多次上报位置，也不能覆盖尚未发出的动作变化。
+        pose.site=0; // 灾害候选只供服务器本次判断。
+        if (pose.gait==Gait::Idle && old.gait==Gait::Idle && now-state.received<std::chrono::milliseconds(900))
+        {
+            auto previous=old;
+            previous.ms=pose.ms; // 时间戳不能当作姿势改变。急停后允许一次确认。
+            if (pose==previous && state.revision!=state.actionRevision) { return; }
+        }
+        // 优先级由服务器比较实际状态决定，不由客户端指定。即使后续位置包先到也能补发动作。
+        if (ImportantChange(old,pose)) { room.pendingActions|=1u<<session.player.slot; }
+        ++state.revision;
+        if (!old.id || old.segment!=pose.segment || old.gait!=pose.gait || old.lamp!=pose.lamp ||
+            old.stand!=pose.stand || old.shutter!=pose.shutter || old.camera!=pose.camera || old.zoom!=pose.zoom)
+        {
+            state.actionRevision=state.revision;
+        }
+        state.latest=pose;
+        state.received=now;
         return;
     }
     Message request{};
@@ -236,6 +273,8 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
     if (request.op==Op::Leave && session.room!=lobby)
     {
         Leave(peer);
+        // 退房者依赖人数目录确认退出，本轮暂缓大厅广播时单独回复。
+        if (now<realms.at(session.realm).nextLobby && !network.Send(peer,Occupancy(session.realm))) { Remove(peer); }
         return;
     }
     if (request.op==Op::Resume && session.room==lobby)
@@ -302,17 +341,22 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
 
 void RoomServer::Publish(std::uint8_t id,Realm& realm)
 {
-    if (!realm.refreshLobby) { return; }
-    // 原先 Occupancy() 广播全局房间，现在只更新发生变化的游戏服。
+    // if (!realm.refreshLobby) { return; } // 名单即时更新，大厅人数合并刷新。
+    if (!realm.refreshLobby && !realm.lobbyPending) { return; }
+    const bool changed=realm.refreshLobby;
+    if (changed) { realm.lobbyPending=true; }
     realm.refreshLobby=false;
     auto& rooms=realm.rooms;
-    auto lobbyData=Occupancy(id);
-    for (Peer peer=0;peer<sessions.size();++peer)
+    const auto now=std::chrono::steady_clock::now();
+    if (now>=realm.nextLobby)
     {
-        auto& session=sessions[peer];
-        if (!session.connected || session.realm!=id) { continue; }
-        if (session.room==lobby)
+        realm.lobbyPending=false;
+        realm.nextLobby=now+std::chrono::milliseconds(750);
+        auto lobbyData=Occupancy(id);
+        for (Peer peer=0;peer<sessions.size();++peer)
         {
+            auto& session=sessions[peer];
+            if (!session.connected || session.realm!=id || session.room!=lobby) { continue; }
             if (!network.Send(peer,lobbyData)) { Remove(peer); }
         }
         /* 旧版按山遍历所有连接生成名单。现在只需遍历发生变化的房间成员。
@@ -330,6 +374,7 @@ void RoomServer::Publish(std::uint8_t id,Realm& realm)
         }
         */
     }
+    if (!changed) { return; }
 
     for (int i=0;i<mountainCount;++i)
     {
@@ -349,6 +394,8 @@ void RoomServer::Publish(std::uint8_t id,Realm& realm)
             for (Peer peer:recipients) { roster.members.push_back(sessions[peer].player); }
             for (Peer peer:recipients)
             {
+                // 成员变化后同一个站位可能已经换人。重发当前姿态，无需等待远处玩家下次移动。
+                sessions[peer].motion.sent={};
                 roster.self=sessions[peer].player.id;
                 roster.ticket=sessions[peer].ticket; // 不放进公共成员列表。
                 // 已经收到过名单的玩家仍有原凭据，发包失败时走与意外掉线相同的处理。
@@ -360,7 +407,101 @@ void RoomServer::Publish(std::uint8_t id,Realm& realm)
     // network.Flush();
 }
 
-// 每秒校时一次，灾害预警在下一次巡检立即广播。普通移动包不触发全服遍历。
+// 按接收者分别合包。三脚架附近的队友仍然用近景频率，放置者走远也不影响取景。
+static MotionRange RangeFor(const Motion& viewer,const Motion& target,MotionRange previous)
+{
+    if (!viewer.id || target.gait==Gait::Slide) { return MotionRange::Near; }
+    auto distanceSquared=[&](const auto& eye)
+    {
+        float dx=eye.x-target.x,dy=eye.y-target.y,dz=eye.z-target.z;
+        return dx*dx+dy*dy+dz*dz;
+    };
+    auto distance=distanceSquared(viewer);
+    if (viewer.stand.placed) { distance=std::min(distance,distanceSquared(viewer.stand)); }
+    // 离开时稍微放宽距离，避免玩家在分界线附近频繁换档。
+    const float nearLimit=previous==MotionRange::Near?36.f:30.f;
+    const float middleLimit=previous==MotionRange::Far?90.f:102.f;
+    if (distance<=nearLimit*nearLimit) { return MotionRange::Near; }
+    return distance<=middleLimit*middleLimit?MotionRange::Middle:MotionRange::Far;
+}
+
+void RoomServer::PublishMotions()
+{
+    using namespace std::chrono;
+    const auto now=steady_clock::now();
+    if (now<nextMotionCheck) { return; }
+    nextMotionCheck=now+milliseconds(8);
+    for (auto& [id,realm]:realms)
+    for (auto& mountain:realm.rooms)
+    for (auto& room:mountain)
+    {
+        if (room.peers.size()<2) { room.pendingActions=0; continue; }
+        // 关键状态不等普通位置的带宽时隙。短时间连续开关取最后状态，避免可靠队列积压。
+        const bool urgent=room.pendingActions && now>=room.nextAction;
+        bool retryActions=false;
+        for (Peer peer:room.peers)
+        {
+            auto& viewer=sessions[peer].motion;
+            if (viewer.nextBatch==steady_clock::time_point{})
+            {
+                // 多间房同时开局时，按入房流水号分散首轮发送时间，减小出口瞬间排队。
+                viewer.nextBatch=now+milliseconds(((sessions[peer].player.id>>8)*37u)%125);
+            }
+            if (!urgent && now<viewer.nextBatch) { continue; }
+            MotionBatch batch;
+            std::size_t count=0;
+            for (Peer other:room.peers)
+            {
+                if (other==peer) { continue; }
+                const bool pending=(room.pendingActions & (1u<<sessions[other].player.slot))!=0;
+                if (pending!=urgent) { continue; }
+                const auto& source=sessions[other].motion;
+                auto& sent=viewer.sent[sessions[other].player.slot];
+                if (!source.latest.id || source.revision==sent.revision || now-source.received>seconds(2)) { continue; }
+                const auto range=RangeFor(viewer.latest,source.latest,sent.range);
+                // 起步、急停、传送、开灯和相机动作无需等到下个远景周期。
+                const bool priority=urgent || sent.revision<source.actionRevision || sent.range!=range;
+                if (!priority && now<sent.due) { continue; }
+                auto& pose=batch[count++];
+                pose=source.latest;
+                pose.range=range;
+                const auto interval=milliseconds(range==MotionRange::Near?125:range==MotionRange::Middle?333:1000);
+                // 混合远近队友时沿用原周期，网络恢复时不补发积压的历史帧。
+                sent.due=priority || now-sent.due>=interval ? now+interval : sent.due+interval;
+                sent.range=range;
+                sent.revision=source.revision;
+            }
+            if (!count) { continue; }
+            auto data=EncodeMotionBatch(sessions[peer].player.id,batch,count);
+            if (!network.Send(peer,data,!urgent))
+            {
+                // 本轮没有交给 ENet 的关键状态仍需重试，不能当作已经发出。
+                viewer.sent={};
+                if (urgent) { retryActions=true; }
+                continue;
+            }
+            // 38 字节含 IPv4、UDP 和 ENet 头。大包按实际长度拉开发送间隔，不积压旧坐标。
+            if (urgent)
+            {
+                // 只从下一轮位置预算扣除，连续操作不能把普通移动无限推迟。
+                viewer.actionBytes=std::min<std::size_t>(viewer.actionBytes+data.size()+38,128);
+            }
+            else
+            {
+                auto spacing=((data.size()+38+viewer.actionBytes)*1000+motionBudget-1)/motionBudget;
+                viewer.actionBytes=0;
+                viewer.nextBatch=now+milliseconds(std::max<std::size_t>(125,spacing));
+            }
+        }
+        if (urgent)
+        {
+            if (!retryActions) { room.pendingActions=0; }
+            room.nextAction=now+milliseconds(80);
+        }
+    }
+}
+
+// 空闲房间只需定期校时。灾害开始和结束仍在下一次巡检广播。
 void RoomServer::PublishWorlds()
 {
     auto now=std::chrono::steady_clock::now();
@@ -380,10 +521,12 @@ void RoomServer::PublishWorlds()
                 }
                 if (room.peers.empty()) { continue; }
                 auto ms=room.ElapsedMs();
-                if (ms-room.lastSync<1000) { continue; }
-                room.lastSync=ms;
                 auto& world=room.world;
-                if (world.site && ms-world.hazardMs>=warningMs+hazardDurationMs[i]) { world={}; }
+                const bool ended=world.site && ms-world.hazardMs>=warningMs+hazardDurationMs[i];
+                // if (ms-room.lastSync<1000) { continue; } // 旧版每秒校时，灾害开始时会重置 lastSync。
+                if (!ended && ms-room.lastSync<worldSyncMs) { continue; }
+                if (ended) { world={}; }
+                room.lastSync=ms;
                 world.ms=ms;
                 Message msg{Op::World,id};
                 msg.mountain=static_cast<std::uint8_t>(i);
@@ -433,6 +576,7 @@ bool RoomServer::Update(std::uint32_t waitMs)
         else if (event.type==Event::Received) { Handle(peer,event.bytes,event.realtime); }
     }
     for (auto& [id,realm]:realms) { Publish(id,realm); }
+    PublishMotions();
     PublishWorlds();
     // 没有进退房时 Publish 会直接返回，移动包也应在本轮发出。
     network.Flush();

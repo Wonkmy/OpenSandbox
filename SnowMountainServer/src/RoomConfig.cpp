@@ -129,7 +129,7 @@ static void ReadRooms(const cJSON* realm,RealmConfig& spec,int defaultRooms,int 
     if (seats>=maxConnections) { throw std::runtime_error("单个游戏服最多 4094 个名额，需为大厅留位"); }
 }
 
-bool LoadServerConfig(const std::filesystem::path& file,std::vector<EnvironmentConfig>& entries)
+bool LoadServerConfig(const std::filesystem::path& file,std::vector<EnvironmentConfig>& entries,int& outboundMbps)
 {
     std::ifstream input(file,std::ios::binary);
     if (!input) { std::fprintf(stderr,"无法读取服务器程序旁的 servers.json。\n"); return false; }
@@ -154,7 +154,8 @@ bool LoadServerConfig(const std::filesystem::path& file,std::vector<EnvironmentC
         CheckObject(root.get(),{"defaults","environments"});
         at="defaults";
         auto* defaults=cJSON_GetObjectItemCaseSensitive(root.get(),"defaults");
-        CheckObject(defaults,{"rooms","capacity"});
+        CheckObject(defaults,{"rooms","capacity","outboundMbps"});
+        outboundMbps=ReadNumber(defaults,"outboundMbps",10000,3);
         int rooms=ReadNumber(defaults,"rooms",255);
         int capacity=ReadNumber(defaults,"capacity",maxRoomPlayers);
         at="environments";

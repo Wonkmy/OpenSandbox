@@ -121,6 +121,7 @@ bool Transport::Send(Peer peer,const Bytes& bytes,bool realtime)
     return true;
 }
 
+#if 0 // v13 接收者各有距离档和带宽预算，不能再共用同一个裸移动包。
 // 同房接收者共享 ENet 的引用计数包，六人房每份移动样本只复制一次。
 void Transport::RelayMotion(const std::vector<Peer>& recipients,Peer sender,const Bytes& bytes)
 {
@@ -133,12 +134,29 @@ void Transport::RelayMotion(const std::vector<Peer>& recipients,Peer sender,cons
     }
     if (!packet->referenceCount) { enet_packet_destroy(packet); }
 }
+#endif
 
 std::uint32_t Transport::RoundTripMs() const
 {
     // 只有客户端调用。尚未收到确认包时不用 ENet 的默认延时。
     if (!host || !host->peerCount || !host->peers[0].lastReceiveTime) { return 0; }
     return host->peers[0].roundTripTime;
+}
+
+std::uint32_t Transport::AckAgeMs() const
+{
+    // 客户端使用 ENet 已有的可靠确认和空闲 ping，不为检测断线额外发包。
+    if (!host || !host->peerCount || !host->peers[0].lastReceiveTime) { return UINT32_MAX; }
+    return enet_time_get()-host->peers[0].lastReceiveTime;
+}
+
+std::uint64_t Transport::TakeOutboundBytes()
+{
+    if (!host) { return 0; }
+    // ENet 统计已发送的 UDP 载荷（含确认、心跳和重传），每包补上 IPv4 和 UDP 头。
+    const auto bytes=host->totalSentData+std::uint64_t(host->totalSentPackets)*28;
+    host->totalSentData=host->totalSentPackets=0;
+    return bytes;
 }
 
 void Transport::Flush()

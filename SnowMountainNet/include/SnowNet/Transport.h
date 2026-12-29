@@ -36,8 +36,10 @@ public:
     bool Connect(const char* ip,std::uint16_t port);
     Event Poll(std::uint32_t waitMs=0);
     bool Send(Peer peer,const Bytes& bytes,bool realtime=false);
-    void RelayMotion(const std::vector<Peer>& recipients,Peer sender,const Bytes& bytes);
+    // void RelayMotion(const std::vector<Peer>& recipients,Peer sender,const Bytes& bytes); // v13 改为按接收者合包。
     std::uint32_t RoundTripMs() const;
+    std::uint32_t AckAgeMs() const;
+    std::uint64_t TakeOutboundBytes();
     void Flush();
     void Drop(Peer peer);
     void Close(bool keepSeat=false);

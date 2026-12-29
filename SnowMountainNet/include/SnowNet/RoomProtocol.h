@@ -53,6 +53,7 @@ struct RoomWorld
     std::uint8_t site=0; // 0 无事件，落石用 1～10 表示上坡方向，寒潮、白障用 1。
 };
 inline constexpr std::uint32_t warningMs=4000;
+inline constexpr std::uint32_t worldSyncMs=5000;
 inline constexpr std::array<std::uint32_t,mountainCount> hazardDurationMs={0,0,3800,10000,13000};
 // 游戏服编号来自配置，不用列表顺序定位。0 表示尚未选服。
 struct RealmInfo
@@ -106,6 +107,7 @@ struct Message
 };
 
 enum class Gait : std::uint8_t { Idle, Walk, Run, Slide };
+enum class MotionRange : std::uint8_t { Near, Middle, Far };
 
 // 架设期间每个移动包都附带机位，收架后恢复普通包，丢包也能自动恢复。
 struct Tripod
@@ -124,13 +126,19 @@ struct Motion
     Gait gait=Gait::Idle;
     std::uint8_t segment=0;
     bool lamp=false;
-    std::uint8_t camera=0,shutter=0,site=0,zoom=0; // 举机进度、快门序号、候选灾害、镜头伸出比例
+    std::uint8_t camera=0,shutter=0,site=0,zoom=0; // 举机目标、快门序号、候选灾害、镜头伸出比例
     Tripod stand;
+    MotionRange range=MotionRange::Near; // 下行由服务器根据接收者视点填写。
     bool operator==(const Motion&) const=default;
 };
 
+using MotionBatch=std::array<Motion,maxRoomPlayers-1>;
+bool ImportantChange(const Motion& before,const Motion& after);
+bool IsMotionPacket(const Bytes& data);
 Bytes EncodeMotion(const Motion& pose);
 bool DecodeMotion(const Bytes& data,Motion& pose);
+Bytes EncodeMotionBatch(std::uint32_t receiver,const MotionBatch& poses,std::size_t count);
+std::size_t DecodeMotionBatch(const Bytes& data,std::uint32_t receiver,MotionBatch& poses);
 bool ValidNickname(std::string_view name);
 Bytes Encode(const Message& message);
 bool Decode(const Bytes& bytes,Message& message);

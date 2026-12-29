@@ -110,7 +110,8 @@ int main(int argc,char** argv)
     auto path=config.u8string();
     std::printf("联机配置：%s\n",reinterpret_cast<const char*>(path.c_str()));
     std::vector<EnvironmentConfig> entries;
-    if (!LoadServerConfig(config,entries)) { return 1; }
+    int outboundMbps=3;
+    if (!LoadServerConfig(config,entries,outboundMbps)) { return 1; }
     if (gameOnly)
     {
         // 独立节点只托管指定环境，不能凭一个不存在的标识启动默认房间。
@@ -237,8 +238,41 @@ int main(int argc,char** argv)
     std::signal(SIGINT,[](int){ stopping=1; });
     std::signal(SIGTERM,[](int){ stopping=1; });
     std::printf("\n雪境之巅 | 游戏 UDP %u | Ctrl+C 停止\n",unsigned(gamePort));
+    // 各环境共用本进程的出口。按整机预算预留 20% 给校时、可靠消息和重传。
+    std::printf("进程出口预算 %d Mbps，包含目录及本进程的所有游戏服。\n",outboundMbps);
+    auto sampled=std::chrono::steady_clock::now();
+    double share=.80,peak=0;
+    unsigned samples=0;
     while (!stopping)
     {
+        const auto now=std::chrono::steady_clock::now();
+        const auto seconds=std::chrono::duration<double>(now-sampled).count();
+        if (seconds>=1.)
+        {
+            sampled=now;
+            unsigned connections=0,playing=0;
+            auto bytes=directory.TakeOutboundBytes();
+            for (auto& server:servers) { if (server) { bytes+=server->CollectTraffic(connections,playing); } }
+            const double mbps=bytes*8.0/seconds/1e6;
+            // 可靠事件突增时只降低姿态频率，负载回落后逐步恢复，避免频繁切换。
+            if (mbps>outboundMbps*.90) { share-=.08; }
+            else if (mbps<outboundMbps*.80) { share+=.02; }
+            share=std::clamp(share,.50,.80);
+            const double perPlayer=outboundMbps*125000.*share/(playing?playing:1);
+            const auto budget=static_cast<unsigned>(std::clamp(perPlayer,300.,2000.));
+            for (auto& server:servers) { if (server) { server->SetMotionBudget(budget); } }
+            if (mbps>peak) { peak=mbps; }
+            if (++samples==10)
+            {
+                if (connections || peak>0)
+                {
+                    std::printf("[网络] 连接 %u  房内 %u  出口 %.2f Mbps  近 10 秒峰值 %.2f Mbps  移动预算 %u B/s/人\n",
+                                connections,playing,mbps,peak,budget);
+                }
+                samples=0;
+                peak=0;
+            }
+        }
         if (gameOnly)
         {
             if (!servers.front()->Update(4)) { return 1; }
