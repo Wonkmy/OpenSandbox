@@ -1,5 +1,6 @@
 #include "RoomServer.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <random>
 #include <thread>
@@ -117,6 +118,8 @@ void RoomServer::Leave(Peer peer)
     session.motion={};
     session.ticket={};
     session.nextWhistle={};
+    session.fireUses=0;
+    session.nextFire={};
     realm.refreshLobby=true;
 }
 
@@ -127,7 +130,7 @@ void RoomServer::Remove(Peer peer,bool keepSeat)
     {
         auto& room=realms.at(session.realm).rooms[session.mountain][session.room];
         room.held.push_back({session.player,session.ticket,
-            std::chrono::steady_clock::now()+std::chrono::seconds(reconnectSeconds),session.nextWhistle});
+            std::chrono::steady_clock::now()+std::chrono::seconds(reconnectSeconds),session.nextWhistle,session.fireUses});
     }
     Leave(peer);
     sessions[peer]={};
@@ -151,6 +154,7 @@ bool RoomServer::Resume(Peer peer,const Message& request)
     {
         session.player=seat->player;
         session.nextWhistle=seat->nextWhistle;
+        session.fireUses=seat->fireUses;
         room.held.erase(seat);
         room.peers.push_back(peer);
     }
@@ -164,6 +168,7 @@ bool RoomServer::Resume(Peer peer,const Message& request)
         if (old==room.peers.end()) { return false; }
         session.player=sessions[*old].player;
         session.nextWhistle=sessions[*old].nextWhistle;
+        session.fireUses=sessions[*old].fireUses;
         sessions[*old]={};
         network.Drop(*old);
         *old=peer;
@@ -181,6 +186,68 @@ std::uint32_t RoomServer::Room::ElapsedMs() const
 {
     auto age=std::chrono::steady_clock::now()-started;
     return static_cast<std::uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(age).count());
+}
+
+void RoomServer::TendFire(Peer peer,const Campfire& target)
+{
+    auto& session=sessions[peer];
+    auto& room=realms.at(session.realm).rooms[session.mountain][session.room];
+    auto& fires=room.fires;
+    const auto ms=room.ElapsedMs();
+    std::erase_if(fires,[ms](const Campfire& f){ return f.endMs<=ms; });
+    Message reply{Op::Fires,session.realm};
+    reply.mountain=session.mountain;
+    reply.room=session.room;
+    reply.self=session.player.id;
+    const auto& player=session.motion.latest;
+    const auto now=std::chrono::steady_clock::now();
+    auto within=[](const auto& a,const Campfire& b,float radius,float height)
+    {
+        float dx=a.x-b.x,dz=a.z-b.z;
+        return dx*dx+dz*dz<=radius*radius && std::abs(a.y-b.y)<=height;
+    };
+    // 地形和准星由客户端判断。服务端复核同房目标和最近一次脚底坐标，给移动同步留少量余量。
+    if (!player.id || now-session.motion.received>std::chrono::seconds(3) || now<session.nextFire)
+    {
+        reply.fireError=FireError::Range;
+    }
+    else if (target.id)
+    {
+        auto fire=std::find_if(fires.begin(),fires.end(),[&](const Campfire& f){ return f.id==target.id; });
+        if (fire==fires.end()) { reply.fireError=FireError::Expired; }
+        else if (!within(player,*fire,fireRadius+.65f,fireHeight+.45f)) { reply.fireError=FireError::Range; }
+        else
+        {
+            // 同时添柴按收包顺序累加，不能用客户端看到的旧剩余时间覆盖其他人的投入。
+            fire->endMs+=fireKitMs;
+            fire->fedMs=ms;
+        }
+    }
+    else if (!within(player,target,2.1f,1.5f)) { reply.fireError=FireError::Range; }
+    else if (std::any_of(fires.begin(),fires.end(),[&](const Campfire& f){ return within(target,f,fireRadius,fireHeight); }))
+    {
+        reply.fireError=FireError::Nearby;
+    }
+    else if (fires.size()>=maxRoomPlayers) { reply.fireError=FireError::Full; }
+    else
+    {
+        fires.push_back({room.nextFireId++,ms,ms+fireKitMs,ms,target.x,target.y,target.z});
+    }
+    const bool accepted=reply.fireError==FireError::None;
+    if (accepted)
+    {
+        ++session.fireUses;
+        session.nextFire=now+std::chrono::milliseconds(450);
+    }
+    reply.fireUses=session.fireUses;
+    reply.fires=fires;
+    const auto bytes=Encode(reply);
+    // 只在状态变化时发可靠快照，不按帧广播剩余秒数。失败仅回给本人。
+    const auto recipients=room.peers;
+    for (Peer listener:recipients)
+    {
+        if ((accepted || listener==peer) && !network.Send(listener,bytes)) { Remove(listener,true); }
+    }
 }
 
 void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
@@ -257,6 +324,14 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
         return;
     }
     if (!session.realm || request.realm!=session.realm) { Remove(peer); return; }
+    if (request.op==Op::TendFire)
+    {
+        if (session.room!=lobby && request.mountain==session.mountain && request.room==session.room)
+        {
+            TendFire(peer,request.target);
+        }
+        return;
+    }
     if (request.op==Op::Whistle)
     {
         // 只向当前房间回送，包括本人。各自按听者的位置和天气处理声音。
@@ -325,6 +400,8 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
             {
                 room.started=now;
                 room.world={};
+                room.fires.clear();
+                room.nextFireId=1;
                 room.nextHazard=13000;
                 room.lastSync=0;
             }
@@ -391,12 +468,17 @@ void RoomServer::Publish(std::uint8_t id,Realm& realm)
             roster.room=static_cast<std::uint8_t>(index);
             room.world.ms=room.ElapsedMs();
             roster.world=room.world;
+            for (auto& fire:room.fires)
+            {
+                if (fire.endMs>room.world.ms) { roster.fires.push_back(fire); }
+            }
             for (Peer peer:recipients) { roster.members.push_back(sessions[peer].player); }
             for (Peer peer:recipients)
             {
                 // 成员变化后同一个站位可能已经换人。重发当前姿态，无需等待远处玩家下次移动。
                 sessions[peer].motion.sent={};
                 roster.self=sessions[peer].player.id;
+                roster.fireUses=sessions[peer].fireUses;
                 roster.ticket=sessions[peer].ticket; // 不放进公共成员列表。
                 // 已经收到过名单的玩家仍有原凭据，发包失败时走与意外掉线相同的处理。
                 if (!network.Send(peer,Encode(roster))) { Remove(peer,true); }

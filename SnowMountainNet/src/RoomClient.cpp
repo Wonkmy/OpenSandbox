@@ -17,6 +17,11 @@ void RoomClient::ClearRoom()
     members.clear();
     movements.clear();
     whistles.clear();
+    fires.clear();
+    fireUses=0;
+    firePending=false;
+    nextFire={};
+    fireError=FireError::None;
     world={};
     clockAnchor={};
     anchorSeconds=correction=0;
@@ -192,6 +197,26 @@ bool RoomClient::SendWhistle(float x,float y,float z)
     return true;
 }
 
+bool RoomClient::TendFire(const Campfire& target)
+{
+    auto now=std::chrono::steady_clock::now();
+    if (state!=State::InRoom || firePending || now<nextFire) { return false; }
+    Message msg{Op::TendFire,realm};
+    msg.mountain=mountain;
+    msg.room=room;
+    msg.target=target;
+    if (!network.Send(0,Encode(msg))) { return false; }
+    firePending=true;
+    nextFire=now+std::chrono::milliseconds(650);
+    network.Flush();
+    return true;
+}
+
+FireError RoomClient::TakeFireError()
+{
+    return std::exchange(fireError,FireError::None);
+}
+
 bool RoomClient::Leave()
 {
     if (state!=State::InRoom) { return false; }
@@ -313,6 +338,18 @@ bool RoomClient::Receive(const Bytes& bytes)
               msg.reason==Rejection::BadName?"昵称无效":"山脉或房间不存在";
         return true;
     }
+    if (msg.op==Op::Fires)
+    {
+        if (state!=State::InRoom || msg.mountain!=mountain || msg.room!=room) { return true; }
+        fires=std::move(msg.fires);
+        if (msg.self==self)
+        {
+            firePending=false;
+            fireUses=msg.fireUses;
+            fireError=msg.fireError;
+        }
+        return true;
+    }
     if (msg.op==Op::Whistle)
     {
         // 退房、读图和重连期间不补播。可靠包延迟太久时，声源已失去参考价值。
@@ -339,6 +376,10 @@ bool RoomClient::Receive(const Bytes& bytes)
     if (state==State::Reconnecting && !resumeSent) { return false; }
     if (self && ticket!=msg.ticket) { return false; }
     SyncWorld(msg.world);
+    // 读图及重连直接使用名单中的现状，玩家进退房更新名单时仍等待本人的操作回执。
+    fires=std::move(msg.fires);
+    fireUses=msg.fireUses;
+    if (state!=State::InRoom) { firePending=false; fireError=FireError::None; }
     self=msg.self;
     ticket=msg.ticket;
     dialing=resumeSent=false;

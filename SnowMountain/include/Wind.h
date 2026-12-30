@@ -4,6 +4,7 @@
 
 // 主线程写入，音频回调只读取各通道的原子值。
 extern std::atomic<float> windLevel,walking,brookGain;
+extern std::atomic<float> fireGain;
 extern std::atomic<bool> splash,uiClick,cameraShutter;
 extern std::atomic<int> footstep;
 extern std::atomic<float> windGain,stepGain,breathGain,clickGain;

@@ -259,7 +259,8 @@ void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
     bool use[4]={};
     for (int i=0;i<4;i++)
     {
-        if (run.usedSlot!=i) { continue; }
+        // if (run.usedSlot!=i) { continue; } // 添柴是联机操作，不额外占用背包格。
+        if (run.usedSlot!=(i==3?SlotCoat:i) || (multiplayer && i==SlotFire)) { continue; }
         if (!run.items[i]) { NotifyClimb("没有剩余物资"); }
         else if (!run.equipped[i]) { NotifyClimb(TextFormat("按 %s 打开背包，选择携带",Shortcut(ActBag))); }
         else { use[i]=true; }
@@ -293,7 +294,8 @@ void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
         use[2]=false;
         NotifyClimb("请在围栏外生火");
     }
-    if (use[2]) { NotifyClimb(nearby && run.fuel>0?"火堆仍在燃烧":multiplayer?"已生火，附近体力恢复加快":"已生火，靠近火堆取暖"); }
+    // 旧版 multiplayer?"已生火，附近体力恢复加快" 在本地提前报成功。多人改由房间回执确认。
+    if (use[2]) { NotifyClimb(nearby && run.fuel>0?"火堆仍在燃烧":"已生火，靠近火堆取暖"); }
     if (use[2] && (!nearby || run.fuel<=0))
     {
         run.items[2]--;
@@ -318,7 +320,8 @@ void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
         }
     }
     if (consumed && !SaveProgress()) { NotifyClimb("消耗记录未保存，请检查存档目录"); }
-    run.warm=nearby && run.fuel>0;
+    // 联机在本帧移动前已根据房间内所有篝火判断取暖，单人继续使用个人火堆。
+    if (!multiplayer) { run.warm=nearby && run.fuel>0; }
     // 背包升级只降低徒步惩罚，背包界面和传送仍按实际千克数计算。
     float weight=multiplayer?0.f:LoadPenalty(Weight(run.items));
     float tired=1-Smooth(0,40,run.energy);
@@ -468,14 +471,15 @@ void UpdateClimb(float x,float z,float moved,float dt)
     if (run.outcome) { screen=Result; EnableCursor(); }
 }
 
-void DrawFire(float time)
+void DrawFire(float time,Vector3 p,float strength)
 {
-    if (run.fuel<=0) { return; }
-    Vector3 p=run.fire;
+    // 原来只绘制 run.fuel>0 时的 run.fire。现在由调用处筛选仍在燃烧的火堆。
+    // if (run.fuel<=0) { return; }
+    // Vector3 p=run.fire;
     DrawCylinder(p,.34f,.39f,.14f,9,{63,39,24,255});
     for (int i=0;i<9;i++)
     {
-        float h=.38f+.16f*sinf(time*8+i*5);
+        float h=(.38f+.16f*sinf(time*8+i*5))*strength;
         Vector3 b=p+Vector3{.21f*cosf(i*2.4f),.1f,.21f*sinf(i*2.4f)};
         DrawCylinderEx(b,b+Vector3{.09f,h,0},.145f,.008f,7,
             i%2?Color{255,127,32,255}:Color{255,211,99,255});

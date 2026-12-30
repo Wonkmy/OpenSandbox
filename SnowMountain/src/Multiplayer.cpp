@@ -1,6 +1,7 @@
 #include "Multiplayer.h"
 #include "BaseShop.h"
 #include "Climb.h"
+#include "Campfire.h"
 #include "Climbers.h"
 #include "Outfit.h"
 #include "ResourcePack.h"
@@ -21,7 +22,7 @@
 
 bool multiplayer=false;
 int onlinePack[6]={};
-const char* onlineEffects[]={"体力 +32","体力 +18","火堆附近加快体力恢复","可穿脱，不计算失温","指示峰顶方位","照明，不耗电"};
+const char* onlineEffects[]={"体力 +32","体力 +18","共享体力恢复，添柴 +24 秒","可穿脱，不计算失温","指示峰顶方位","照明，不耗电"};
 
 namespace
 {
@@ -407,6 +408,7 @@ void ExitMultiplayer(int& choice)
     choice=singleChoice;
 }
 
+snow::net::RoomClient& OnlineClient() { return directory.Client(); }
 double OnlineSeconds() { return directory.Client().WorldSeconds(); }
 const snow::net::RoomWorld& OnlineWorld() { return directory.Client().World(); }
 
@@ -597,6 +599,7 @@ bool DrawReconnectFrame()
         walking.store(0);
         windLevel.store(0);
         brookGain.store(0);
+        fireGain.store(0);
         WildernessSound(0,0,0,0);
         SilenceWhistles();
     }
@@ -636,6 +639,7 @@ bool LoadOnlineMountain(MountainScene& world,int choice)
 {
     auto& client=directory.Client();
     if (client.Status()!=State::InRoom || client.Mountain()!=choice) { return false; }
+    fireGain.store(0);
     SilenceWhistles();
     bool loaded=false;
     {
@@ -656,6 +660,7 @@ bool LoadOnlineMountain(MountainScene& world,int choice)
 
 void LeaveOnlineRoom(bool loadFailed)
 {
+    ResetCampfires();
     auto& client=directory.Client();
     UnloadWhistles();
     ClearClimbers();

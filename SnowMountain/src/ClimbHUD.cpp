@@ -1,5 +1,6 @@
 #include "ClimbHUD.h"
 #include "Climb.h"
+#include "Campfire.h"
 #include "Multiplayer.h"
 #include "MountainUI.h"
 #include "Progression.h"
@@ -362,10 +363,14 @@ float DrawClimbVitals(float left,float top)
     float height=multiplayer?131.f:170.f;
     float bottom=top+height;
     Tile(left,top,274,height);
-    if (run.resting || (run.recovery>0 && run.energy<100))
+    if (multiplayer && run.warm && GetTime()<run.fireHintUntil)
+    {
+        Label(left+17,top+13,"共享篝火   停步恢复 +8 / 秒",17,gold);
+    }
+    else if (run.resting || (run.recovery>0 && run.energy<100))
     {
         Label(left+17,top+13,run.energy>=100?"体力已满":
-            TextFormat("%s  +%.1f / 秒",run.resting?"休息恢复":"原地恢复",run.recovery),17,teal);
+            TextFormat("%s  +%.1f / 秒",run.resting?"休息恢复":multiplayer && run.warm?"篝火恢复":"原地恢复",run.recovery),17,teal);
     }
     else
     {
@@ -399,6 +404,22 @@ float DrawClimbVitals(float left,float top)
     return bottom+10;
 }
 
+// 两根带年轮的短木和加号。联机专用操作，不另设背包库存。
+static void DrawWoodIcon(float x,float y,Color tint)
+{
+    for (int i=0;i<2;++i)
+    {
+        float px=x+8+i*6,py=y+24+i*11;
+        for (float dy:{-4.f,4.f}) { StrokeUI(UIPos(px,py+dy),UIPos(px+22,py-11+dy),2*scaleUI,tint); }
+        DrawRing(UIPos(px+22,py-11),3.6f*scaleUI,5.6f*scaleUI,-100,92,12,tint);
+        DrawCircleV(UIPos(px,py),6*scaleUI,tint);
+        DrawCircleV(UIPos(px,py),4*scaleUI,ink);
+        DrawCircleV(UIPos(px,py),1.6f*scaleUI,tint);
+    }
+    Box(x+36,y+1,2.7f,11,tint);
+    Box(x+32,y+5,11,2.7f,tint);
+}
+
 // 图标沿用菜单手绘图集。单人最后一格保留休息，多人才显示吹哨。
 static void DrawActionBar(float bottom,bool locked)
 {
@@ -408,6 +429,7 @@ static void DrawActionBar(float bottom,bool locked)
         {-1,Emblem::Snack,supplies[0],accents[0],true,false},
         {-1,Emblem::Drink,supplies[1],accents[1],true,false},
         {-1,Emblem::Tinder,supplies[2],accents[2],true,false},
+        {-1,Emblem::Tinder,"添柴",gold,run.items[2]>0 && run.equipped[2],FireTargeted()},
         {-1,Emblem::Jacket,supplies[3],accents[3],true,run.coatOn},
         {-1,Emblem::Lamp,supplies[5],accents[5],run.items[5]>0 && (multiplayer || run.battery>0),run.lampOn},
         {-1,Emblem::Compass,supplies[4],accents[4],run.items[4]>0,run.guiding},
@@ -417,19 +439,23 @@ static void DrawActionBar(float bottom,bool locked)
         multiplayer?Slot{ActWhistle,Emblem::Whistle,"吹哨",gold,!run.falling,false}:
                     Slot{ActRest,Emblem::Rest,run.resting?"继续攀登":"原地休息",gold,!run.falling,run.resting}
     };
-    for (int i=0;i<4;++i) { slots[i].available=run.items[i]>0 && run.equipped[i]; }
+    // 原 slots[i] 与物资一一对应。添柴和生火共用第 3 种物资，保暖衣顺延一格。
+    for (int i=0;i<4;++i) { slots[i==3?SlotCoat:i].available=run.items[i]>0 && run.equipped[i]; }
 
     constexpr int count=int(sizeof(slots)/sizeof(slots[0]));
     static_assert(count==SlotCount);
     constexpr float width=72,height=76,gap=6,groupGap=10;
-    constexpr float start=640-(count*width+(count-1)*gap+groupGap)*.5f;
+    int shown=multiplayer?count:count-1;
+    float start=640-(shown*width+(shown-1)*gap+groupGap)*.5f;
     float y=bottom-height;
-    float pos[count];
+    float pos[count]{};
     int selected=run.selectedSlot;
     // 分批画底图、图标和文字，避免每格反复切换图集。
     for (int i=0;i<count;++i)
     {
-        float x=pos[i]=start+i*(width+gap)+(i>=4?groupGap:0);
+        if (!multiplayer && i==SlotWood) { continue; }
+        int column=i-(!multiplayer && i>SlotWood);
+        float x=pos[i]=start+column*(width+gap)+(i>SlotCoat?groupGap:0);
         auto& slot=slots[i];
         if (!slot.available) { slot.tint={116,136,151,255}; }
         // 以前按 UIHit 判断悬停。现在只跟随本局选中的格子，空格也保留高亮。
@@ -439,11 +465,17 @@ static void DrawActionBar(float bottom,bool locked)
     }
     for (int i=0;i<count;++i)
     {
+        if (i==SlotWood)
+        {
+            if (multiplayer) { DrawWoodIcon(pos[i]+14,y+18,slots[i].tint); }
+            continue;
+        }
         float size=i<SlotMark?44.f:40.f;
         DrawEmblem(slots[i].icon,pos[i]+(width-size)*.5f,y+(i<SlotMark?19:27),size,slots[i].tint);
     }
     for (int i=0;i<count;++i)
     {
+        if (!multiplayer && i==SlotWood) { continue; }
         const auto& slot=slots[i];
         float x=pos[i];
         if (slot.action>=0)
@@ -491,7 +523,13 @@ static void DrawActionBar(float bottom,bool locked)
 #endif
     const auto& current=slots[selected];
     const char* state="";
-    if (selected<4 && run.items[selected] && !run.equipped[selected]) { state="背包内"; }
+    int item=selected==SlotCoat?3:selected==SlotWood?2:selected;
+    if (selected<=SlotCoat && run.items[item] && !run.equipped[item]) { state="背包内"; }
+    else if (selected==SlotWood)
+    {
+        state=!current.available?"没有生火包":FireTargeted()?"+24 秒   生火包 -1":"瞄准篝火";
+    }
+    else if (selected==SlotFire && multiplayer && current.available) { state="共享篝火"; }
     else if (selected==SlotLamp && run.items[5] && !multiplayer) { state=TextFormat("%.0f%%",ceilf(run.battery*100/LampCapacity())); }
     else if (!current.available && selected<SlotMark) { state="未携带"; }
     else if (selected==SlotCoat) { state=run.coatOn?"已穿":"未穿"; }
@@ -717,8 +755,9 @@ void DrawClimbHUD(float z,float x,Vector3 forward,int weatherIcon,const char* sk
         if (run.camping && !run.warm && run.temp>=34) { detail="帐篷挡风，体温缓慢下降"; }
         CenterText(640,cy+5,detail,22,paper);
     }
-    else if (multiplayer && run.warm) { tip=TextFormat("火堆附近恢复加快  %.0f 秒",ceilf(run.fuel)); }
-    else if (run.warm) { tip=TextFormat("体温恢复   火堆取暖  %.0f 秒",ceilf(run.fuel)); }
+    // else if (multiplayer && run.warm) { tip=TextFormat("火堆附近恢复加快  %.0f 秒",ceilf(run.fuel)); }
+    // 联机剩余时间跟随实际火堆，底部不再常驻一整行提示。
+    else if (!multiplayer && run.warm) { tip=TextFormat("体温恢复   火堆取暖  %.0f 秒",ceilf(run.fuel)); }
     else if (run.temp<34) { tip="体温过低   喝热饮或生火取暖"; }
     else if (run.energy<22 && !run.resting) { tip=multiplayer?"体力不足   停下恢复或补充能量":"体力不足   休息或吃能量棒"; }
     // else if (z<=WorldZ(-106)+3 && fabsf(x-Trail(WorldZ(-106)))>=2.8f) { tip="靠近橙色峰旗完成登顶"; }

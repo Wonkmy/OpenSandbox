@@ -17,8 +17,8 @@ inline constexpr float loadCost=.044f,loadSlow=.015f;
 inline constexpr float walkSpeed=2.18f,sprintSpeed=4.2f;
 
 enum ScreenState { Menu,Climbing,Backpack,Paused,Result,Markers,Entering,Journal,Encounter,TrialSign,RegionMap };
-// 前四格与背包顺序一致。头灯在引导仪前，最后一格单人休息、多人吹哨。
-enum BarSlot { SlotFood,SlotDrink,SlotFire,SlotCoat,SlotLamp,SlotGuide,SlotMark,SlotTravel,SlotBag,SlotSignal,SlotCount };
+// 多人把添柴放在生火包旁边，背包物资下标保持原样。
+enum BarSlot { SlotFood,SlotDrink,SlotFire,SlotWood,SlotCoat,SlotLamp,SlotGuide,SlotMark,SlotTravel,SlotBag,SlotSignal,SlotCount };
 struct Climb
 {
     int selectedSlot=SlotFood,usedSlot=-1;
@@ -43,6 +43,8 @@ struct Climb
     bool bestEnding=false;
     int unlockedMountain=-1; // 只在本局首次解锁下一座山时显示提示。
     float fuel=0;
+    unsigned fireUses=0;
+    double fireHintUntil=0;
     Vector3 fire{};
     const char* outcome=nullptr;
     float distance=0,noticeTime=0;
@@ -78,4 +80,4 @@ void NotifyClimb(const char* text);
 void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
                          float wind,float snow,Vector3 climate,float night);
 void UpdateClimb(float x,float z,float moved,float dt);
-void DrawFire(float time);
+void DrawFire(float time,Vector3 p,float strength=1);

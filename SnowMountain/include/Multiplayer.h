@@ -4,7 +4,8 @@
 
 struct MountainScene;
 struct ClimbSession;
-namespace snow::net { struct RoomWorld; }
+namespace snow::net { struct RoomWorld; class RoomClient; }
+snow::net::RoomClient& OnlineClient();
 double OnlineSeconds();
 const snow::net::RoomWorld& OnlineWorld();
 int OnlineSpawnSlot();

@@ -21,7 +21,8 @@ namespace snow::net
 // static constexpr std::uint8_t version=10; // v11 在每个环境的地址后增加一个状态字节。
 // static constexpr std::uint8_t version=11; // v12 新增房内哨声，移动包长度不变。
 // static constexpr std::uint8_t version=12; // v13 压缩姿态，上行单人、下行按接收者合包。
-static constexpr std::uint8_t version=13;
+// static constexpr std::uint8_t version=13; // v14 名单增加共享篝火，点火和添柴走可靠通道。
+static constexpr std::uint8_t version=14;
 
 #if 0 // 原版逐条转发浮点坐标，六人同行时每个样本都需要独立的协议头。
 // 普通移动包 39 字节，三脚架只附加位置和朝向共 20 字节。
@@ -319,6 +320,19 @@ Bytes Encode(const Message& msg)
         data.push_back(static_cast<std::uint8_t>(text.size()));
         data.insert(data.end(),text.begin(),text.end());
     };
+    auto putFires=[&]()
+    {
+        putId(msg.fireUses);
+        data.push_back(static_cast<std::uint8_t>(msg.fires.size()));
+        for (const auto& fire:msg.fires)
+        {
+            putId(fire.id);
+            putId(fire.litMs);
+            putId(fire.endMs);
+            putId(fire.fedMs);
+            for (float v:{fire.x,fire.y,fire.z}) { putId(std::bit_cast<std::uint32_t>(v)); }
+        }
+    };
     switch (msg.op)
     {
     case Op::Environments:
@@ -353,6 +367,22 @@ Bytes Encode(const Message& msg)
         }
         break;
     case Op::SelectRealm: break;
+    case Op::TendFire:
+        data.push_back(msg.mountain);
+        data.push_back(msg.room);
+        putId(msg.target.id);
+        if (!msg.target.id)
+        {
+            for (float v:{msg.target.x,msg.target.y,msg.target.z}) { putId(std::bit_cast<std::uint32_t>(v)); }
+        }
+        break;
+    case Op::Fires:
+        data.push_back(msg.mountain);
+        data.push_back(msg.room);
+        putId(msg.self);
+        data.push_back(static_cast<std::uint8_t>(msg.fireError));
+        putFires();
+        break;
     case Op::Whistle:
         data.push_back(msg.mountain);
         data.push_back(msg.room);
@@ -400,6 +430,7 @@ Bytes Encode(const Message& msg)
         if (msg.op==Op::World) { break; }
         putId(msg.self);
         for (auto part:msg.ticket) { putId(part); }
+        putFires();
         for (const auto& member:msg.members)
         {
             putId(member.id);
@@ -442,6 +473,30 @@ bool Decode(const Bytes& data,Message& msg)
         if (length>data.size()-pos) { return false; }
         text.assign(data.begin()+pos,data.begin()+pos+length);
         pos+=length;
+        return true;
+    };
+    auto readFirePosition=[&](Campfire& fire)
+    {
+        for (float* v:{&fire.x,&fire.y,&fire.z})
+        {
+            *v=std::bit_cast<float>(getId());
+            if (!std::isfinite(*v) || std::abs(*v)>100000.f) { return false; }
+        }
+        return true;
+    };
+    auto readFires=[&]()
+    {
+        if (data.size()-pos<5) { return false; }
+        msg.fireUses=getId();
+        auto count=data[pos++];
+        if (count>maxRoomPlayers || data.size()-pos<28u*count) { return false; }
+        for (int i=0;i<count;++i)
+        {
+            Campfire fire{getId(),getId(),getId(),getId()};
+            if (!fire.id || fire.endMs<=fire.litMs || fire.fedMs<fire.litMs ||
+                fire.fedMs>=fire.endMs || !readFirePosition(fire)) { return false; }
+            msg.fires.push_back(fire);
+        }
         return true;
     };
     switch (msg.op)
@@ -488,6 +543,19 @@ bool Decode(const Bytes& data,Message& msg)
         return pos==data.size();
     }
     case Op::SelectRealm: return data.size()==5;
+    case Op::TendFire:
+        if (data.size()<11 || data[5]>=mountainCount || data[6]==lobby) { return false; }
+        msg.mountain=data[5];
+        msg.room=data[6];
+        msg.target.id=getId();
+        return msg.target.id ? data.size()==11 : data.size()==23 && readFirePosition(msg.target);
+    case Op::Fires:
+        if (data.size()<12 || data[5]>=mountainCount || data[6]==lobby) { return false; }
+        msg.mountain=data[5];
+        msg.room=data[6];
+        msg.self=getId();
+        msg.fireError=static_cast<FireError>(data[pos++]);
+        return msg.self && msg.fireError<=FireError::Range && readFires() && pos==data.size();
     case Op::Whistle:
         if (data.size()!=27 || data[5]>=mountainCount || data[6]==lobby) { return false; }
         msg.mountain=data[5];
@@ -566,7 +634,7 @@ bool Decode(const Bytes& data,Message& msg)
     if (data.size()-pos<20) { return false; }
     msg.self=getId();
     for (auto& part:msg.ticket) { part=getId(); }
-    if (!msg.self || msg.ticket==ResumeTicket{}) { return false; }
+    if (!msg.self || msg.ticket==ResumeTicket{} || !readFires()) { return false; }
     bool foundSelf=false;
     while (pos<data.size())
     {

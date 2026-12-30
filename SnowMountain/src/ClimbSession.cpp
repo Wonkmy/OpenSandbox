@@ -3,6 +3,8 @@
 #include "BaseShop.h"
 #include "Biomes.h"
 #include "Climb.h"
+#include "Campfire.h"
+#include "SnowNet/RoomClient.h"
 #include "Expedition.h"
 #include "JournalUI.h"
 #include "MountainMap.h"
@@ -47,6 +49,7 @@ void ClimbSession::Start(int choice)
         return;
     }
     run=Climb{};
+    if (multiplayer) { run.fireUses=OnlineClient().FireUses(); }
     if (trial)
     {
         // 先加载，再将本次票价写入正式存档。写入失败不放行，也不扣金币。
@@ -648,6 +651,7 @@ void ClimbSession::UpdateFootstepsAndCamera(float dt,float moved)
 float ClimbSession::Update()
 {
     run.usedSlot=-1;
+    if (multiplayer) { UpdateCampfires(*this); }
     // 本机多开切换窗口时，后台角色停步，保留视野观察同伴，不弹出暂停面板。
     if (multiplayer && screen==Climbing && !IsWindowFocused())
     {
@@ -669,7 +673,12 @@ float ClimbSession::Update()
         run.wheelRemainder+=step;
         int steps=int(run.wheelRemainder);
         run.wheelRemainder-=steps;
-        run.selectedSlot=(run.selectedSlot+steps%SlotCount+SlotCount)%SlotCount;
+        // 单人滚轮跨过添柴格，正反向循环和手柄共用相同的显示顺序。
+        // run.selectedSlot=(run.selectedSlot+steps%SlotCount+SlotCount)%SlotCount;
+        int count=multiplayer?SlotCount:SlotCount-1;
+        int slot=run.selectedSlot-(!multiplayer && run.selectedSlot>SlotWood);
+        slot=(slot+steps%count+count)%count;
+        run.selectedSlot=slot+(!multiplayer && slot>=SlotWood);
         if (Pressed(ActUseSlot)) { run.usedSlot=run.selectedSlot; }
     }
     else { run.wheelRemainder=0; }
@@ -695,6 +704,7 @@ float ClimbSession::Update()
         mapStillTime=(run.falling || moved>0)?0.f:fminf(1.f,mapStillTime+dt);
     }
     UpdateFootstepsAndCamera(dt,moved);
+    if (multiplayer && screen==Climbing) { AimCampfire(*this); }
     return dt;
 }
 

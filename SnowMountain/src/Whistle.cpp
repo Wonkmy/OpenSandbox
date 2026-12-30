@@ -213,9 +213,10 @@ bool DrawWhistleHint(float x,float y,float width,bool showHint)
     }
     else if (readyAt-now>snow::net::whistleCooldown-1.5) { hint=replied?"已回应":"已吹哨"; }
     if (!hint) { return false; }
-    // 为快捷栏的常驻名称留出一行，体力警告、火堆提示同时出现时再上移。
+    // 为快捷栏的常驻名称留出一行，体力警告出现时再上移。
     float hintY=y-90;
-    if (run.warm || run.energy<22) { hintY-=56; }
+    // if (run.warm || run.energy<22) { hintY-=56; } // 篝火时间条已移到火堆上方。
+    if (run.energy<22) { hintY-=56; }
     Tile(488,hintY,304,35);
     CenterText(640,hintY+8,hint,17,heard?teal:paper);
     return true;

@@ -12,6 +12,8 @@ uniform sampler2D snowTex,snowN,stoneTex,stoneN,depthTex;
 uniform vec3 eye,sun;
 uniform vec3 lampDirection;
 uniform int partyCount;
+uniform int fireCount;
+uniform vec4 fireLights[6]; // xyz 为火焰中心，w 为随燃料和添柴变化的亮度
 uniform vec4 partyLights[6]; // 五盏队友灯，三脚架快门额外容纳摄影者的灯光
 uniform vec3 partyDirs[6];
 uniform vec4 weather; // 时间、阴云、雾、风雪
@@ -730,6 +732,18 @@ void main(){
             illumination+=partyLights[i].w*cone*falloff*(.28+.72*max(dot(n,-dir),0.));
         }
         c+=sqrt(max(base,vec3(.012)))*vec3(1.,.96,.84)*min(1.55*illumination,1.65)*max(vec3(0.),1.-c);
+    }
+    // 火光只影响近处材质，夜间更明显，依旧受后续雾和风雪遮挡。
+    if(fireCount>0 && kind!=4 && dist<40.){
+        float warmth=0.;
+        for(int i=0;i<fireCount;i++){
+            vec3 delta=fireLights[i].xyz-pos;
+            float d2=dot(delta,delta);
+            if(d2>=16.) continue;
+            float diffuse=max(0.,dot(n,delta)*inversesqrt(max(.01,d2)));
+            warmth+=fireLights[i].w*(.35+.65*diffuse)*(1.-smoothstep(.25,16.,d2))/(1.+.42*d2);
+        }
+        c+=vec3(1.,.48,.12)*min(1.,warmth)*mix(.93,.47,daylightFactor)*max(vec3(0.),1.-c);
     }
     // 直接给地形片元着色，箭头随坡面起伏，不会悬空或与地面争抢深度。
     // 密草会盖住地面，引导仪开启时也在叶片上延续同一处投影。

@@ -3,6 +3,7 @@
 #include "Climb.h"
 #include "Multiplayer.h"
 #include "SnowNet/RoomProtocol.h"
+#include "SnowNet/RoomClient.h"
 #include "Progression.h"
 #include "MountainUI.h"
 #include "Settings.h"
@@ -238,6 +239,35 @@ void DrawWilderness(const ClimbSession& play,const Camera3D& camera,int& triangl
         }
         return true;
     };
+    // 轻烟并入原有的透明粒子批次，顺风向上散开，避免为每团烟单独提交。
+    if (multiplayer && density>0)
+    for (const auto& fire:OnlineClient().Fires())
+    {
+        Vector3 base{fire.x,fire.y,fire.z};
+        float age=play.cycle-fire.litMs*.001f;
+        if (age<0 || play.cycle>=fire.endMs*.001f || Vector3DistanceSqr(eye,base)>32*32) { continue; }
+        int clouds=2+int(density*4);
+        for (int i=0;i<clouds;++i)
+        {
+            float t=fmodf(age*.48f+float(i)/clouds,1.f);
+            if (t>age*.48f) { continue; }
+            Vector3 p=base+Vector3{t*t*(.3f+play.wind*1.6f),.48f+2.1f*t,.1f*sinf(7*t+fire.id)};
+            float r=.12f+.38f*t;
+            if (!visible(p,r,8)) { continue; }
+            unsigned char alpha=static_cast<unsigned char>(44*sinf(t*PI));
+            Vector3 a=p+right*r;
+            for (int k=1;k<=8;++k)
+            {
+                Vector3 b=p+(right*cosf(k*PI/4)+up*sinf(k*PI/4))*r;
+                rlColor4ub(159,151,142,alpha);
+                rlVertex3f(p.x,p.y,p.z);
+                rlColor4ub(159,151,142,0);
+                rlVertex3f(a.x,a.y,a.z);
+                rlVertex3f(b.x,b.y,b.z);
+                a=b;
+            }
+        }
+    }
     const auto& h=play.hazard;
     if (h.elapsed>0 && mountain==2)
     {

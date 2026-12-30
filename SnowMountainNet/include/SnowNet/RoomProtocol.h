@@ -16,6 +16,8 @@ inline constexpr std::uint8_t mountainCount=5;
 inline constexpr std::uint8_t lobby=255;
 inline constexpr int reconnectSeconds=30;
 inline constexpr int whistleCooldown=5; // 每名登山者独立计时，单位为秒。
+inline constexpr std::uint32_t fireKitMs=24000;
+inline constexpr float fireRadius=3.5f,fireHeight=1.85f;
 using ResumeTicket=std::array<std::uint32_t,4>; // 只在本人连接中传输，不写入存档。
 // 山脉下标仍对应单机 routes，房间号在每座山内单独从 0 开始。
 inline constexpr std::array<const char*,mountainCount> mountains={"雾杉峰","银脊山","星落峰","沉月岭","天穹峰"};
@@ -73,7 +75,8 @@ struct EnvironmentInfo
 };
 bool ValidEnvironmentKey(std::string_view key);
 bool ValidGameIp(std::string_view ip);
-enum class Op : std::uint8_t { Counts=1, Join, Roster, Leave, Rejected, World, Resume, Realms, SelectRealm, Environments, Whistle };
+enum class Op : std::uint8_t { Counts=1, Join, Roster, Leave, Rejected, World, Resume, Realms, SelectRealm, Environments, Whistle,
+                               TendFire, Fires };
 enum class Rejection : std::uint8_t { Full=1, BadRoom, BadName, Expired };
 // 单座山总人数可能超过 255。
 using Counts=std::array<std::uint16_t,mountainCount>;
@@ -84,6 +87,14 @@ struct Whistle
     std::uint32_t id=0,ms=0;
     float x=0,y=0,z=0;
 };
+
+// 毫秒时间戳都相对于开房时刻。添柴只延长熄灭时间，保留最初点火时刻。
+struct Campfire
+{
+    std::uint32_t id=0,litMs=0,endMs=0,fedMs=0;
+    float x=0,y=0,z=0;
+};
+enum class FireError : std::uint8_t { None, Expired, Nearby, Full, Range };
 
 struct Message
 {
@@ -104,6 +115,10 @@ struct Message
     RoomWorld world;
     Appearance look;
     Whistle whistle;
+    Campfire target; // 申请时 id=0 表示点火，非零时只允许给指定火堆添柴。
+    std::vector<Campfire> fires;
+    std::uint32_t fireUses=0; // 玩家本次入房以来确认消耗的包数，断线后可核对。
+    FireError fireError=FireError::None;
 };
 
 enum class Gait : std::uint8_t { Idle, Walk, Run, Slide };

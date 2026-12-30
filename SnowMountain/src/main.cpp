@@ -108,6 +108,7 @@ int main()
         if (multiplayer && IsWindowMinimized())
         {
             trip.exposeAt=0; // 后台期间不补拍。
+            fireGain.store(0);
             if (screen!=Menu) { UpdateRoomPlayers(play); }
             WaitTime(.03);
             PollInputEvents();

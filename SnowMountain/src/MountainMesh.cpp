@@ -362,6 +362,26 @@ static int ClipHeight(const Vector3* src,int count,Vector3* dst,float y,bool abo
     return out;
 }
 
+// 复用地形的空间索引做短距离视线检测，洞口和悬岩不能只查露天高度。
+bool MeshBlocksSegment(Vector3 start,Vector3 end)
+{
+    Vector3 lo=Vector3Min(start,end),hi=Vector3Max(start,end);
+    float length=Vector3Distance(start,end);
+    Ray ray{start,Vector3Normalize(end-start)};
+    for (int i=0;i<int(nodes.size());)
+    {
+        const Node& node=nodes[i++];
+        if (!CheckCollisionBoxes({lo,hi},node.box)) { i=node.next; continue; }
+        for (int j=node.first;j<node.first+node.count;++j)
+        {
+            const auto& v=faces[j].v;
+            auto hit=GetRayCollisionTriangle(ray,positions[v[0]],positions[v[1]],positions[v[2]]);
+            if (hit.hit && hit.distance<length) { return true; }
+        }
+    }
+    return false;
+}
+
 bool MeshClear(float x,float z,float feet,float radius,float bodyHeight)
 {
     // 脚踝留出正常爬坡所需的空间，头顶和两侧必须同时通过。

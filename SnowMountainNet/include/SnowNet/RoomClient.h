@@ -22,6 +22,10 @@ public:
     const std::vector<Motion>& Movements() const { return movements; }
     bool SendWhistle(float x,float y,float z);
     const std::vector<Whistle>& Whistles() const { return whistles; }
+    bool TendFire(const Campfire& target);
+    const std::vector<Campfire>& Fires() const { return fires; }
+    std::uint32_t FireUses() const { return fireUses; }
+    FireError TakeFireError();
     const RoomWorld& World() const { return world; }
     double WorldSeconds() const;
     void Update();
@@ -56,6 +60,11 @@ private:
     std::vector<Member> members;
     std::vector<Motion> movements;
     std::vector<Whistle> whistles;
+    std::vector<Campfire> fires;
+    std::uint32_t fireUses=0;
+    FireError fireError=FireError::None;
+    bool firePending=false;
+    std::chrono::steady_clock::time_point nextFire{};
     std::string error;
     std::string serverIp;
     std::string environmentKey;

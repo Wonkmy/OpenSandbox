@@ -55,6 +55,8 @@ private:
         std::uint8_t room=lobby;
         std::chrono::steady_clock::time_point window{};
         std::chrono::steady_clock::time_point nextWhistle{};
+        std::uint32_t fireUses=0;
+        std::chrono::steady_clock::time_point nextFire{};
         bool connected=false;
         unsigned requests=0,updates=0;
     };
@@ -65,6 +67,7 @@ private:
         ResumeTicket ticket;
         std::chrono::steady_clock::time_point expires;
         std::chrono::steady_clock::time_point nextWhistle{};
+        std::uint32_t fireUses=0;
     };
     struct Room
     {
@@ -76,6 +79,8 @@ private:
         std::chrono::steady_clock::time_point nextAction{};
         std::chrono::steady_clock::time_point started{};
         RoomWorld world{};
+        std::vector<Campfire> fires;
+        std::uint32_t nextFireId=1;
         std::uint32_t nextHazard=13000,lastSync=0;
 
         std::uint32_t ElapsedMs() const;
@@ -100,6 +105,7 @@ private:
     // bool LoadRooms(const std::filesystem::path& config); // 原来每个环境重复读取同一份房间配置。
     Bytes Occupancy(std::uint8_t id) const;
     void Handle(Peer peer,const Bytes& data,bool realtime);
+    void TendFire(Peer peer,const Campfire& target);
     void Leave(Peer peer);
     void Remove(Peer peer,bool keepSeat=false);
     bool Resume(Peer peer,const Message& request);

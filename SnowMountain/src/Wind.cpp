@@ -9,6 +9,7 @@
 
 std::atomic<float> windLevel{.1f},walking{0};
 std::atomic<float> brookGain{0};
+std::atomic<float> fireGain{0};
 std::atomic<bool> splash{false};
 std::atomic<int> footstep{0};
 std::atomic<bool> uiClick{false};
@@ -47,6 +48,8 @@ void WindAudio(void *data,unsigned frames)
     static float beat=0;
     static float brook=0,waterStep=0;
     float nearby=brookGain.load();
+    float fire=fireGain.load();
+    static float fireVolume=0,pop=0;
     // 只在音频块开始时读取主线程的距离衰减。缓慢追随响度，进出水岸和暂停时不爆音。
     float fly=flyLevel.load(),gnat=gnatLevel.load(),rock=rockLevel.load(),gust=gustLevel.load();
     static float callTime=1,callPhase=0,callVol=0;
@@ -107,6 +110,14 @@ void WindAudio(void *data,unsigned frames)
         // 水岸的高频细流和涉水声随距离渐变，沿用环境与脚步音量。
         brook+=(nearby-brook)*.00032f;
         float stream=(air-bass)*brook*(.18f+.085f*pulse)+.018f*(hiss-air)*brook;
+        // 同房只混合一层近处火声。短促的爆裂声随添柴增强，离开火堆逐渐淡出。
+        fireVolume+=(fire-fireVolume)*.0004f;
+        if (fireVolume>.0001f)
+        {
+            if (seed<520000u) { pop=.2f+.36f*pulse; }
+            pop*=.992f;
+            stream+=fireVolume*((air-bass)*.14f+(n-hiss)*(.016f+pop));
+        }
         flyVol+=(fly-flyVol)*.00053f;
         gnatVol+=(gnat-gnatVol)*.00061f;
         rockVol+=(rock-rockVol)*.0014f;

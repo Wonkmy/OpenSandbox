@@ -1,5 +1,6 @@
 #include "SceneRenderer.h"
 #include "BaseShop.h"
+#include "Campfire.h"
 #include "Climb.h"
 #include "ClimbHUD.h"
 #include "ClimbSession.h"
@@ -77,6 +78,7 @@ static void ApplySceneUniforms(const ClimbSession& play,Vector3 beam,Vector4 gro
     SetShaderValue(world.land,GetShaderLocation(world.land,"floraTrail"),&play.floraTrail,SHADER_UNIFORM_VEC2);
     SetShaderValue(world.land,GetShaderLocation(world.land,"lampDirection"),&beam,SHADER_UNIFORM_VEC3);
     if (multiplayer) { ApplyClimberLights(world.land,eye,fromTripod); }
+    ApplyFireLights(world.land,eye);
     SetShaderValue(world.land,GetShaderLocation(world.land,"groundArrow"),&groundArrow,SHADER_UNIFORM_VEC4);
     SetShaderValue(world.land,GetShaderLocation(world.land,"guideHeight"),&guideHeight,SHADER_UNIFORM_FLOAT);
 }
@@ -151,11 +153,12 @@ static int DrawSceneView(const ClimbSession& play,Camera3D view,float dt,Vector3
     // 三脚架取景只重绘，动物行为及叫声每帧仅由玩家视角推进一次。
     DrawWildlife(view.position,fromTripod?0.f:dt,play.time,play.weather,beam,play.daylightFactor,triangles,tags?&view:nullptr);
     if (multiplayer) { DrawClimbers(play,view,beam,triangles,vertices,fromTripod,tags); }
-    if (screen!=Menu && run.fuel>0)
+    if (multiplayer && screen!=Menu) { DrawCampfires(play,view,triangles); }
+    else if (screen!=Menu && run.fuel>0)
     {
         // DrawFire(time);
         Vector3 extent{.6f,1.1f,.6f};
-        if (InFrustum({run.fire-extent,run.fire+extent})) { DrawFire(play.time); }
+        if (InFrustum({run.fire-extent,run.fire+extent})) { DrawFire(play.time,run.fire); }
         // 一个 9 边火盆和九个 7 边火苗，每边对应两个侧面和上下盖。
         triangles+=4*(9+9*7);
     }
@@ -490,6 +493,7 @@ static ClimbAction DrawClimbOverlay(ClimbSession& play,float dt,bool showGroundG
         // DrawClimbHUD(z,x,flat,weatherIcon,skyName,manual<0,locked,hud);
         if (!trip.camera && play.cameraLift<.45f)
         {
+            if (multiplayer && play.hud && screen==Climbing) { DrawCampfireHUD(play); }
             DrawClimbHUD(play.z,play.x,play.flat,weatherIcon,skyName,play.manual<0,play.locked,play.hud);
         }
         if (screen==Climbing && (trip.camera || play.cameraLift<.45f)) { DrawFieldHUD(play.hud,play.cameraLift>0,play.x,play.z); }
