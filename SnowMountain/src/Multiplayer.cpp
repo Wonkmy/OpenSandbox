@@ -1,4 +1,5 @@
 #include "Multiplayer.h"
+#include "Gestures.h"
 #include "BaseShop.h"
 #include "Climb.h"
 #include "Campfire.h"
@@ -81,7 +82,7 @@ void LoadOnlineFont()
     if (!fontBytes) { return; }
     std::vector<int> chars;
     for (int i=0;i<uiFont.glyphCount;++i) { chars.push_back(uiFont.glyphs[i].value); }
-    for (char32_t ch:U"所在服务器玩家数：同伴已扶你起身体力救援成功脱险放弃耗尽正在等待秒吹哨求救长按本次攀登仅可获一次停步听到有人需要回应")
+    for (char32_t ch:U"所在服务器玩家数：同伴已扶你起身体力救援成功脱险放弃耗尽正在等待秒吹哨求救长按本次攀登仅可获一次停步听到有人需要回应手势轮盘你好跟我来等一下小心谢谢过来合影欢呼滑动选择右摇杆松开发送回中取消还需")
     {
         if (ch && std::find(chars.begin(),chars.end(),int(ch))==chars.end()) { chars.push_back(int(ch)); }
     }
@@ -314,7 +315,8 @@ void DrawKit(int choice)
     PrepareNames(nickname);
     DrawName(563,57,nickname,24);
     Label(70,139,"物资免费，携带不计负重。停下即可恢复体力。",20,muted);
-    Label(706,139,TextFormat("按 %s 吹哨，呼唤或回应附近的同伴。",Shortcut(ActWhistle)),20,teal);
+    // Label(706,139,TextFormat("按 %s 吹哨，呼唤或回应附近的同伴。",Shortcut(ActWhistle)),20,teal);
+    Label(706,139,TextFormat("按 %s 吹哨    长按 %s 打开手势轮盘",Shortcut(ActWhistle),Shortcut(ActGesture)),20,teal);
     const auto& info=client.Rooms()[choice][room];
     CenterText(1050,615,TextFormat("房间人数   %d / %d",info.players,info.capacity),20,teal);
     for (int i=0;i<6;i++)
@@ -441,7 +443,7 @@ void UpdateRoomPlayers(const ClimbSession& play)
         for (const auto& member:client.Players()) { names+=member.name; }
         PrepareNames(names);
     }
-    if (IsWindowMinimized()) { StopHelping(); }
+    if (IsWindowMinimized()) { StopHelping(); CancelGestureWheel(); }
     // 先提交倒地动作，同帧按哨时服务器也能识别为求救哨。
     SyncClimbers(client,play);
     UpdateWhistles(client,play);
@@ -597,6 +599,7 @@ bool DrawReconnectFrame()
     if (client.Status()!=State::Reconnecting) { return false; }
     if (!reconnectPanel)
     {
+        CancelGestureWheel();
         StopHelping();
         run.aid.giveUp=0;
         reconnectPanel=true;
@@ -661,11 +664,15 @@ bool LoadOnlineMountain(MountainScene& world,int choice)
         loaded=world.Load(choice);
         if (loaded) { LoadWhistles(); }
     }
+    // 等加载期间的网络线程结束，再丢弃读图时错过的手势。
+    CancelGestureWheel();
+    client.ClearGestures();
     return loaded && (client.Status()==State::InRoom || client.Status()==State::Reconnecting);
 }
 
 void LeaveOnlineRoom(bool loadFailed)
 {
+    CancelGestureWheel();
     ResetCampfires();
     auto& client=directory.Client();
     UnloadWhistles();

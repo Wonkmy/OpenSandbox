@@ -120,6 +120,7 @@ void RoomServer::Leave(Peer peer)
     session.motion={};
     session.ticket={};
     session.nextWhistle={};
+    session.nextGesture={};
     session.fireUses=0;
     session.nextFire={};
     realm.refreshLobby=true;
@@ -132,7 +133,8 @@ void RoomServer::Remove(Peer peer,bool keepSeat)
     {
         auto& room=realms.at(session.realm).rooms[session.mountain][session.room];
         room.held.push_back({session.player,session.ticket,
-            std::chrono::steady_clock::now()+std::chrono::seconds(reconnectSeconds),session.rescue,session.nextWhistle,session.fireUses});
+            std::chrono::steady_clock::now()+std::chrono::seconds(reconnectSeconds),session.rescue,
+            session.nextWhistle,session.fireUses,session.nextGesture});
     }
     Leave(peer);
     sessions[peer]={};
@@ -157,6 +159,7 @@ bool RoomServer::Resume(Peer peer,const Message& request)
         session.player=seat->player;
         session.rescue=seat->rescue;
         session.nextWhistle=seat->nextWhistle;
+        session.nextGesture=seat->nextGesture;
         session.fireUses=seat->fireUses;
         room.held.erase(seat);
         room.peers.push_back(peer);
@@ -172,6 +175,7 @@ bool RoomServer::Resume(Peer peer,const Message& request)
         session.player=sessions[*old].player;
         session.rescue=sessions[*old].rescue;
         session.nextWhistle=sessions[*old].nextWhistle;
+        session.nextGesture=sessions[*old].nextGesture;
         session.fireUses=sessions[*old].fireUses;
         sessions[*old]={};
         network.Drop(*old);
@@ -460,6 +464,27 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
         {
             TendFire(peer,request.target);
         }
+        return;
+    }
+    if (request.op==Op::Gesture)
+    {
+        if (session.room==lobby || request.mountain!=session.mountain || request.room!=session.room ||
+            now<session.nextGesture) { return; }
+        const auto& room=realms.at(session.realm).rooms[session.mountain][session.room];
+        const auto ms=room.ElapsedMs();
+        if (session.rescue.state==Condition::Down || session.rescue.state==Condition::Failed ||
+            session.rescue.Rising(ms)) { return; }
+        for (auto p:room.peers)
+        {
+            const auto& r=sessions[p].rescue;
+            if (r.helper==session.player.id && r.state==Condition::Down) { return; }
+        }
+        // 只广播一次。客户端按房间时钟计算姿势，房间名单和断线重连都不补播。
+        session.nextGesture=now+std::chrono::milliseconds(gestureMs);
+        request.gesture.id=session.player.id;
+        request.gesture.ms=ms;
+        const auto bytes=Encode(request);
+        for (auto p:room.peers) { network.Send(p,bytes); }
         return;
     }
     if (request.op==Op::Whistle)

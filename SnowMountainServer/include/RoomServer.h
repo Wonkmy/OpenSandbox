@@ -56,6 +56,7 @@ private:
         std::uint8_t room=lobby;
         std::chrono::steady_clock::time_point window{};
         std::chrono::steady_clock::time_point nextWhistle{};
+        std::chrono::steady_clock::time_point nextGesture{};
         std::uint32_t fireUses=0;
         std::chrono::steady_clock::time_point nextFire{};
         bool connected=false;
@@ -70,6 +71,7 @@ private:
         Rescue rescue;
         std::chrono::steady_clock::time_point nextWhistle{};
         std::uint32_t fireUses=0;
+        std::chrono::steady_clock::time_point nextGesture{};
     };
     struct Room
     {

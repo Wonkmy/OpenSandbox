@@ -6,6 +6,7 @@
 #include "Campfire.h"
 #include "SnowNet/RoomClient.h"
 #include "Expedition.h"
+#include "Gestures.h"
 #include "JournalUI.h"
 #include "MountainMap.h"
 #include "MountainMesh.h"
@@ -182,7 +183,8 @@ void ClimbSession::Start(int choice)
     guide=false;
     // NotifyClimb("穿过木门，沿方向针前往橙色峰旗");
     if (run.trial) { NotifyClimb(TextFormat("靠近橙色围栏的路牌，按 %s 查看",Shortcut(ActUse))); }
-    else if (multiplayer) { NotifyClimb(TextFormat("已加入房间，按 %s 查看同房名单",Shortcut(ActBack))); }
+    // else if (multiplayer) { NotifyClimb(TextFormat("已加入房间，按 %s 查看同房名单",Shortcut(ActBack))); }
+    else if (multiplayer) { NotifyClimb(TextFormat("%s 同房名单    长按 %s 打开手势轮盘",Shortcut(ActBack),Shortcut(ActGesture))); }
     else if (!run.notice) { NotifyClimb(marks[mountain].empty()?TextFormat("%s 标记落脚点，避开陡崖",Shortcut(ActMark)):TextFormat("按 %s 查看本山标记并传送",Shortcut(ActTravel))); }
     DisableCursor();
 }
@@ -513,7 +515,8 @@ float ClimbSession::MovePlayer(float dt)
     if (screen==Climbing && locked && IsWindowFocused())
     {
         // LookInput 分别处理鼠标位移与右摇杆转速，二者共用镜头反转和变焦。
-        Vector2 mouse=LookInput(dt);
+        // 轮盘只接管视角，脚步、体力和房间时钟照常更新。
+        Vector2 mouse=multiplayer && GestureInputActive()?Vector2{}:LookInput(dt);
         float sensitivity=1;
         if (trip.camera) { sensitivity/=trip.zoom; }
         yaw+=mouse.x*sensitivity;
@@ -672,6 +675,7 @@ float ClimbSession::Update()
     // 倒地、起身和长按救援期间继续房间天气与计时，跳过走动、物资、传送和原地回体。
     if (multiplayer && screen==Climbing && UpdateRescue(*this,dt))
     {
+        CancelGestureWheel();
         time+=dt;
         moving=false;
         flat={sinf(yaw),0,-cosf(yaw)};
@@ -690,6 +694,7 @@ float ClimbSession::Update()
     // 本机多开切换窗口时，后台角色停步，保留视野观察同伴，不弹出暂停面板。
     if (multiplayer && screen==Climbing && !IsWindowFocused())
     {
+        CancelGestureWheel();
         moving=false;
         UpdateWeather(0);
         UpdateHazard(*this,0);
@@ -697,8 +702,10 @@ float ClimbSession::Update()
         UpdateFootstepsAndCamera(0,0);
         return 0;
     }
+    if (multiplayer) { UpdateGestureWheel(*this); }
+    bool selecting=multiplayer && GestureInputActive();
     // 在打开背包、传送等面板之前读一次输入。关图的右键不会穿透到物品栏。
-    if (screen==Climbing && locked && IsWindowFocused() && !run.falling &&
+    if (!selecting && screen==Climbing && locked && IsWindowFocused() && !run.falling &&
         !trip.camera && !trip.tripodActive && cameraLift<.05f && !Pressed(ActCamera) &&
         !(multiplayer && Pressed(ActTripod)))
     {
@@ -717,11 +724,11 @@ float ClimbSession::Update()
         if (Pressed(ActUseSlot)) { run.usedSlot=run.selectedSlot; }
     }
     else { run.wheelRemainder=0; }
-    HandleScreens();
+    if (!selecting) { HandleScreens(); }
     if (screen==Journal || screen==Encounter || screen==TrialSign || screen==RegionMap) { dt=0; }
     if (screen==Paused || screen==Backpack || screen==Markers || screen==Result) { dt=0; }
     time+=dt;
-    HandleControls();
+    if (!selecting) { HandleControls(); }
     UpdateWeather(dt);
     // 之前多人跳过灾害。现在同步事件，个人的体温和负重规则仍只在单机执行。
     // if (!multiplayer) { UpdateHazard(*this,dt); }
@@ -729,6 +736,7 @@ float ClimbSession::Update()
     driftTime+=dt*wind;
     if (!multiplayer) { cloudDrift+=dt*weather.w; }
     float moved=MovePlayer(dt);
+    if (selecting && (run.falling || run.aid.down || screen!=Climbing)) { CancelGestureWheel(); }
     moving=moved>.00001f;
     // 探索跟随实际落脚点，不依赖玩家是否打开地图。滑坠途中不揭开沿途地形。
     if (moved>0 && !run.falling) { ExploreMap(x,z); }

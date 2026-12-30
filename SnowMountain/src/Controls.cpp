@@ -9,6 +9,7 @@ namespace
 {
 int pad=-1,pressedPad=0;
 bool usingPad=false,stickNeutral=true;
+bool waitLookCenter=false;
 Vector2 moveStick{},lookStick{};
 
 Vector2 ReadStick(int x,int y)
@@ -54,6 +55,7 @@ void PollControls()
     moveStick=lookStick={};
     if (pad<0 || !IsGamepadAvailable(pad))
     {
+        waitLookCenter=false;
         pad=-1;
         for (int i=0;i<4;++i) { if (IsGamepadAvailable(i)) { pad=i; break; } }
         usingPad=false;
@@ -63,6 +65,7 @@ void PollControls()
     {
         moveStick=ReadStick(GAMEPAD_AXIS_LEFT_X,GAMEPAD_AXIS_LEFT_Y);
         lookStick=ReadStick(GAMEPAD_AXIS_RIGHT_X,GAMEPAD_AXIS_RIGHT_Y);
+        if (Vector2LengthSqr(lookStick)<.01f) { waitLookCenter=false; }
         for (int b=1;b<=GAMEPAD_BUTTON_RIGHT_THUMB;++b)
         {
             if (!IsGamepadButtonPressed(pad,b)) { continue; }
@@ -87,6 +90,13 @@ void PollControls()
 
 bool UsingPad() { return usingPad && pad>=0; }
 Vector2 MenuStick() { return moveStick; }
+Vector2 GestureStick()
+{
+    // 十字键先松开时，等右摇杆回中再恢复转向，避免合影镜头突然偏转。
+    waitLookCenter=Vector2LengthSqr(lookStick)>=.01f;
+    return lookStick;
+}
+bool PadAvailable() { return pad>=0; }
 bool PadPressed(int action)
 {
     int code=settings.pads[action];
@@ -124,6 +134,7 @@ Vector2 LookInput(float dt)
 {
     // 鼠标按位移，右摇杆按每秒转角。小幅拨动可微调取景，满幅可快速转身。
     Vector2 mouse=Vector2Scale(GetMouseDelta(),.002f*settings.sensitivity*.01f);
+    if (waitLookCenter) { return mouse; }
     float speed=settings.stickSpeed*.01f*dt*(.65f+2.45f*Vector2Length(lookStick));
     return Vector2Add(mouse,Vector2Scale(lookStick,speed));
 }

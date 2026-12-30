@@ -27,6 +27,9 @@
     <ClCompile Include="src\Rescue.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
+    <ClCompile Include="src\Gestures.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
     <ClCompile Include="src\Climb.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
@@ -143,6 +146,9 @@
     <ClInclude Include="include\Rescue.h">
       <Filter>头文件</Filter>
     </ClInclude>
+    <ClInclude Include="include\Gestures.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
     <ClInclude Include="include\Climb.h">
       <Filter>头文件</Filter>
     </ClInclude>
@@ -240,6 +246,7 @@
     </Image>
     <None Include="Data\ui_alps.svg"><Filter>资源文件</Filter></None>
     <None Include="Data\ui_emblems.svg"><Filter>资源文件</Filter></None>
+    <None Include="Data\ui_gestures.svg"><Filter>资源文件</Filter></None>
     <None Include="Data\ui_ink.svg"><Filter>资源文件</Filter></None>
     <None Include="Data\ui_lake.svg"><Filter>资源文件</Filter></None>
     <None Include="Data\ui_margins.svg"><Filter>资源文件</Filter></None>

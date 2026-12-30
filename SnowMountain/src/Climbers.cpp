@@ -1,4 +1,5 @@
 #include "Climbers.h"
+#include "Gestures.h"
 #include "Climb.h"
 #include "ClimbSession.h"
 #include "Expedition.h"
@@ -287,6 +288,7 @@ void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play)
         self.step=play.stride;
         self.lamp=run.lampOn?1.f:0.f;
         self.whistle=WhistleGesture(photographer.member.id,photographer.member.slot);
+        AnimateGesture(self,photographer.member.id);
         self.grounded=FloorAt(play.x,play.z,run.footY+.35f,self.ground,self.slope) && fabsf(self.ground-run.footY)<.35f;
         if (!self.grounded) { self.slope={}; }
     }
@@ -317,6 +319,7 @@ void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play)
         p.pose.look=p.member.look;
         p.pose.whistle=WhistleGesture(p.member.id,p.member.slot);
         AnimateRescue(p.pose,p.member.id,dt);
+        AnimateGesture(p.pose,p.member.id);
         // 在脚下这一层采样，平滑相邻三角面之间的坡度变化，避免膝盖突然弹起。
         auto& pose=p.pose;
         const Vector3 foot=pose.feet;
@@ -392,7 +395,7 @@ float ClimberLightAt(Vector3 point)
 
 // 用观察者的右轴与上轴构造世界空间文字，保持朝向和屏幕字号，仍由山体深度遮挡。
 static void DrawWorldLabel(Camera3D view,Vector3 anchor,float distance,Font font,const char* name,Color tint,float alpha,
-                           float progress=-1)
+                           float progress=-1,const ClimberPose* pose=nullptr)
 {
     Vector3 forward=Vector3Normalize(view.target-view.position);
     float depth=Vector3DotProduct(anchor-view.position,forward);
@@ -414,6 +417,8 @@ static void DrawWorldLabel(Camera3D view,Vector3 anchor,float distance,Font font
     rlMultMatrixf(matrix);
     DrawTextEx(font,name,pos+Vector2{1,1},size,1,Fade(BLACK,alpha));
     DrawTextEx(font,name,pos,size,1,Fade(tint,alpha));
+    // 只在可见的同伴头顶显示，沿用昵称遮挡和取景隐藏逻辑。
+    if (pose && distance<40) { DrawGestureBadge(*pose,size,alpha*(1-Smooth(28,40,distance))); }
     // 旁观者仅在近处看见救援条，沿用昵称的深度遮挡，取景和照片中都不显示。
     if (progress>=0 && distance<12)
     {
@@ -576,7 +581,7 @@ void DrawClimbers(const ClimbSession& play,Camera3D view,Vector3 lamp,int& trian
             if (pose.alpha<=0 || !InFrustum({center-extent,center+extent})) { continue; }
             if (Vector3DistanceSqr(view.position,pose.feet+Vector3{0,1.55f-pose.Lowering(),0})<.38f) { continue; }
             DrawWorldLabel(view,pose.feet+Vector3{0,2.03f-pose.Lowering(),0},Vector3Distance(view.position,center),
-                           RoomNameFont(),player.member.name.c_str(),pose.down>.5f?gold:WHITE,pose.alpha,pose.rescueProgress);
+                           RoomNameFont(),player.member.name.c_str(),pose.down>.5f?gold:WHITE,pose.alpha,pose.rescueProgress,&pose);
         }
         rlDrawRenderBatchActive();
         rlEnableDepthMask();

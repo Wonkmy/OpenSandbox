@@ -6,6 +6,67 @@
 #include <algorithm>
 #include <cmath>
 
+// 手势只接管上身。以肩为原点，分别给上臂和前臂指定方向，混合时保持骨段长度。
+using HandSign=snow::net::Gesture;
+static bool GestureArm(HandSign kind,float t,float blend,float side,Vector3 shoulder,Vector3& elbow,Vector3& hand)
+{
+    if (blend<=0) { return false; }
+    Vector3 upper{},lower{};
+    switch (kind)
+    {
+    case HandSign::Wave:
+        if (side<0) { return false; }
+        upper={.23f,.145f,.106f};
+        lower={.145f*sinf(9*t),.22f,.032f};
+        break;
+    case HandSign::Follow:
+        // 右手指路，左手向前带一下。
+        upper={.06f*side,-.036f,.28f};
+        lower={-.05f*side,.046f,.25f};
+        if (side<0)
+        {
+            upper={-.11f,-.24f,.11f};
+            lower={.035f,.12f+.17f*sinf(5*t),.20f};
+        }
+        break;
+    case HandSign::Wait:
+        if (side<0) { return false; }
+        upper={.09f,-.11f,.26f};
+        lower={-.075f,.19f,.17f};
+        break;
+    case HandSign::Danger:
+        // 两只手臂前后错开，交叉示警。
+        upper={-.11f*side,-.115f,.25f};
+        lower={-.205f*side,.19f+.04f*sinf(8*t),.076f*side};
+        break;
+    case HandSign::Thanks:
+        if (side<0) { return false; }
+        upper={.067f,-.184f,.21f};
+        lower={-.061f,.16f,.19f};
+        break;
+    case HandSign::Come:
+        if (side<0) { return false; }
+        upper={.062f,-.045f,.28f};
+        lower={-.05f,.18f,.19f*cosf(7*t)};
+        break;
+    case HandSign::Photo:
+        upper={.070f,.013f,.28f};
+        lower={-.189f*side,.147f+.04f*side,.09f};
+        break;
+    case HandSign::Cheer:
+        upper={side*.17f,.205f+.093f*sinf(7*t),.048f};
+        lower={-side*(.055f-.079f*sinf(7*t)),.246f,.031f};
+        break;
+    default: return false;
+    }
+    Vector3 arc={.083f*side,0,.16f};
+    arc=arc*(4*blend*(1-blend));
+    Vector3 forearm=hand-elbow;
+    elbow=shoulder+Vector3Normalize(Vector3Lerp(elbow-shoulder,upper,blend)+arc)*.29f;
+    hand=elbow+Vector3Normalize(Vector3Lerp(forearm,lower,blend)+arc)*.255f;
+    return true;
+}
+
 // 造型页沿用游戏里的部件尺寸和关节，仅在近距离预览时细化轮廓、倒角和光照。
 static int DrawPreviewPart(Vector3 a,Vector3 b,Vector3 side,Vector3 face,float w,float d,
                            float taper,Color color,bool rounded,bool caps)
@@ -179,6 +240,12 @@ int DrawClimberModel(const ClimberPose& p,const ClimbSession* scene,Vector3 lamp
     float lean=.048f+.09f*p.sprint+.035f*p.walk+.14f*p.slide;
     Vector3 hip={.025f*swing,.868f+bob-.047f*p.sprint-.19f*p.slide,0};
     Vector3 chest=hip+Vector3{-.034f*swing,.50f+.009f*p.breath,lean};
+    const float t=p.gestureTime;
+    float gesture=p.gesture==HandSign::None?0:Smooth(0,.32f,t)*(1-Smooth(2.47f,2.98f,t));
+    gesture*=1-p.whistle; // 吹哨时右手自然收向嘴边，图标仍按原计时淡出。
+    float thanks=p.gesture==HandSign::Thanks?gesture*(.5f-.5f*cosf(5*t)):0;
+    chest.z+=.055f*thanks;
+    if (p.gesture==HandSign::Cheer) { chest.y+=.03f*gesture*sinf(7*t); }
     Vector3 across={1,0,-.11f*swing};
     Vector3 head=chest+Vector3{0,.246f,.032f};
     // 倒地时重心偏向左掌。先把上身压向屈起的腿，再抬髋伸膝，背包跟随躯干。
@@ -197,7 +264,8 @@ int DrawClimberModel(const ClimberPose& p,const ClimbSession* scene,Vector3 lamp
         across={1,.29f*down*(1-.55f*brace),-.07f*kneel};
         head=chest+Vector3{-.076f*down,.246f-.047f*down-.019f*kneel,.032f+.076f*down+.081f*kneel};
     }
-    Vector3 nod={0,cosf(p.pitch*.55f),-sinf(p.pitch*.55f)};
+    float headPitch=p.pitch*.55f-.29f*thanks;
+    Vector3 nod={0,cosf(headPitch),-sinf(headPitch)};
     Vector3 gaze={0,-nod.z,nod.y};
     // 单反由胸前抬到眼前。手腕、机身和镜头共用一个支点，跟随视线俯仰。
     float cameraLift=Smooth(0,1,p.camera);
@@ -292,6 +360,7 @@ int DrawClimberModel(const ClimberPose& p,const ClimbSession* scene,Vector3 lamp
             hand=Vector3Lerp(hand,grip,kneel);
             elbow=Vector3Lerp(elbow,(shoulder+hand)*.5f+Vector3{s*.101f,-.116f,-.066f},kneel);
         }
+        bool posing=GestureArm(p.gesture,t,gesture,s,shoulder,elbow,hand);
         if (sign>0 && p.whistle>0)
         {
             // 右手拢到嘴边，屈肘向外，左臂仍可摆动。举起相机时让位给握机动作。
@@ -317,7 +386,29 @@ int DrawClimberModel(const ClimberPose& p,const ClimbSession* scene,Vector3 lamp
         {
             part(elbow-up*.035f,shoulder+up*.052f,.072f,.082f,1.28f,shell);
             part(hand,elbow+up*.028f,.061f,.065f,1.26f,orange);
-            part(hand-up*.09f,hand+up*.03f,.055f,.072f,1.1f,rubber);
+            if (!posing) { part(hand-up*.09f,hand+up*.03f,.055f,.072f,1.1f,rubber); }
+            else
+            {
+                // 近处再补手套的拇指、食指，大远景只看双臂剪影。
+                Vector3 direction=Vector3Normalize(hand-elbow);
+                if (p.gesture==HandSign::Wait || p.gesture==HandSign::Thanks) { direction=up; }
+                if (p.gesture==HandSign::Photo) { direction={-s,0,0}; }
+                if (p.gesture==HandSign::Follow && sign>0) { direction={0,0,1}; }
+                Vector3 palm=hand+Vector3Lerp(up*-.09f,direction*.107f,gesture);
+                part(hand-direction*.016f,palm,.054f,.044f,1.05f,rubber);
+                if (close && gesture>.12f)
+                {
+                    Vector3 thumb={-.059f*s,.018f,.008f};
+                    if (p.gesture==HandSign::Thanks) { thumb={-.018f,.085f,0}; }
+                    if (p.gesture==HandSign::Photo) { thumb={0,-s*.112f,0}; }
+                    Vector3 base=hand+(palm-hand)*.60f-across*(s*.032f);
+                    part(base,base+thumb*gesture,.026f,.025f,.89f,rubber);
+                    if ((p.gesture==HandSign::Follow && sign>0) || p.gesture==HandSign::Photo)
+                    {
+                        part(palm,palm+direction*(.072f*gesture),.022f,.024f,.9f,rubber);
+                    }
+                }
+            }
         }
     }
 

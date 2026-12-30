@@ -21,6 +21,9 @@ public:
     void SendMotion(Motion pose,bool important=false);
     const std::vector<Motion>& Movements() const { return movements; }
     bool SendWhistle(float x,float y,float z);
+    bool SendGesture(Gesture kind);
+    const GestureEvent* GestureOf(std::uint32_t id) const;
+    void ClearGestures() { gestures={}; gesturePendingUntil={}; }
     bool SendAssist(Assist action,std::uint32_t id);
     const std::vector<Rescue>& Rescues() const { return rescues; }
     const Rescue* RescueOf(std::uint32_t id) const;
@@ -63,6 +66,8 @@ private:
     std::vector<Member> members;
     std::vector<Motion> movements;
     std::vector<Whistle> whistles;
+    std::array<GestureEvent,maxRoomPlayers> gestures{};
+    std::chrono::steady_clock::time_point gesturePendingUntil{};
     std::vector<Rescue> rescues;
     std::vector<Campfire> fires;
     std::uint32_t fireUses=0;

@@ -23,7 +23,8 @@ namespace snow::net
 // static constexpr std::uint8_t version=12; // v13 压缩姿态，上行单人、下行按接收者合包。
 // static constexpr std::uint8_t version=13; // v14 名单增加共享篝火，点火和添柴走可靠通道。
 // static constexpr std::uint8_t version=14; // v15 新增同伴救援、求救哨和重连时的救援快照。
-static constexpr std::uint8_t version=15;
+// static constexpr std::uint8_t version=15; // v16 同房手势按事件可靠传送，不增加移动包大小。
+static constexpr std::uint8_t version=16;
 
 #if 0 // 原版逐条转发浮点坐标，六人同行时每个样本都需要独立的协议头。
 // 普通移动包 39 字节，三脚架只附加位置和朝向共 20 字节。
@@ -405,6 +406,13 @@ Bytes Encode(const Message& msg)
         data.push_back(static_cast<std::uint8_t>(msg.fireError));
         putFires();
         break;
+    case Op::Gesture:
+        data.push_back(msg.mountain);
+        data.push_back(msg.room);
+        data.push_back(static_cast<std::uint8_t>(msg.gesture.kind));
+        putId(msg.gesture.id);
+        putId(msg.gesture.ms);
+        break;
     case Op::Whistle:
         data.push_back(msg.mountain);
         data.push_back(msg.room);
@@ -608,6 +616,14 @@ bool Decode(const Bytes& data,Message& msg)
         msg.self=getId();
         msg.fireError=static_cast<FireError>(data[pos++]);
         return msg.self && msg.fireError<=FireError::Range && readFires() && pos==data.size();
+    case Op::Gesture:
+        if (data.size()!=16 || data[5]>=mountainCount || data[6]==lobby) { return false; }
+        msg.mountain=data[5];
+        msg.room=data[6];
+        msg.gesture.kind=static_cast<Gesture>(data[pos++]);
+        msg.gesture.id=getId();
+        msg.gesture.ms=getId();
+        return msg.gesture.kind<Gesture::None;
     case Op::Whistle:
         // v14 的哨声共 27 字节，新增一字节区分普通和求救哨。
         if (data.size()!=28 || data[5]>=mountainCount || data[6]==lobby) { return false; }

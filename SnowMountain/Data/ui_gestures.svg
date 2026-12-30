@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="320" viewBox="0 0 384 320">
+  <!-- 雪境之巅 · 同伴手势。前两排按顺时针排列，各 96×96，末排为 128×128 的轮盘和动效。 -->
+  <g stroke="#102737" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="#fff3d4">
+    <g id="wave">
+      <path d="M13 43Q9 27 24 17M8 34Q9 24 15 19M76 49Q84 38 79 26M86 41L88 32" fill="none" stroke="#77e2d5" stroke-width="4"/>
+      <g transform="rotate(-22 48 51)">
+        <path d="M35 71C29 65 26 57 18 49Q13 39 21 37Q25 36 30 44L27 21Q28 13 34 16L39 35L39 13Q42 5 48 12L49 33L53 16Q59 10 62 18L59 38L66 25Q73 21 74 30L69 54Q68 63 61 71Z"/>
+        <path d="M32 50Q47 47 50 58M39 35L40 41M49 33L49 38M59 38L58 43" fill="none" stroke="#c58657" stroke-width="3"/>
+        <path d="M32 68L63 66L65 81Q52 85 31 83Z" fill="#f89243"/>
+        <path d="M38 75L52 74" stroke="#ffe6ad"/>
+      </g>
+    </g>
+    <g id="follow" transform="translate(96 0)">
+      <path d="M60 12L81 26L64 42M78 12L89 21" fill="none" stroke="#74e6d3" stroke-width="5"/>
+      <path d="M13 51L27 46L39 33Q43 28 51 29L76 27Q88 30 79 38L61 42Q70 47 64 54Q69 60 61 65Q63 73 54 74L36 73L24 69Z"/>
+      <path d="M59 42L50 44Q42 47 49 53L63 54M48 54Q43 61 51 63L60 65M49 65L49 68M29 49Q40 41 42 50" fill="none" stroke="#be8658" stroke-width="3"/>
+      <path d="M8 51L23 45L32 73L16 80Z" fill="#3ec1b7"/>
+      <path d="M16 53L20 65" stroke="#d1ffef"/>
+    </g>
+    <g id="wait" transform="translate(192 0)">
+      <path d="M13 30L9 21M25 19L21 9M79 17L75 24M88 31L80 36" stroke="#ffa361" stroke-width="4.5"/>
+      <path d="M35 74C26 67 22 57 14 48Q11 40 18 39Q23 38 28 47L27 22Q29 13 36 18L39 37L39 13Q44 4 49 12L50 35L52 17Q56 10 62 16L62 38L66 25Q73 19 76 27L74 53Q73 66 63 74Z" fill="#ff9569"/>
+      <path d="M31 50Q45 45 50 60M39 37L39 40M50 35L50 39M62 38L61 42" fill="none" stroke="#99483e" stroke-width="3"/>
+      <path d="M32 69L66 69L65 84L32 83Z" fill="#fff2cf"/>
+      <path d="M41 76L58 76" stroke="#e57643"/>
+    </g>
+    <g id="danger" transform="translate(288 0)">
+      <path d="M10 67L42 12Q49 2 56 14L87 67Q91 77 81 78L15 78Q5 77 10 67Z" fill="#ff8055" stroke="#ffe3bc" stroke-width="4"/>
+      <path d="M43 31Q49 27 54 31L51 53L46 54Z" fill="#102737"/>
+      <circle cx="48" cy="64" r="4.8" fill="#102737" stroke="none"/>
+      <path d="M12 19L20 28M23 11L27 20M74 22L83 14" stroke="#ffce71" stroke-width="4.5"/>
+    </g>
+    <g id="thanks" transform="translate(0 96)">
+      <path d="M63 16Q69 3 79 9Q91 17 69 34Q51 26 52 16Q54 7 63 16Z" stroke-width="2.6" fill="#ff8068"/>
+      <path d="M21 46Q30 43 37 31L41 18Q50 11 53 24Q55 32 51 41L75 40Q85 46 77 53Q83 60 74 65Q76 72 68 74Q68 81 58 81L36 78L22 74Z"/>
+      <path d="M77 53L62 53M74 65L62 64M67 74L59 73M51 41Q44 42 43 49" fill="none" stroke="#c78b5a" stroke-width="3"/>
+      <path d="M9 45L25 44L27 79L10 80Z" fill="#48c9bc"/>
+      <circle cx="18" cy="70" r="3.4" fill="#e3fcdf" stroke="none"/>
+      <path d="M16 23L25 30M28 16L31 24" stroke="#ffc567"/>
+    </g>
+    <g id="come" transform="translate(96 96)">
+      <path d="M78 45Q82 28 65 19M84 25L78 17M79 39L70 33M79 45L88 38" fill="none" stroke="#7de0ce" stroke-width="4.5"/>
+      <path d="M33 72Q20 67 14 50Q11 41 20 42L30 51L29 29Q29 13 46 11Q60 10 62 23L61 31Q56 39 50 31L48 24L42 26L43 43Q51 34 57 41Q64 36 69 43Q79 39 80 51L76 62L64 74Z"/>
+      <path d="M43 43Q40 58 50 58L70 57M57 41L55 52M69 43L66 52M29 51Q37 51 40 61" fill="none" stroke="#c48755" stroke-width="3"/>
+      <path d="M30 71L66 69L66 83L31 85Z" fill="#f89243"/>
+      <path d="M38 77L51 76" stroke="#ffe6ad"/>
+    </g>
+    <g id="photo" transform="translate(192 96)">
+      <path d="M9 34L29 32L35 22L58 22L64 31L83 32L85 72Q84 78 78 78L15 79Q9 78 9 72Z" fill="#82ddd0"/>
+      <path d="M10 49L84 48L84 70L10 71Z" fill="#275564"/>
+      <circle cx="47" cy="55" r="21"/>
+      <circle cx="47" cy="55" r="13.5" fill="#255667"/>
+      <path d="M39 55Q40 49 46 48M69 39L76 39" fill="none" stroke="#fffce0" stroke-width="4"/>
+      <path d="M73 5L77 15L87 18L77 22L74 30L70 22L62 19L70 15Z" stroke="none" fill="#ffce73"/>
+      <path d="M14 24L20 24" stroke="#ffce73" stroke-width="5"/>
+    </g>
+    <g id="cheer" transform="translate(288 96)">
+      <path d="M47 8L51 19L63 22L52 27L48 39L43 27L32 23L43 19Z" fill="#ffd171" stroke="none"/>
+      <path d="M12 11L19 19M77 17L83 9M8 60L16 58M83 51L89 54" stroke="#83e1cd" stroke-width="4.5"/>
+      <path d="M21 56L10 41L10 32L24 26L32 36L39 36L40 47L35 52Z"/>
+      <path d="M19 54L37 47L49 78L26 84Z" fill="#ff9556"/>
+      <path d="M12 41L25 36L29 43M26 36L23 29" fill="none" stroke-width="2.8"/>
+      <path d="M60 49L56 39L60 32L65 33L69 23L83 25L86 35L78 53Z"/>
+      <path d="M60 46L80 51L72 82L51 77Z" fill="#58cabb"/>
+      <path d="M65 33L70 38L78 37M76 36L78 27" fill="none" stroke-width="2.8"/>
+      <path d="M25 60L35 56M63 54L74 57" stroke="#fff3d4"/>
+    </g>
+  </g>
+  <g id="sector" transform="translate(0 192)" fill="#ffffff">
+    <path d="M9 19Q29 11 48 10L46 9Q81 5 119 19L108 46L109 46L86 100Q65 92 42 100L27 62L26 63Z"/>
+    <path d="M10 16Q35 4 72 6Q32 6 10 16M78 6Q102 8 117 16L104 12Z"/>
+    <path d="M44 103Q64 96 84 103L84 105Q65 98 44 104Z" opacity=".8"/>
+  </g>
+  <g id="seal" transform="translate(128 192)" fill="none" stroke-linecap="round">
+    <path d="M63 5C97 4 123 30 122 63C125 95 96 124 63 123C31 124 4 97 5 64C4 31 32 5 63 5Z" fill="#0d202c" stroke="#d6e7cd" stroke-width="2.5"/>
+    <path d="M17 41Q27 14 59 12M72 12Q105 19 112 47M113 83Q102 112 69 116M52 115Q19 108 13 79" stroke="#78b9af" stroke-width="1.8"/>
+    <path d="M58 14L64 10L70 14L64 21ZM61 111L64 106L67 111L64 115Z" fill="#ffc16a"/>
+  </g>
+  <g id="burst" transform="translate(256 192)" fill="#fff6de">
+    <path d="M17 44L4 33L21 39ZM29 24L24 8L35 22ZM78 18L88 4L83 20ZM106 34L123 28L109 39ZM111 84L124 94L109 90ZM39 105L30 122L44 108ZM16 80L4 89L20 85Z"/>
+    <path d="M103 7L106 15L113 17L106 20L103 28L100 20L93 18L100 15ZM15 96L18 102L25 105L18 107L16 115L12 108L6 106L13 103ZM93 101L96 106L101 108L96 110L94 116L92 110L86 109L91 106Z" fill="#ffbf69"/>
+  </g>
+</svg>

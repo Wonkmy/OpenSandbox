@@ -1,4 +1,5 @@
 #include "Whistle.h"
+#include "Gestures.h"
 #include "Climb.h"
 #include "ClimbSession.h"
 #include "Expedition.h"
@@ -126,7 +127,7 @@ void UpdateWhistles(snow::net::RoomClient& client,const ClimbSession& play)
     const double now=GetTime();
     if (screen==Climbing && play.locked && IsWindowFocused() && !IsWindowMinimized() &&
         !settingsOpen && !run.falling && !run.aid.rising && !run.aid.target && !trip.camera && play.cameraLift<.05f &&
-        (Pressed(ActWhistle) || run.usedSlot==SlotSignal) && now>=readyAt && now>=pendingUntil)
+        !GestureInputActive() && (Pressed(ActWhistle) || run.usedSlot==SlotSignal) && now>=readyAt && now>=pendingUntil)
     {
         if (client.SendWhistle(play.x,run.footY,play.z))
         {

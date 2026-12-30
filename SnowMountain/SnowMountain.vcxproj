@@ -62,6 +62,7 @@
     <ClCompile Include="src\Climb.cpp" />
     <ClCompile Include="src\Campfire.cpp" />
     <ClCompile Include="src\Rescue.cpp" />
+    <ClCompile Include="src\Gestures.cpp" />
     <ClCompile Include="src\ClimbHUD.cpp" />
     <ClCompile Include="src\ClimbSession.cpp" />
     <ClCompile Include="src\Controls.cpp" />
@@ -102,6 +103,7 @@
     <ClInclude Include="include\Climb.h" />
     <ClInclude Include="include\Campfire.h" />
     <ClInclude Include="include\Rescue.h" />
+    <ClInclude Include="include\Gestures.h" />
     <ClInclude Include="include\ClimbHUD.h" />
     <ClInclude Include="include\ClimbSession.h" />
     <ClInclude Include="include\Controls.h" />
@@ -139,6 +141,7 @@
     <!-- 环境列表移至服务端。VS 的 C++ 项目项逐一列出，避免使用 ui_*.svg 产生加载警告。 -->
     <None Include="Data\ui_alps.svg" />
     <None Include="Data\ui_emblems.svg" />
+    <None Include="Data\ui_gestures.svg" />
     <None Include="Data\ui_ink.svg" />
     <None Include="Data\ui_lake.svg" />
     <None Include="Data\ui_margins.svg" />

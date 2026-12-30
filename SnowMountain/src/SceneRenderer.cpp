@@ -7,6 +7,7 @@
 #include "Climbers.h"
 #include "Multiplayer.h"
 #include "Expedition.h"
+#include "Gestures.h"
 #include "JournalUI.h"
 #include "Landscape.h"
 #include "MountainMap.h"
@@ -208,7 +209,7 @@ static bool ShutterDue(const ClimbSession& play,bool remote,bool ready)
     }
     double now=GetTime();
     if (trip.tripodShot!=remote) { trip.exposeAt=0; }
-    if (trip.exposeAt==0 && Pressed(ActPhoto))
+    if (trip.exposeAt==0 && !(multiplayer && GestureInputActive()) && Pressed(ActPhoto))
     {
         if (!ready) { FieldMessage("上一张照片保存中"); return false; }
         trip.tripodShot=remote;
@@ -478,6 +479,10 @@ static ClimbAction DrawClimbOverlay(ClimbSession& play,float dt,bool showGroundG
     {
         DrawRescueHUD();
     }
+    else if (multiplayer && screen==Climbing && GestureWheelOpen())
+    {
+        DrawGestureHUD(play.hud);
+    }
     else if (screen==Climbing || screen==Entering)
     {
         const char* weatherNames[]={"晴天","阴天","大雾","暴风雪"};
@@ -503,6 +508,7 @@ static ClimbAction DrawClimbOverlay(ClimbSession& play,float dt,bool showGroundG
         if (screen==Climbing && (trip.camera || play.cameraLift<.45f)) { DrawFieldHUD(play.hud,play.cameraLift>0,play.x,play.z); }
         if (screen==Climbing && play.hud) { DrawHazardNotice(play.hazard); }
         if (multiplayer && play.hud && screen==Climbing && !trip.camera && run.aid.nearby) { DrawRescueHUD(); }
+        if (multiplayer && play.hud && screen==Climbing && !trip.camera && play.cameraLift<.05f) { DrawGestureHUD(true); }
         // DrawGroupCountdown(play.camera.position); // 旧定时提示改为左上角遥控取景。
         if (screen==Climbing && play.hud && !trip.camera && NearTrialSign(play.x,play.z))
         {
@@ -551,7 +557,7 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
     // 箭头和文字共用开关，休息时临时隐藏，保留玩家设置。
     // 只有携带并主动开启引导仪时才投射箭头。
     // bool showGroundGuide=screen==Climbing && !run.resting && settings.groundGuide && settings.transparency<100;
-    bool showGroundGuide=!remote && !run.aid.down && !run.aid.target && screen==Climbing && run.items[4] && run.guiding && !run.resting &&
+    bool showGroundGuide=!remote && !GestureWheelOpen() && !run.aid.down && !run.aid.target && screen==Climbing && run.items[4] && run.guiding && !run.resting &&
         !run.falling && !trip.camera && play.cameraLift==0 && settings.groundGuide && settings.transparency<100;
     if (showGroundGuide)
     {
@@ -672,6 +678,8 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
         Rectangle rect={margin,margin,.32f*sw,.32f*sh};
         DrawRectangleRec({rect.x-2,rect.y-2,rect.width+4,rect.height+4},Fade(BLACK,.72f));
         DrawTripodImage(world,world.tripodPreview.texture,rect);
+        // 临时轮盘仅画到本机窗口，预览纹理和保存的照片都没有它。
+        if (GestureWheelOpen()) { LayoutUI(); DrawGestureHUD(false); }
         if (trip.flash>0) { DrawRectangleRec(rect,Fade(BLACK,trip.flash*5.5f)); }
         DrawPhotoFeedback(world.photoPrint,world.photoFallback);
         EndDrawing();

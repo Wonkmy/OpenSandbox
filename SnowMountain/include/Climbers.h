@@ -15,6 +15,8 @@ struct ClimberPose
     bool grounded=false;
     float camera=0,zoom=0,flash=0,lamp=0;
     float whistle=0;
+    snow::net::Gesture gesture=snow::net::Gesture::None;
+    float gestureTime=0;
     float down=0,brace=0,kneel=0,pull=0; // 倒地、撑地、施救屈膝和拉起同伴的权重
     float rescueProgress=-1;
     float Lowering() const { return down*.99f+brace*.08f+kneel*.53f; }

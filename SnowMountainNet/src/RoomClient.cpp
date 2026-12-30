@@ -17,6 +17,7 @@ void RoomClient::ClearRoom()
     members.clear();
     movements.clear();
     whistles.clear();
+    ClearGestures();
     rescues.clear();
     fires.clear();
     fireUses=0;
@@ -80,6 +81,7 @@ void RoomClient::ConnectionLost()
         attempts=0;
         movements.clear();
         whistles.clear();
+        ClearGestures();
         error.clear();
     }
     else if (state!=State::Reconnecting)
@@ -184,6 +186,28 @@ void RoomClient::SendMotion(Motion pose,bool important)
     pose.id=self;
     // 关键动作丢失时由可靠通道补发，普通移动仍然只取最新位置。
     if (network.Send(0,EncodeMotion(pose),!important)) { network.Flush(); }
+}
+
+bool RoomClient::SendGesture(Gesture kind)
+{
+    if (state!=State::InRoom || kind>=Gesture::None) { return false; }
+    // 高延迟时合并回包前的连按，避免占满房间控制消息的每秒限额。
+    const auto now=std::chrono::steady_clock::now();
+    if (now<gesturePendingUntil) { return true; }
+    Message msg{Op::Gesture,realm};
+    msg.mountain=mountain;
+    msg.room=room;
+    msg.gesture.kind=kind;
+    if (!network.Send(0,Encode(msg))) { return false; }
+    gesturePendingUntil=now+std::chrono::seconds(1);
+    network.Flush();
+    return true;
+}
+
+const GestureEvent* RoomClient::GestureOf(std::uint32_t id) const
+{
+    for (const auto& event:gestures) { if (event.id==id && id) { return &event; } }
+    return nullptr;
 }
 
 bool RoomClient::SendWhistle(float x,float y,float z)
@@ -372,6 +396,19 @@ bool RoomClient::Receive(const Bytes& bytes)
             firePending=false;
             fireUses=msg.fireUses;
             fireError=msg.fireError;
+        }
+        return true;
+    }
+    if (msg.op==Op::Gesture)
+    {
+        if (state!=State::InRoom || msg.mountain!=mountain || msg.room!=room) { return true; }
+        // 用名单核对本人身份，复用站位的下一位玩家不会继承旧动作。
+        for (const auto& m:members)
+        {
+            if (m.id!=msg.gesture.id || m.slot>=gestures.size()) { continue; }
+            gestures[m.slot]=msg.gesture;
+            if (m.id==self) { gesturePendingUntil={}; }
+            break;
         }
         return true;
     }

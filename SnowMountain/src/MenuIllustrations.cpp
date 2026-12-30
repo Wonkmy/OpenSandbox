@@ -1,4 +1,5 @@
 #include "MountainUI.h"
+#include "Gestures.h"
 #include "ResourcePack.h"
 #include "Climb.h"
 #include "rlgl.h"
@@ -17,6 +18,7 @@ bool frontMenu=false;
 namespace
 {
 Texture2D landscape{},strokes{},emblems{},margins{},prints[5]{};
+Texture2D gestures{};
 Font headings{};
 Texture2D fullPrint{};
 int fullPrintId=-1;
@@ -108,6 +110,8 @@ void ReleaseLoadingPrint()
     fullPrintId=-1;
 }
 
+Texture2D GestureSheet() { return gestures; }
+
 void PrepareMenuImages()
 {
     // 加载中途失败返回大厅时，同样释放临时横幅。
@@ -132,6 +136,7 @@ void PrepareMenuImages()
         LoadHeadings();
         load(strokes,"ui_ink.svg",4,false,true);
         load(emblems,"ui_emblems.svg",4,false,true);
+        load(gestures,"ui_gestures.svg",4,false);
         load(margins,"ui_margins.svg",4,false);
     }
     load(landscape,"ui_ridge.svg",wanted,true);
@@ -151,6 +156,7 @@ void FreeMenuImages()
     release(landscape);
     release(strokes);
     release(emblems);
+    release(gestures);
     release(margins);
     for (auto& t:prints) { release(t); }
     density=0;

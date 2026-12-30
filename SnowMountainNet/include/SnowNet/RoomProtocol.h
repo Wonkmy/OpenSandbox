@@ -78,10 +78,19 @@ struct EnvironmentInfo
 bool ValidEnvironmentKey(std::string_view key);
 bool ValidGameIp(std::string_view ip);
 enum class Op : std::uint8_t { Counts=1, Join, Roster, Leave, Rejected, World, Resume, Realms, SelectRealm, Environments, Whistle,
-                               TendFire, Fires, Assist, Rescues };
+                               TendFire, Fires, Assist, Rescues, Gesture };
 enum class Rejection : std::uint8_t { Full=1, BadRoom, BadName, Expired };
 // 单座山总人数可能超过 255。
 using Counts=std::array<std::uint16_t,mountainCount>;
+
+// 顺时针从正上方开始，与轮盘图集的八个格子一一对应。
+enum class Gesture : std::uint8_t { Wave, Follow, Wait, Danger, Thanks, Come, Photo, Cheer, None };
+inline constexpr unsigned gestureMs=3000;
+struct GestureEvent
+{
+    std::uint32_t id=0,ms=0;
+    Gesture kind=Gesture::None;
+};
 
 // 一次鸣哨只发一个可靠事件。房间内的身份、时刻由服务端填写。
 struct Whistle
@@ -129,6 +138,7 @@ struct Message
     RoomWorld world;
     Appearance look;
     Whistle whistle;
+    GestureEvent gesture;
     Campfire target; // 申请时 id=0 表示点火，非零时只允许给指定火堆添柴。
     std::vector<Campfire> fires;
     std::uint32_t fireUses=0; // 玩家本次入房以来确认消耗的包数，断线后可核对。
