@@ -1,5 +1,6 @@
 ﻿#include "Climb.h"
 #include "Landscape.h"
+#include "Summit.h"
 #include "Multiplayer.h"
 #include "ResourcePack.h"
 #include "MountainMesh.h"
@@ -377,7 +378,7 @@ void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
 
 void UpdateClimb(float x,float z,float moved,float dt)
 {
-    run.seconds+=dt;
+    if (!run.summitMs) { run.seconds+=dt; }
     run.distance+=moved;
     // float end=WorldZ(-106); // 峰顶可以向任意方向移动。
     // 短场景按主山脊的实际起伏换算游戏海拔，横向走动不重复累计高度。
@@ -388,7 +389,7 @@ void UpdateClimb(float x,float z,float moved,float dt)
     */
     float ratio=AltitudeAt(x,z,run.footY);
     int peak=routes[mountain].peak;
-    run.alt=std::min(float(peak-1),ratio*peak);
+    run.alt=std::min(float(run.summitMs?peak:peak-1),ratio*peak);
     run.best=fmaxf(run.best,run.alt);
     int stage=ratio>.9f?3:ratio>profiles[mountain].snow?2:ratio>profiles[mountain].woods?1:0;
     if (stage>run.stage)
@@ -428,6 +429,12 @@ void UpdateClimb(float x,float z,float moved,float dt)
     float activity=Clamp(moved/fmaxf(.001f,dt*3),0,1);
     float loss=run.cooling*(run.resting?2.65f:1.12f-.32f*activity);
     if (!multiplayer) { run.temp=Clamp(run.temp+dt*(run.warm?.26f:-loss),32,37); }
+    if (multiplayer && run.summitMs)
+    {
+        // 继续消耗原有物资。疲劳仍减速，但不能再次倒地或触发失败结算。
+        run.energy=fmaxf(1,run.energy);
+        return;
+    }
     if (run.drop>=6 || run.footY<-55) { run.falling=true; run.outcome="坠入山谷"; }
     // else if (run.energy<=0) { run.outcome="体力耗尽"; } // 同房首次耗尽时允许同伴救援。
     else if (run.energy<=0)
@@ -442,8 +449,10 @@ void UpdateClimb(float x,float z,float moved,float dt)
              fabsf(run.footY-Height(x,z))<.1f && fabsf(run.footY-summitPoint.y)<4.f)
     {
         run.best=run.alt=float(peak);
+        if (multiplayer) { ReachSummit(); return; }
         run.outcome="成功登顶";
-        if (run.trial || multiplayer)
+        // if (run.trial || multiplayer) // 多人现在主动结束才进入结算。
+        if (run.trial)
         {
             // 试玩与多人均不结算单机奖励、用时纪录或解锁。
             screen=Result;

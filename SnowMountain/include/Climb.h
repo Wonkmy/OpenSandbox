@@ -17,7 +17,7 @@ extern int coins,departureWeather;
 inline constexpr float loadCost=.044f,loadSlow=.015f;
 inline constexpr float walkSpeed=2.18f,sprintSpeed=4.2f;
 
-enum ScreenState { Menu,Climbing,Backpack,Paused,Result,Markers,Entering,Journal,Encounter,TrialSign,RegionMap };
+enum ScreenState { Menu,Climbing,Backpack,Paused,Result,Markers,Entering,Journal,Encounter,TrialSign,RegionMap,SummitBoard };
 // 多人把添柴放在生火包旁边，背包物资下标保持原样。
 enum BarSlot { SlotFood,SlotDrink,SlotFire,SlotWood,SlotCoat,SlotLamp,SlotGuide,SlotMark,SlotTravel,SlotBag,SlotSignal,SlotCount };
 struct Climb
@@ -35,6 +35,7 @@ struct Climb
     // 放回背包只取消快捷使用，不减少库存或负重。
     bool equipped[4]={},coatOn=false;
     float energy=100,temp=36.8f,seconds=0,best=0,alt=0,air=16;
+    unsigned summitMs=0; // 多人首次触旗后锁定个人成绩，仍然更新位置和体力。
     float pace=1,cost=0,recovery=0,cooling=0;
     float sprint=0;
     bool resting=false,warm=false;

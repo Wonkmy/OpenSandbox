@@ -12,6 +12,7 @@
 #include "SceneRenderer.h"
 #include "Settings.h"
 #include "SettingsUI.h"
+#include "Summit.h"
 #include "TerrainCache.h"
 #include "Wind.h"
 #include <algorithm>
@@ -109,7 +110,12 @@ int main()
         {
             trip.exposeAt=0; // 后台期间不补拍。
             fireGain.store(0);
-            if (screen!=Menu) { UpdateRoomPlayers(play); }
+            if (screen!=Menu)
+            {
+                // 最小化仍按房间时钟完成召集，不让其余同伴卡在等待阶段。
+                UpdateSummit(play);
+                UpdateRoomPlayers(play);
+            }
             WaitTime(.03);
             PollInputEvents();
             continue;

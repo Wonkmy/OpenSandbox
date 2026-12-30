@@ -15,6 +15,13 @@ void RoomClient::ClearRoom()
     attempts=0;
     dialing=resumeSent=false;
     members.clear();
+    peak={};
+    photoGroup.clear();
+    savedToken=0;
+    nextRequest={};
+    peakNotices.clear();
+    print={};
+    uploaded=printSize=0;
     movements.clear();
     whistles.clear();
     ClearGestures();
@@ -77,6 +84,10 @@ void RoomClient::ConnectionLost()
     if (state==State::InRoom)
     {
         state=State::Reconnecting;
+        // 新连接从名单和服务器的拍摄状态恢复，不拼接两次连接上的照片。
+        peak={};
+        print.clear();
+        uploaded=printSize=0;
         deadline=now+std::chrono::seconds(reconnectSeconds);
         attempts=0;
         movements.clear();
@@ -186,6 +197,111 @@ void RoomClient::SendMotion(Motion pose,bool important)
     pose.id=self;
     // 关键动作丢失时由可靠通道补发，普通移动仍然只取最新位置。
     if (network.Send(0,EncodeMotion(pose),!important)) { network.Flush(); }
+}
+
+bool RoomClient::SendPeak(Peak action,std::uint32_t value)
+{
+    if (state!=State::InRoom) { return false; }
+    auto now=std::chrono::steady_clock::now();
+    if (action==Peak::Request && now<nextRequest) { return false; }
+    Message msg{Op::Summit,realm};
+    msg.mountain=mountain;
+    msg.room=room;
+    msg.peak={action,peak.token,self,value};
+    if (!network.Send(0,Encode(msg))) { return false; }
+    if (action==Peak::Request) { nextRequest=now+std::chrono::milliseconds(1200); }
+    if (action==Peak::Saved) { savedToken=peak.token; }
+    network.Flush();
+    return true;
+}
+
+std::vector<std::string> RoomClient::TakePeakNotices() { return std::exchange(peakNotices,{}); }
+
+void RoomClient::UploadPrint(Bytes image)
+{
+    if (peak.kind!=Peak::Cheer || peak.actor!=self || image.empty() || image.size()>printLimit) { return; }
+    uploaded=0;
+    print=std::move(image);
+    nextPart={};
+}
+
+void RoomClient::PumpPrint()
+{
+    auto now=std::chrono::steady_clock::now();
+    if (peak.kind!=Peak::Cheer || peak.actor!=self || uploaded>=print.size() || now<nextPart) { return; }
+    // 每轮最多约 6 KiB，留出位置和交互消息的发送时间。
+    nextPart=now+std::chrono::milliseconds(32);
+    for (int i=0;i<6 && uploaded<print.size();++i)
+    {
+        Message msg{Op::Summit,realm};
+        msg.mountain=mountain; msg.room=room;
+        msg.peak={Peak::Part,peak.token,std::uint32_t(print.size()),std::uint32_t(uploaded)};
+        auto end=std::min(print.size(),uploaded+printChunk);
+        msg.chunk.assign(print.begin()+uploaded,print.begin()+end);
+        if (!network.Send(0,Encode(msg),false,true)) { break; }
+        uploaded=end;
+    }
+    network.Flush();
+}
+
+Bytes RoomClient::TakePrint()
+{
+    if (!printSize || print.size()!=printSize) { return {}; }
+    printSize=0;
+    return std::exchange(print,{});
+}
+
+void RoomClient::ReceivePeak(const Message& msg)
+{
+    if (state!=State::InRoom || msg.mountain!=mountain || msg.room!=room) { return; }
+    const auto& e=msg.peak;
+    if (e.kind==Peak::Reached || e.kind==Peak::Departed)
+    {
+        for (const auto& m:members)
+        {
+            if (m.id!=e.actor) { continue; }
+            if (e.kind==Peak::Reached)
+            {
+                gestures[m.slot]={m.id,e.ms,Gesture::Cheer};
+                peakNotices.push_back(m.name+"  成功登顶");
+            }
+            else { peakNotices.push_back(m.name+"  离开房间"); }
+            break;
+        }
+        if (peakNotices.size()>12) { peakNotices.erase(peakNotices.begin()); }
+        return;
+    }
+    if (e.kind==Peak::Part)
+    {
+        if (peak.kind!=Peak::Sharing || e.token!=peak.token) { return; }
+        if ((printSize && printSize!=e.actor) || !AppendPrint(print,e,msg.chunk))
+        {
+            printSize=0;
+            print.clear();
+            SendPeak(Peak::Missed);
+            return;
+        }
+        printSize=e.actor;
+        return;
+    }
+    peak=e;
+    // 锁定获批时的同伴。拍摄期间新加入的人不参与传送、欢呼或入镜检查。
+    if (e.kind==Peak::Collect) { savedToken=0; }
+    if (e.kind==Peak::Gather) { photoGroup=members; }
+    if (e.kind==Peak::Cheer)
+    {
+        // 即使底片很快传完，手势仍按房间时间自然收尾。
+        for (const auto& m:photoGroup) { gestures[m.slot]={m.id,e.ms,Gesture::Cheer}; }
+    }
+    if (e.kind==Peak::Closed || e.kind==Peak::Done) { photoGroup.clear(); }
+    if (e.kind==Peak::Sharing)
+    {
+        if (PrintSaved()) { SendPeak(Peak::Saved); return; }
+        // 摄影者同样从网络版底片生成相册原图，保证每台电脑的照片像素一致。
+        if (self==e.actor && !print.empty()) { printSize=unsigned(print.size()); }
+        else { print.clear(); printSize=0; SendPeak(Peak::Ready); }
+    }
+    else if (e.kind!=Peak::Cheer) { print.clear(); printSize=0; }
 }
 
 bool RoomClient::SendGesture(Gesture kind)
@@ -399,6 +515,7 @@ bool RoomClient::Receive(const Bytes& bytes)
         }
         return true;
     }
+    if (msg.op==Op::Summit) { ReceivePeak(msg); return true; }
     if (msg.op==Op::Gesture)
     {
         if (state!=State::InRoom || msg.mountain!=mountain || msg.room!=room) { return true; }
@@ -511,6 +628,7 @@ void RoomClient::Update()
             return;
         }
     }
+    if (state==State::InRoom) { PumpPrint(); }
     // 先排空本帧已有消息，再结合 ENet 确认和房间校时判定单向失联。
     // 达到单帧上限时，校时包可能还在队列中，下一帧接着处理。
     if (drained && state==State::InRoom && SyncAge()>4.5) { ConnectionLost(); return; }

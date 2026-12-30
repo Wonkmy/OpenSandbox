@@ -6,6 +6,7 @@
 #include "Multiplayer.h"
 #include "Settings.h"
 #include "Wind.h"
+#include "Summit.h"
 #include "SnowNet/RoomClient.h"
 #include "raymath.h"
 #include <cmath>
@@ -130,6 +131,14 @@ void AnimateGesture(ClimberPose& pose,std::uint32_t id)
 {
     pose.gesture=Sign::None;
     pose.gestureTime=0;
+    float cheer=SummitCheerTime(id);
+    if (cheer>=0)
+    {
+        pose.gesture=Sign::Cheer;
+        pose.gestureTime=cheer;
+        pose.whistle=pose.camera=0;
+        return;
+    }
     if (pose.down>.01f || pose.brace>.01f || pose.kneel>.01f || pose.slide>.1f || pose.camera>.05f) { return; }
     const auto* event=OnlineClient().GestureOf(id);
     float time=Age(event);

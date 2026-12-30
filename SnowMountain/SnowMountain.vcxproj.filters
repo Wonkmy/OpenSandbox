@@ -30,6 +30,8 @@
     <ClCompile Include="src\Gestures.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
+    <ClCompile Include="src\Summit.cpp"><Filter>源文件</Filter></ClCompile>
+    <ClCompile Include="src\SummitPhoto.cpp"><Filter>源文件</Filter></ClCompile>
     <ClCompile Include="src\Climb.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
@@ -149,6 +151,7 @@
     <ClInclude Include="include\Gestures.h">
       <Filter>头文件</Filter>
     </ClInclude>
+    <ClInclude Include="include\Summit.h"><Filter>头文件</Filter></ClInclude>
     <ClInclude Include="include\Climb.h">
       <Filter>头文件</Filter>
     </ClInclude>

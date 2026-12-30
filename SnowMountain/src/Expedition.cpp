@@ -1,5 +1,6 @@
 #include "Expedition.h"
 #include "Controls.h"
+#include "Summit.h"
 #include "Climb.h"
 #include "Multiplayer.h"
 #include "ResourcePack.h"
@@ -546,6 +547,20 @@ bool Photograph(float x,float z,std::vector<PhotoTag> tags,Image shot)
         return true;
     }
     // Image shot=LoadImageFromScreen(); // 复用唯一一次读回，避免在快门帧再次等待 GPU。
+    if (SummitExposing())
+    {
+        // 在编码线程转换原图前生成备用预览，避免快门帧额外复制整张高分辨率图像。
+        std::packaged_task<void()> preview;
+        if (trip.printFromImage && IsImageValid(shot))
+        {
+            std::packaged_task<PhotoThumbnail()> thumb([shot]{ return MakePhotoThumbnail(shot); });
+            thumbnailJob=thumb.get_future();
+            preview=std::packaged_task<void()>(std::move(thumb));
+        }
+        if (SubmitSummitPhoto(shot,tags,std::move(preview))) { return true; }
+        thumbnailJob={};
+        return false;
+    }
     if (!IsImageValid(shot)) { FieldMessage("未能读取照片"); return false; }
     int topic=landscapeTopic+mountain;
     if (picturedAnimal>=0)

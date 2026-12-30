@@ -3,7 +3,7 @@ project(SnowMountainServer LANGUAGES C CXX)
 
 # 独立构建，不引入单机解决方案、图形库或场景烘焙工具。
 add_subdirectory(../SnowMountainNet "${CMAKE_CURRENT_BINARY_DIR}/net")
-add_executable(SnowMountainServer src/main.cpp src/RoomServer.cpp src/RoomConfig.cpp ../vendor/cJSON/cJSON.c)
+add_executable(SnowMountainServer src/main.cpp src/RoomServer.cpp src/Summit.cpp src/RoomConfig.cpp ../vendor/cJSON/cJSON.c)
 target_compile_definitions(SnowMountainServer PRIVATE CJSON_HIDE_SYMBOLS _CRT_SECURE_NO_WARNINGS)
 target_include_directories(SnowMountainServer PRIVATE include)
 target_link_libraries(SnowMountainServer PRIVATE SnowMountainNet)

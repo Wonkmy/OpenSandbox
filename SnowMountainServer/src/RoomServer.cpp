@@ -100,7 +100,7 @@ Bytes RoomServer::Occupancy(std::uint8_t id) const
     return Encode(msg);
 }
 
-void RoomServer::Leave(Peer peer)
+void RoomServer::Leave(Peer peer,bool temporary)
 {
     auto& session=sessions[peer];
     if (session.room==lobby) { return; }
@@ -109,6 +109,8 @@ void RoomServer::Leave(Peer peer)
     auto& realm=realms.at(session.realm);
     auto& room=realm.rooms[session.mountain][session.room];
     std::erase(room.peers,peer);
+    PeakLeave(room,session.player,temporary);
+    if (room.peers.empty() && room.held.empty()) { room.photo={}; }
     CancelHelp(room,session.player.id);
     session.rescue={};
     room.pendingActions&=~(1u<<session.player.slot);
@@ -136,7 +138,7 @@ void RoomServer::Remove(Peer peer,bool keepSeat)
             std::chrono::steady_clock::now()+std::chrono::seconds(reconnectSeconds),session.rescue,
             session.nextWhistle,session.fireUses,session.nextGesture});
     }
-    Leave(peer);
+    Leave(peer,keepSeat);
     sessions[peer]={};
     network.Drop(peer);
 }
@@ -177,11 +179,13 @@ bool RoomServer::Resume(Peer peer,const Message& request)
         session.nextWhistle=sessions[*old].nextWhistle;
         session.nextGesture=sessions[*old].nextGesture;
         session.fireUses=sessions[*old].fireUses;
+        PeakLeave(room,session.player,true);
         sessions[*old]={};
         network.Drop(*old);
         *old=peer;
     }
     session.ticket=request.ticket;
+    session.resumed=true;
     // 断线只保留倒地倒计时，双方都要重新按住才能继续施救。
     CancelHelp(room,session.player.id);
     if (session.rescue.state==Condition::Down) { session.rescue.helper=session.rescue.helpAt=0; }
@@ -329,7 +333,7 @@ void RoomServer::AssistPlayer(Peer peer,const Message& request)
     if (request.patient==id)
     {
         auto& r=player.rescue;
-        if (action==Assist::Down && r.state==Condition::Standing)
+        if (action==Assist::Down && !player.player.summitMs && r.state==Condition::Standing)
         {
             // 使用本人最后一次同步的脚底，不接受救援请求单独指定位置。
             const auto& foot=player.motion.latest;
@@ -382,7 +386,7 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
     if (now-session.window>=std::chrono::seconds(1))
     {
         session.window=now;
-        session.requests=session.updates=0;
+        session.requests=session.updates=session.photoParts=0;
     }
     if (!session.connected) { return; }
     if (realtime || IsMotionPacket(data))
@@ -435,7 +439,10 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
         return;
     }
     Message request{};
-    if (++session.requests>8 || !Decode(data,request))
+    // 合影分片受轮次、摄影者、总量、顺序和超时限制，不挤占普通控制消息配额。
+    // 原 ++session.requests>8 对普通请求不变。照片每秒最多接收一张上限大小的分片数。
+    if (!Decode(data,request) || (request.op==Op::Summit && request.peak.kind==Peak::Part
+        ? ++session.photoParts>(printLimit+printChunk-1)/printChunk : ++session.requests>8))
     {
         Remove(peer);
         return;
@@ -449,6 +456,12 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
         return;
     }
     if (!session.realm || request.realm!=session.realm) { Remove(peer); return; }
+    if (request.op==Op::Summit)
+    {
+        if (session.room!=lobby && request.mountain==session.mountain && request.room==session.room)
+        { HandlePeak(peer,request); }
+        return;
+    }
     if (request.op==Op::Assist)
     {
         if (session.room!=lobby && request.mountain==session.mountain && request.room==session.room)
@@ -556,11 +569,13 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
             {
                 room.started=now;
                 room.world={};
+                room.photo={};
                 room.fires.clear();
                 room.nextFireId=1;
                 room.nextHazard=13000;
                 room.lastSync=0;
             }
+            if (room.photo.state.kind==Peak::Done) { ClosePhoto(room,false); }
             room.peers.push_back(peer);
             room.changed=true;
             realm.refreshLobby=true;
@@ -641,7 +656,14 @@ void RoomServer::Publish(std::uint8_t id,Realm& realm)
                 roster.fireUses=sessions[peer].fireUses;
                 roster.ticket=sessions[peer].ticket; // 不放进公共成员列表。
                 // 已经收到过名单的玩家仍有原凭据，发包失败时走与意外掉线相同的处理。
-                if (!network.Send(peer,Encode(roster))) { Remove(peer,true); }
+                if (!network.Send(peer,Encode(roster))) { Remove(peer,true); continue; }
+                // 重连者先收到名单，再恢复同一轮合影的下载。已接收者不重复下发。
+                const auto& player=sessions[peer].player;
+                auto& photo=room.photo;
+                if (sessions[peer].resumed && photo.participants[player.slot]==player.id &&
+                    (photo.state.kind==Peak::Done || (photo.state.kind==Peak::Sharing && !(photo.saved&(1u<<player.slot)))))
+                { PeakMessage(room,photo.state,peer); }
+                sessions[peer].resumed=false;
             }
         }
     }
@@ -749,6 +771,7 @@ void RoomServer::PublishWorlds()
     auto now=std::chrono::steady_clock::now();
     if (now<nextWorldCheck) { return; }
     nextWorldCheck=now+std::chrono::milliseconds(100);
+    sharingRooms=0;
     for (auto& [id,realm]:realms)
     {
         auto& rooms=realm.rooms;
@@ -757,13 +780,20 @@ void RoomServer::PublishWorlds()
             for (std::size_t j=0;j<rooms[i].size();++j)
             {
                 auto& room=rooms[i][j];
-                if (!room.held.empty() && std::erase_if(room.held,[&](const HeldSeat& s){ return now>=s.expires; }))
+                if (!room.held.empty() && std::erase_if(room.held,[&](const HeldSeat& s)
+                {
+                    if (now<s.expires) { return false; }
+                    PeakLeave(room,s.player,false);
+                    return true;
+                }))
                 {
                     realm.refreshLobby=true;
+                    if (room.peers.empty() && room.held.empty()) { room.photo={}; }
                 }
                 if (room.peers.empty()) { continue; }
                 UpdateRescues(room);
                 auto ms=room.ElapsedMs();
+                TickPeak(room,ms);
                 auto& world=room.world;
                 const bool ended=world.site && ms-world.hazardMs>=warningMs+hazardDurationMs[i];
                 // if (ms-room.lastSync<1000) { continue; } // 旧版每秒校时，灾害开始时会重置 lastSync。

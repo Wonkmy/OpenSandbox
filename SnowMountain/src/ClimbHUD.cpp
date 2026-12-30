@@ -394,8 +394,10 @@ float DrawClimbVitals(float left,float top)
     SymbolUI(BagIcon,left+12,bottom-32,19,muted);
     Label(left+35,bottom-31,multiplayer?"免费物资":TextFormat("%.2f kg",Weight(run.items)),15,paper);
     float clock=left+(multiplayer?104.f:154.f);
-    SymbolUI(ClockIcon,clock,bottom-32,18,muted);
-    Label(clock+22,bottom-31,TextFormat("%02d:%02d",int(run.seconds)/60,int(run.seconds)%60),15,paper);
+    // 登顶后用金色山峰代替时钟，显示锁定的首次用时。
+    int elapsed=run.summitMs?int(run.summitMs/1000):int(run.seconds);
+    SymbolUI(run.summitMs?PeakIcon:ClockIcon,clock,bottom-32,18,run.summitMs?gold:muted);
+    Label(clock+22,bottom-31,TextFormat("%02d:%02d",elapsed/60,elapsed%60),15,run.summitMs?gold:paper);
     if (multiplayer)
     {
         const char* album=TextFormat("%s 相册",Shortcut(ActJournal));

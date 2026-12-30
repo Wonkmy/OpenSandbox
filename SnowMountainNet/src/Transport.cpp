@@ -34,7 +34,9 @@ bool Transport::Open(std::uint16_t listenPort,std::size_t capacity,const char* b
     }
     // 原来只开一个可靠通道。通道 1 单独传有序、无需重发的移动数据。
     // 旧版 listening?&address:nullptr 允许服务端绑定动态端口。现在只有客户端传入 0。
-    host=enet_host_create(listenPort?&address:nullptr,capacity,2,0,0);
+    // 第三个通道仅传合影，丢失照片分片时不阻塞救援与房间消息。
+    // host=enet_host_create(listenPort?&address:nullptr,capacity,2,0,0);
+    host=enet_host_create(listenPort?&address:nullptr,capacity,3,0,0);
     if (!host)
     {
         enet_deinitialize();
@@ -64,7 +66,7 @@ bool Transport::Connect(const char* ip,std::uint16_t port)
     if (!ip || !port || !Open(0,1)) { return false; }
     ENetAddress address{ENET_HOST_ANY,port};
     // 第一阶段使用 IPv4 地址，避免同步 DNS 查询阻塞后续的游戏主循环。
-    if (enet_address_set_host_ip(&address,ip)!=0 || !enet_host_connect(host,&address,2,0))
+    if (enet_address_set_host_ip(&address,ip)!=0 || !enet_host_connect(host,&address,3,0))
     {
         Close();
         return false;
@@ -107,13 +109,13 @@ Event Transport::Poll(std::uint32_t waitMs)
     return result;
 }
 
-bool Transport::Send(Peer peer,const Bytes& bytes,bool realtime)
+bool Transport::Send(Peer peer,const Bytes& bytes,bool realtime,bool photo)
 {
     if (!host || peer>=host->peerCount || bytes.empty() || bytes.size()>host->maximumPacketSize) { return false; }
     auto packet=enet_packet_create(bytes.data(),bytes.size(),realtime?0:ENET_PACKET_FLAG_RELIABLE);
     if (!packet) { return false; }
     // 只有投递成功后，数据包的所有权才交给 ENet。
-    if (enet_peer_send(&host->peers[peer],realtime?1:0,packet)!=0)
+    if (enet_peer_send(&host->peers[peer],photo?2:(realtime?1:0),packet)!=0)
     {
         enet_packet_destroy(packet);
         return false;

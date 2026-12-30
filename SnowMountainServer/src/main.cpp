@@ -260,7 +260,17 @@ int main(int argc,char** argv)
             share=std::clamp(share,.50,.80);
             const double perPlayer=outboundMbps*125000.*share/(playing?playing:1);
             const auto budget=static_cast<unsigned>(std::clamp(perPlayer,300.,2000.));
-            for (auto& server:servers) { if (server) { server->SetMotionBudget(budget); } }
+            // 峰顶照片占用空余出口，同一进程所有环境按正在分发的房间数平分。
+            unsigned sharing=0;
+            for (auto& server:servers) { if (server) { sharing+=server->SharingRooms(); } }
+            double fraction=playing<60?.55:(playing<160?.28:.12);
+            unsigned photoRate=unsigned(outboundMbps*125000.*fraction/(sharing?sharing:1));
+            for (auto& server:servers)
+            {
+                if (!server) { continue; }
+                server->SetMotionBudget(budget);
+                server->SetPhotoBudget(photoRate);
+            }
             if (mbps>peak) { peak=mbps; }
             if (++samples==10)
             {

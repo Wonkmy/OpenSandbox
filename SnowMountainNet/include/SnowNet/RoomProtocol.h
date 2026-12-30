@@ -46,6 +46,7 @@ struct Member
     std::string name;
     std::uint8_t slot=0; // 固定的营地站位，不随其他成员离开而改变。
     Appearance look;
+    std::uint32_t summitMs=0; // 本次入房首次登顶的个人用时，0 表示尚未登顶。
     bool operator==(const Member&) const=default;
 };
 
@@ -78,7 +79,21 @@ struct EnvironmentInfo
 bool ValidEnvironmentKey(std::string_view key);
 bool ValidGameIp(std::string_view ip);
 enum class Op : std::uint8_t { Counts=1, Join, Roster, Leave, Rejected, World, Resume, Realms, SelectRealm, Environments, Whistle,
-                               TendFire, Fires, Assist, Rescues, Gesture };
+                               TendFire, Fires, Assist, Rescues, Gesture, Summit };
+
+// 可靠控制消息与照片分片分流。普通移动包不携带登顶信息。
+enum class Peak : std::uint8_t
+{
+    Reach, Request, Ready, Shutter, Cancel, Saved, Missed,
+    Reached, Departed, Collect, Gather, Frame, Cheer, Sharing, Done, Closed, Part
+};
+struct PeakEvent
+{
+    Peak kind=Peak::Closed;
+    std::uint32_t token=0,actor=0,ms=0; // 合影轮次、摄影者、房间时刻。Part 末两项是总长度、偏移。
+};
+constexpr unsigned printLimit=384*1024,printChunk=1100,assemblyMs=5000,exposureMs=1300;
+bool AppendPrint(Bytes& dst,const PeakEvent& event,const Bytes& chunk);
 enum class Rejection : std::uint8_t { Full=1, BadRoom, BadName, Expired };
 // 单座山总人数可能超过 255。
 using Counts=std::array<std::uint16_t,mountainCount>;
@@ -139,6 +154,8 @@ struct Message
     Appearance look;
     Whistle whistle;
     GestureEvent gesture;
+    PeakEvent peak;
+    Bytes chunk;
     Campfire target; // 申请时 id=0 表示点火，非零时只允许给指定火堆添柴。
     std::vector<Campfire> fires;
     std::uint32_t fireUses=0; // 玩家本次入房以来确认消耗的包数，断线后可核对。

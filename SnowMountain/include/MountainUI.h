@@ -70,6 +70,6 @@ void ShowDisconnectNotice();
 bool DrawMenu(int& choice);
 
 // 弹窗只返回本帧操作，重开、回主界面和鼠标锁定由攀登流程统一处理。
-enum class ClimbAction { Idle, Retry, ReturnToMenu, Resume, CloseBackpack };
+enum class ClimbAction { Idle, Retry, ReturnToMenu, Resume, CloseBackpack, FinishSummit };
 ClimbAction DrawPause();
 ClimbAction DrawResult();

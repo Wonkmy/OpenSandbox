@@ -24,7 +24,8 @@ namespace snow::net
 // static constexpr std::uint8_t version=13; // v14 名单增加共享篝火，点火和添柴走可靠通道。
 // static constexpr std::uint8_t version=14; // v15 新增同伴救援、求救哨和重连时的救援快照。
 // static constexpr std::uint8_t version=15; // v16 同房手势按事件可靠传送，不增加移动包大小。
-static constexpr std::uint8_t version=16;
+// static constexpr std::uint8_t version=16; // v17 名单附登顶用时，新增峰顶合影。
+static constexpr std::uint8_t version=17;
 
 #if 0 // 原版逐条转发浮点坐标，六人同行时每个样本都需要独立的协议头。
 // 普通移动包 39 字节，三脚架只附加位置和朝向共 20 字节。
@@ -406,6 +407,15 @@ Bytes Encode(const Message& msg)
         data.push_back(static_cast<std::uint8_t>(msg.fireError));
         putFires();
         break;
+    case Op::Summit:
+        data.push_back(msg.mountain);
+        data.push_back(msg.room);
+        data.push_back(static_cast<std::uint8_t>(msg.peak.kind));
+        putId(msg.peak.token);
+        putId(msg.peak.actor);
+        putId(msg.peak.ms);
+        data.insert(data.end(),msg.chunk.begin(),msg.chunk.end());
+        break;
     case Op::Gesture:
         data.push_back(msg.mountain);
         data.push_back(msg.room);
@@ -466,6 +476,7 @@ Bytes Encode(const Message& msg)
         for (const auto& member:msg.members)
         {
             putId(member.id);
+            putId(member.summitMs);
             data.push_back(member.slot);
             putLook(member.look);
             data.push_back(static_cast<std::uint8_t>(member.name.size()));
@@ -476,6 +487,14 @@ Bytes Encode(const Message& msg)
     case Op::Rejected: data.push_back(static_cast<std::uint8_t>(msg.reason)); break;
     }
     return data;
+}
+
+bool AppendPrint(Bytes& dst,const PeakEvent& event,const Bytes& chunk)
+{
+    if (event.kind!=Peak::Part || !event.actor || event.actor>printLimit || event.ms!=dst.size() ||
+        dst.size()>=event.actor || chunk.size()!=std::min<std::size_t>(printChunk,event.actor-dst.size())) { return false; }
+    dst.insert(dst.end(),chunk.begin(),chunk.end());
+    return true;
 }
 
 bool Decode(const Bytes& data,Message& msg)
@@ -616,6 +635,20 @@ bool Decode(const Bytes& data,Message& msg)
         msg.self=getId();
         msg.fireError=static_cast<FireError>(data[pos++]);
         return msg.self && msg.fireError<=FireError::Range && readFires() && pos==data.size();
+    case Op::Summit:
+        if (data.size()<20 || data.size()>20+printChunk || data[5]>=mountainCount || data[6]==lobby) { return false; }
+        msg.mountain=data[5];
+        msg.room=data[6];
+        msg.peak.kind=static_cast<Peak>(data[pos++]);
+        msg.peak.token=getId();
+        msg.peak.actor=getId();
+        msg.peak.ms=getId();
+        if (msg.peak.kind==Peak::Part)
+        {
+            msg.chunk.assign(data.begin()+pos,data.end());
+            return !msg.chunk.empty() && msg.peak.actor<=printLimit;
+        }
+        return msg.peak.kind<Peak::Part && pos==data.size();
     case Op::Gesture:
         if (data.size()!=16 || data[5]>=mountainCount || data[6]==lobby) { return false; }
         msg.mountain=data[5];
@@ -709,8 +742,9 @@ bool Decode(const Bytes& data,Message& msg)
     while (pos<data.size())
     {
         // 单间容量通过大厅下发，解码时先守住协议上限，客户端再核对实际容量。
-        if (data.size()-pos<14 || msg.members.size()>=maxRoomPlayers) { return false; }
+        if (data.size()-pos<18 || msg.members.size()>=maxRoomPlayers) { return false; }
         auto id=getId();
+        auto summitMs=getId();
         auto slot=data[pos++];
         Appearance look;
         if (!readLook(pos,look)) { return false; }
@@ -720,7 +754,7 @@ bool Decode(const Bytes& data,Message& msg)
         std::string name(data.begin()+pos,data.begin()+pos+size);
         if (!ValidNickname(name)) { return false; }
         for (const auto& member:msg.members) { if (member.id==id || member.slot==slot) { return false; } }
-        msg.members.push_back({id,name,slot,look});
+        msg.members.push_back({id,name,slot,look,summitMs});
         foundSelf|=id==msg.self;
         pos+=size;
     }

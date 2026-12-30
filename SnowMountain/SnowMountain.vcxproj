@@ -63,6 +63,8 @@
     <ClCompile Include="src\Campfire.cpp" />
     <ClCompile Include="src\Rescue.cpp" />
     <ClCompile Include="src\Gestures.cpp" />
+    <ClCompile Include="src\Summit.cpp" />
+    <ClCompile Include="src\SummitPhoto.cpp" />
     <ClCompile Include="src\ClimbHUD.cpp" />
     <ClCompile Include="src\ClimbSession.cpp" />
     <ClCompile Include="src\Controls.cpp" />
@@ -104,6 +106,7 @@
     <ClInclude Include="include\Campfire.h" />
     <ClInclude Include="include\Rescue.h" />
     <ClInclude Include="include\Gestures.h" />
+    <ClInclude Include="include\Summit.h" />
     <ClInclude Include="include\ClimbHUD.h" />
     <ClInclude Include="include\ClimbSession.h" />
     <ClInclude Include="include\Controls.h" />

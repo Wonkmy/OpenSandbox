@@ -24,6 +24,13 @@ public:
     bool SendGesture(Gesture kind);
     const GestureEvent* GestureOf(std::uint32_t id) const;
     void ClearGestures() { gestures={}; gesturePendingUntil={}; }
+    bool SendPeak(Peak action,std::uint32_t value=0);
+    const PeakEvent& PeakState() const { return peak; }
+    const std::vector<Member>& PhotoGroup() const { return photoGroup; }
+    bool PrintSaved() const { return savedToken && savedToken==peak.token; }
+    std::vector<std::string> TakePeakNotices();
+    void UploadPrint(Bytes image);
+    Bytes TakePrint();
     bool SendAssist(Assist action,std::uint32_t id);
     const std::vector<Rescue>& Rescues() const { return rescues; }
     const Rescue* RescueOf(std::uint32_t id) const;
@@ -68,6 +75,17 @@ private:
     std::vector<Whistle> whistles;
     std::array<GestureEvent,maxRoomPlayers> gestures{};
     std::chrono::steady_clock::time_point gesturePendingUntil{};
+    PeakEvent peak;
+    std::vector<Member> photoGroup;
+    unsigned savedToken=0;
+    std::chrono::steady_clock::time_point nextRequest{};
+    std::vector<std::string> peakNotices;
+    Bytes print;
+    std::size_t uploaded=0;
+    unsigned printSize=0;
+    std::chrono::steady_clock::time_point nextPart{};
+    void PumpPrint();
+    void ReceivePeak(const Message& msg);
     std::vector<Rescue> rescues;
     std::vector<Campfire> fires;
     std::uint32_t fireUses=0;

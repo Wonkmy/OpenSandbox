@@ -46,6 +46,7 @@
     <ClCompile Include="src\main.cpp" />
     <ClCompile Include="src\RoomConfig.cpp" />
     <ClCompile Include="src\RoomServer.cpp" />
+    <ClCompile Include="src\Summit.cpp" />
     <ClCompile Include="..\vendor\cJSON\cJSON.c" />
   </ItemGroup>
   <ItemGroup>

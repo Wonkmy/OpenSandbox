@@ -8,6 +8,7 @@
 #include "Multiplayer.h"
 #include "Expedition.h"
 #include "Gestures.h"
+#include "Summit.h"
 #include "JournalUI.h"
 #include "Landscape.h"
 #include "MountainMap.h"
@@ -147,6 +148,7 @@ static int DrawSceneView(const ClimbSession& play,Camera3D view,float dt,Vector3
     const auto& world=play.world;
     BeginMode3D(view);
     DrawTerrainAndSky(world,view,triangles,vertices,meshCount);
+    if (multiplayer && screen!=Result) { DrawSummitBoard(triangles,view.position,play.daylightFactor); }
     if (run.trial) { DrawTrialSign(triangles,play.daylightFactor); }
     // DrawWildlife(camera.position,dt,time,weather,beam,daylightFactor,triangles);
     DrawTent(play.daylightFactor,triangles);
@@ -201,6 +203,8 @@ static void DrawTripodImage(const MountainScene& world,Texture2D image,Rectangle
 // 快门延迟只锁定拍摄模式。退出取景、切换机位或失去焦点时取消，避免补拍。
 static bool ShutterDue(const ClimbSession& play,bool remote,bool ready)
 {
+    bool groupShot=false;
+    if (SummitShutter(ready,groupShot)) { trip.exposeAt=0; return groupShot; }
     if (screen!=Climbing) { trip.printAt=-1; }
     if (screen!=Climbing || !play.locked || !IsWindowFocused() || (!remote && !trip.camera))
     {
@@ -473,6 +477,7 @@ static ClimbAction DrawClimbOverlay(ClimbSession& play,float dt,bool showGroundG
     }
     else if (screen==Backpack) { if (DrawBackpack()) { action=ClimbAction::CloseBackpack; } }
     else if (screen==Paused) { action=DrawPause(); }
+    else if (screen==SummitBoard) { action=DrawSummitList(); }
     else if (screen==Result) { action=DrawResult(); }
     // 地面箭头独立绘制，H 键只控制界面。
     else if (screen==Climbing && multiplayer && (run.aid.down || run.aid.target))
@@ -557,7 +562,7 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
     // 箭头和文字共用开关，休息时临时隐藏，保留玩家设置。
     // 只有携带并主动开启引导仪时才投射箭头。
     // bool showGroundGuide=screen==Climbing && !run.resting && settings.groundGuide && settings.transparency<100;
-    bool showGroundGuide=!remote && !GestureWheelOpen() && !run.aid.down && !run.aid.target && screen==Climbing && run.items[4] && run.guiding && !run.resting &&
+    bool showGroundGuide=!remote && !GestureWheelOpen() && !SummitCountdown() && !run.aid.down && !run.aid.target && screen==Climbing && run.items[4] && run.guiding && !run.resting &&
         !run.falling && !trip.camera && play.cameraLift==0 && settings.groundGuide && settings.transparency<100;
     if (showGroundGuide)
     {
@@ -646,7 +651,7 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
         Vector2 viewSize{float(rw),float(rh)};
         SetShaderValue(world.display,GetShaderLocation(world.display,"viewSize"),&viewSize,SHADER_UNIFORM_VEC2);
         // 举稳后只需合成背屏与虚化背景。快门帧始终先输出无界面的原画。
-        if (play.cameraLift<1 || shoot)
+        if (play.cameraLift<1 || shoot || SummitCountdown())
         {
             BeginShaderMode(world.display);
             DrawTexturePro(world.frameTarget.texture,{0,0,float(rw),-float(rh)},{0,0,float(sw),float(sh)},{0,0},0,WHITE);
@@ -654,6 +659,16 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
         }
     }
     EndRenderTimer();
+
+    // 倒计时期间跳过所有界面层，包括调试面板、暂停页、单反和三脚架小窗。
+    if (SummitCountdown())
+    {
+        LayoutUI();
+        DrawSummitHUD(play);
+        EndDrawing();
+        EndFrameStats();
+        return ClimbAction::Idle;
+    }
 
     // 从后处理完成的画面拍照，随后叠加操作界面和最上层调试面板。
     if (shoot)
@@ -680,6 +695,8 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
         DrawTripodImage(world,world.tripodPreview.texture,rect);
         // 临时轮盘仅画到本机窗口，预览纹理和保存的照片都没有它。
         if (GestureWheelOpen()) { LayoutUI(); DrawGestureHUD(false); }
+        LayoutUI();
+        DrawSummitHUD(play);
         if (trip.flash>0) { DrawRectangleRec(rect,Fade(BLACK,trip.flash*5.5f)); }
         DrawPhotoFeedback(world.photoPrint,world.photoFallback);
         EndDrawing();
@@ -688,6 +705,7 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
     }
     if (play.cameraLift>0) { DrawHeldCamera(play,rw,rh,shoot); }
     ClimbAction action=DrawClimbOverlay(play,dt,showGroundGuide,groundArrow,guideHeight);
+    if (multiplayer) { DrawSummitHUD(play); }
     // 原左上角帧率移至最后一层绘制，保证所有游戏弹窗下都可查看。
     // if (settings.showFPS && (screen!=Climbing || hud)) { DrawFPS(10,2); }
     if (screen==Entering)

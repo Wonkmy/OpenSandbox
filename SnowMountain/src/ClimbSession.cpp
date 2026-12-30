@@ -7,6 +7,7 @@
 #include "SnowNet/RoomClient.h"
 #include "Expedition.h"
 #include "Gestures.h"
+#include "Summit.h"
 #include "JournalUI.h"
 #include "MountainMap.h"
 #include "MountainMesh.h"
@@ -50,6 +51,7 @@ void ClimbSession::Start(int choice)
         return;
     }
     run=Climb{};
+    if (multiplayer) { StartSummit(); }
     camera.up={0,1,0};
     if (multiplayer && OnlineClient().RescueOf(OnlineClient().Self()))
     {
@@ -273,6 +275,12 @@ void ClimbSession::HandleScreens()
         EnableCursor();
     }
     else if (screen==Journal && Pressed(ActJournal)) { CloseAlbum(); Resume(); }
+    else if (multiplayer && screen==Climbing && locked && !trip.camera && !run.falling &&
+             !run.aid.nearby && NearSummitBoard(*this) && Pressed(ActUse))
+    {
+        screen=SummitBoard;
+        EnableCursor();
+    }
     else if (screen==Climbing && !run.falling && !trip.camera && locked && NearTrialSign(x,z) && Pressed(ActUse))
     {
         screen=TrialSign;
@@ -584,6 +592,12 @@ float ClimbSession::MovePlayer(float dt)
         }
         else if (dt>0) { run.falling=false; run.drop=0; }
     }
+    if (multiplayer && run.summitMs && (run.drop>=6 || run.footY<-55))
+    {
+        ReturnToSummit(*this);
+        moved=0;
+        NotifyClimb("已安全返回峰顶");
+    }
     if (screen==Climbing) { UpdateClimb(x,z,moved,dt); }
     if (screen==Climbing && !run.aid.down) { UpdateField(x,z,moved,dt,locked,flat); }
     return moved;
@@ -670,8 +684,20 @@ void ClimbSession::UpdateFootstepsAndCamera(float dt,float moved)
 float ClimbSession::Update()
 {
     run.usedSlot=-1;
+    // 已主动离房，保留结束时的景色，不再从空房间读取天气。
+    if (multiplayer && screen==Result && run.summitMs) { return 0; }
     float dt=fminf(GetFrameTime(),.05f);
     if (multiplayer) { UpdateCampfires(*this); }
+    if (multiplayer && UpdateSummit(*this))
+    {
+        // 传送及同步曝光只锁定操作，房间网络与天气继续推进。
+        moving=false;
+        time+=dt;
+        UpdateWeather(dt);
+        flat={sinf(yaw),0,-cosf(yaw)};
+        UpdateFootstepsAndCamera(dt,0);
+        return dt;
+    }
     // 倒地、起身和长按救援期间继续房间天气与计时，跳过走动、物资、传送和原地回体。
     if (multiplayer && screen==Climbing && UpdateRescue(*this,dt))
     {
@@ -687,7 +713,7 @@ float ClimbSession::Update()
             StopHelping();
             UpdateClimb(x,z,0,dt);
         }
-        else if (screen==Climbing) { run.seconds+=dt; }
+        else if (screen==Climbing && !run.summitMs) { run.seconds+=dt; }
         UpdateFootstepsAndCamera(dt,0);
         return dt;
     }
@@ -726,7 +752,7 @@ float ClimbSession::Update()
     else { run.wheelRemainder=0; }
     if (!selecting) { HandleScreens(); }
     if (screen==Journal || screen==Encounter || screen==TrialSign || screen==RegionMap) { dt=0; }
-    if (screen==Paused || screen==Backpack || screen==Markers || screen==Result) { dt=0; }
+    if (screen==Paused || screen==Backpack || screen==Markers || screen==Result || screen==SummitBoard) { dt=0; }
     time+=dt;
     if (!selecting) { HandleControls(); }
     UpdateWeather(dt);
@@ -753,6 +779,15 @@ float ClimbSession::Update()
 // 弹窗动作在当前帧绘制结束后处理，避免重试或返回选山时提前释放资源。
 void ClimbSession::HandleAction(ClimbAction action,int choice)
 {
+    if (action==ClimbAction::FinishSummit && multiplayer && run.summitMs && !SummitBusy())
+    {
+        run.outcome="成功登顶";
+        run.alt=run.best;
+        screen=Result;
+        LeaveOnlineRoom();
+        EnableCursor();
+        return;
+    }
     // 切局前结清最后一张照片的奖励，避免把旧山的照片计入下一局或试玩。
     if (action==ClimbAction::Retry || action==ClimbAction::ReturnToMenu) { PhotoReady(true); }
     if (action==ClimbAction::Retry && run.trial) { action=ClimbAction::ReturnToMenu; }

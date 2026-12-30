@@ -1,5 +1,6 @@
 #include "Multiplayer.h"
 #include "Gestures.h"
+#include "Summit.h"
 #include "BaseShop.h"
 #include "Climb.h"
 #include "Campfire.h"
@@ -82,7 +83,8 @@ void LoadOnlineFont()
     if (!fontBytes) { return; }
     std::vector<int> chars;
     for (int i=0;i<uiFont.glyphCount;++i) { chars.push_back(uiFont.glyphs[i].value); }
-    for (char32_t ch:U"所在服务器玩家数：同伴已扶你起身体力救援成功脱险放弃耗尽正在等待秒吹哨求救长按本次攀登仅可获一次停步听到有人需要回应手势轮盘你好跟我来等一下小心谢谢过来合影欢呼滑动选择右摇杆松开发送回中取消还需")
+    for (char32_t ch:U"所在服务器玩家数：同伴已扶你起身体力救援成功脱险放弃耗尽正在等待秒吹哨求救长按本次攀登仅可获一次停步听到有人需要回应手势轮盘你好跟我来等一下小心谢谢过来合影欢呼滑动选择右摇杆松开发送回中取消还需"
+                       U"成功登顶峰顶纪念牌队员首次用时暂无记录当前房间人返回已完成申请全员合影传送至即将正在选择摄影者等待同伴抵达入镜后按你是架设三脚架请站到前拍照一起欢呼！冲洗同步查看安全返回结束攀登或保存相册至少两人全部离开继续自由活动确认中调整机位再拍且，菜单")
     {
         if (ch && std::find(chars.begin(),chars.end(),int(ch))==chars.end()) { chars.push_back(int(ch)); }
     }
@@ -451,6 +453,8 @@ void UpdateRoomPlayers(const ClimbSession& play)
 
 void ShutdownMultiplayer()
 {
+    FinishSummitPhoto();
+    ResetSummit();
     UnloadWhistles();
     UnloadOutfitPreview();
     if (offlineCards.id) { UnloadShader(offlineCards); offlineCards={}; }
@@ -518,6 +522,7 @@ bool UpdateMultiplayer()
     auto& client=directory.Client();
     auto before=client.Status();
     client.Update();
+    UpdateSummitPhoto();
     if (client.Status()==State::Offline)
     {
         // 第一次选服尚未确认时，服务器消失也应留在大厅继续检测。
@@ -590,7 +595,9 @@ bool UpdateMultiplayer()
     }
     */
     // 旧版只允许 InRoom，瞬断会直接进入 ReturnToMenu 并清空本局。
-    return screen==Menu || client.Status()==State::InRoom || client.Status()==State::Reconnecting;
+    // 成功结算已经主动退房，允许留在成绩页等待服务器返回大厅目录。
+    return screen==Menu || (screen==Result && run.summitMs && (client.Status()==State::Leaving || client.Status()==State::Lobby)) ||
+           client.Status()==State::InRoom || client.Status()==State::Reconnecting;
 }
 
 bool DrawReconnectFrame()
@@ -672,6 +679,7 @@ bool LoadOnlineMountain(MountainScene& world,int choice)
 
 void LeaveOnlineRoom(bool loadFailed)
 {
+    ResetSummit();
     CancelGestureWheel();
     ResetCampfires();
     auto& client=directory.Client();
@@ -1400,6 +1408,17 @@ float DrawRoomStatus(float x,float y)
 ClimbAction DrawRoomPanel(bool result)
 {
     auto& client=directory.Client();
+    if (result && run.summitMs)
+    {
+        // 主动结算时已经退房，不再读取会被清掉的房号、成员和山脉下标。
+        MenuPanel(359,164,562,386,Banner::Summit,140,.19f);
+        CenterText(640,218,"成功登顶",37,gold);
+        CenterText(640,296,TextFormat("%s   /   %d m",routes[mountain].name,routes[mountain].peak),25,paper);
+        unsigned sec=run.summitMs/1000;
+        CenterText(640,354,TextFormat("首次登顶用时    %02u:%02u",sec/60,sec%60),21,teal);
+        if (Button(500,438,280,58,"返回选山",true) || MenuBack()) { return ClimbAction::ReturnToMenu; }
+        return ClimbAction::Idle;
+    }
     const auto& members=client.Players();
     const int pages=std::max(1,(int(members.size())+membersPerPage-1)/membersPerPage);
     memberPage=std::clamp(memberPage,0,pages-1);
@@ -1432,7 +1451,24 @@ ClimbAction DrawRoomPanel(bool result)
         if (Button(782,482,109,36,"下一页",false,memberPage+1<pages)) { ++memberPage; }
     }
     // 结算后突出返回选山，同时保留主动在原房间重试的入口。
-    if (Button(379,544,169,52,result?"返回选山":"退出房间",result)) { return ClimbAction::ReturnToMenu; }
+    if (!result && run.summitMs)
+    {
+        using snow::net::Peak;
+        auto phase=client.PeakState().kind;
+        bool all=members.size()>1 && std::all_of(members.begin(),members.end(),[](const auto& m){ return m.summitMs!=0; });
+        bool can=all && (phase==Peak::Closed || phase==Peak::Collect);
+        bool cancel=phase==Peak::Frame && client.PeakState().actor==client.Self();
+        const char* hint=phase==Peak::Done || (phase==Peak::Sharing && client.PrintSaved())?"合影已保存至相册":SummitBusy()?"正在同步合影":
+            !all?"至少两人且全员登顶后可合影":cancel?"取消合影":
+            phase==Peak::Gather?"正在等待同伴抵达峰顶":phase==Peak::Frame?"等待摄影者拍照":"申请全员合影";
+        if (Button(438,481,404,45,hint,can,can || cancel))
+        {
+            client.SendPeak(cancel?Peak::Cancel:Peak::Request);
+            return ClimbAction::Resume;
+        }
+        if (Button(379,544,169,52,"结束攀登",false,!SummitBusy())) { return ClimbAction::FinishSummit; }
+    }
+    else if (Button(379,544,169,52,result?"返回选山":"退出房间",result)) { return ClimbAction::ReturnToMenu; }
     if (!result && Button(560,544,125,52,"设置")) { OpenSettings(); }
     if (Button(697,544,204,52,result?"再次攀登":"继续攀登",!result)) { return result?ClimbAction::Retry:ClimbAction::Resume; }
     return ClimbAction::Idle;

@@ -1,5 +1,6 @@
 #include "Climbers.h"
 #include "Gestures.h"
+#include "Summit.h"
 #include "Climb.h"
 #include "ClimbSession.h"
 #include "Expedition.h"
@@ -560,7 +561,7 @@ void DrawClimbers(const ClimbSession& play,Camera3D view,Vector3 lamp,int& trian
         glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
     }
     // 字形的透明区不写深度。取景、手持快门和三脚架合影都不把昵称烙进照片。
-    if (showStands && play.hud && !trip.tripodActive)
+    if (showStands && play.hud && !trip.tripodActive && !SummitCountdown())
     {
         rlDisableDepthMask();
         // 复用昵称的深度测试。挨在一起的机位按编号向上错开，避免标签叠在同一处。

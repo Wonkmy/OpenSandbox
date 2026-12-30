@@ -29,6 +29,8 @@ public:
     bool Update(std::uint32_t waitMs=0);
     std::uint64_t CollectTraffic(unsigned& connections,unsigned& playing);
     void SetMotionBudget(unsigned bytesPerSecond) { motionBudget=bytesPerSecond; }
+    unsigned SharingRooms() const { return sharingRooms; }
+    void SetPhotoBudget(unsigned rate) { photoRate=rate; }
 
 private:
     struct Delivery
@@ -60,7 +62,8 @@ private:
         std::uint32_t fireUses=0;
         std::chrono::steady_clock::time_point nextFire{};
         bool connected=false;
-        unsigned requests=0,updates=0;
+        bool resumed=false;
+        unsigned requests=0,updates=0,photoParts=0;
     };
     // 旧版 std::array<Session,64> sessions 和按山标脏的 changed 无法覆盖多房间。
     struct HeldSeat
@@ -73,6 +76,14 @@ private:
         std::uint32_t fireUses=0;
         std::chrono::steady_clock::time_point nextGesture{};
     };
+    struct SummitPhoto
+    {
+        PeakEvent state;
+        std::array<std::uint32_t,maxRoomPlayers> participants{};
+        std::array<unsigned,maxRoomPlayers> offsets{};
+        unsigned requests=0,ready=0,saved=0,failed=0,total=0,credit=0,nextSlot=0;
+        Bytes image;
+    };
     struct Room
     {
         std::uint8_t capacity=0;
@@ -83,6 +94,7 @@ private:
         std::chrono::steady_clock::time_point nextAction{};
         std::chrono::steady_clock::time_point started{};
         RoomWorld world{};
+        SummitPhoto photo;
         std::vector<Campfire> fires;
         std::uint32_t nextFireId=1;
         std::uint32_t nextHazard=13000,lastSync=0;
@@ -104,6 +116,12 @@ private:
     Bytes realmList;
     // std::uint32_t nextId=1; // 全局流水号改为每服独立分配。
     Transport network;
+    unsigned nextPhotoId=0,photoRate=64000,sharingRooms=0;
+    void PeakMessage(Room& room,PeakEvent event,Peer only=maxConnections);
+    void HandlePeak(Peer peer,const Message& msg);
+    void TickPeak(Room& room,std::uint32_t ms);
+    void ClosePhoto(Room& room,bool success);
+    void PeakLeave(Room& room,const Member& player,bool temporary);
     unsigned motionBudget=1000; // 每名接收者每秒的移动包字节数，启动后按总出口调整。
 
     // bool LoadRooms(const std::filesystem::path& config); // 原来每个环境重复读取同一份房间配置。
@@ -114,7 +132,7 @@ private:
     void CancelHelp(Room& room,std::uint32_t helper);
     bool CanHelp(const Session& helper,const Rescue& r,std::uint32_t ms) const;
     void UpdateRescues(Room& room,bool publish=false);
-    void Leave(Peer peer);
+    void Leave(Peer peer,bool temporary=false);
     void Remove(Peer peer,bool keepSeat=false);
     bool Resume(Peer peer,const Message& request);
     unsigned consecutiveErrors=0;
