@@ -19,6 +19,7 @@ struct FieldTrip
     double nextPreview=0; // 仅限制小窗刷新频率，曝光时始终重新渲染。
     double exposeAt=0,printAt=-1; // 本地快门和出片动画，均不阻塞场景或联网更新。
     bool tripodShot=false;
+    bool printFromImage=false; // 本次出片改用原图缩略图，不能显示上一张的纹理。
     int paid[4]={}; // 本局实际领取额，首笔奖励不会在完成后变成再做的价格。
     int tracked=0,seen=0,species=0,finds=0;
     float zoom=1,flash=0,marked=0,shotHeight=0,fireTime=0,campTime=0;
@@ -51,4 +52,6 @@ void DrawFind(float daylight,int& triangles);
 void ResolveEncounter(int option);
 const char* PhotoFolder();
 bool PhotoReady(bool wait=false);
-bool Photograph(float x,float z,std::vector<PhotoTag> tags);
+// 快门处统一读屏。调用后由 Photograph 接管原图，直至后台保存完成。
+bool Photograph(float x,float z,std::vector<PhotoTag> tags,Image shot);
+bool UpdatePhotoThumbnail(Texture2D& texture);

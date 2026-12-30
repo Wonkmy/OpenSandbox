@@ -450,18 +450,22 @@ static void DrawShutterBlink(float w,float h,float t)
 #endif
 }
 
-void DrawPhotoFeedback(const RenderTexture2D& photo)
+void DrawPhotoFeedback(const RenderTexture2D& photo,Texture2D& fallback)
 {
     if (trip.printAt<0) { return; }
     float t=float(GetTime()-trip.printAt);
     float w=float(GetScreenWidth()),h=float(GetScreenHeight());
     if (w<=0 || h<=0) { return; }
+    // 利用黑幕动画期间上传已准备好的缩图，不等写盘，也不短暂显示空白相纸。
+    bool ready=trip.printFromImage?UpdatePhotoThumbnail(fallback):IsRenderTextureValid(photo);
     if (t<.215f) { DrawShutterBlink(w,h,t); return; }
     t-=.215f;
-    if (t>=1.25f || !IsRenderTextureValid(photo)) { trip.printAt=-1; return; }
+    if (t>=1.25f) { trip.printAt=-1; return; }
+    if (!ready) { return; }
+    Texture2D picture=trip.printFromImage?fallback:photo.texture;
 
     // 按当前窗口等比放下整张照片，预留相纸白边和倾斜时的空间。
-    float aspect=float(photo.texture.width)/photo.texture.height;
+    float aspect=float(picture.width)/picture.height;
     float ih=fminf(.23f*w/(aspect+.18f),.23f*h/(1.16f+.08f*aspect));
     float iw=ih*aspect,border=.045f*ih;
     float pw=iw+2*border,ph=ih+3.5f*border;
@@ -492,8 +496,9 @@ void DrawPhotoFeedback(const RenderTexture2D& photo)
     DrawRectangleRec({sheet.x,sheet.y+border*.22f,pw,ph},Fade({175,164,144,255},alpha));
     DrawRectangleRec(sheet,Fade({253,249,238,255},alpha));
     Rectangle image={sheet.x+border,sheet.y+border,iw,ih};
-    Rectangle source={0,0,float(photo.texture.width),-float(photo.texture.height)};
-    DrawTexturePro(photo.texture,source,image,{},0,Fade(WHITE,alpha*(.4f+.6f*Smooth(0,.32f,t))));
+    // 渲染纹理从左下开始，原图缩略图已经是正向，只有前者需要翻转。
+    Rectangle source={0,0,float(picture.width),trip.printFromImage?float(picture.height):-float(picture.height)};
+    DrawTexturePro(picture,source,image,{},0,Fade(WHITE,alpha*(.4f+.6f*Smooth(0,.32f,t))));
     Color gleam=Fade(WHITE,alpha*.22f*(1-turn));
     DrawRectangleGradientEx(sheet,gleam,Fade(WHITE,0),Fade(WHITE,0),gleam);
     rlPopMatrix();

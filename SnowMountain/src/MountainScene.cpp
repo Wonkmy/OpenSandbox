@@ -292,6 +292,7 @@ void MountainScene::Release()
     if (cameraBackdrop.id) { UnloadRenderTexture(cameraBackdrop); cameraBackdrop={}; }
     if (tripodPreview.id) { UnloadRenderTexture(tripodPreview); tripodPreview={}; }
     if (photoPrint.id) { UnloadRenderTexture(photoPrint); photoPrint={}; }
+    if (photoFallback.id) { UnloadTexture(photoFallback); photoFallback={}; }
     land={}; sky={}; depth={}; display={};
     ReleaseRenderStats();
 }

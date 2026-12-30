@@ -216,16 +216,12 @@ static bool ShutterDue(const ClimbSession& play,bool remote,bool ready)
     return true;
 }
 
-static void FinishShot(ClimbSession& play,std::vector<PhotoTag> tags)
+// 在三脚架切回主视角或手持机身覆盖前，首选显卡直接缩放。不能只凭纹理 ID 判定复制成功。
+static bool BlitPhotoPrint(RenderTexture2D& photo)
 {
-    if (!Photograph(play.x,play.z,std::move(tags))) { return; }
-    if (multiplayer) { ++play.shutter; }
-    trip.flash=.15f;
-    cameraShutter.store(true);
-
-    // 在三脚架切回主视角或手持机身覆盖画面之前，直接在显卡上留一份缩图。
-    // 只在首次拍照或分辨率变化时分配，不重复读取屏幕，也不用等待 PNG 写完。
-    auto& photo=play.world.photoPrint;
+    if (!glBlitFramebuffer || !glCheckFramebufferStatus || !glClearBufferfv) { return false; }
+    // 清掉之前场景绘制遗留的错误，只检查这次帧缓冲操作。
+    for (int i=0;i<8 && glGetError()!=GL_NO_ERROR;++i) {}
     int sw=std::max(1,GetRenderWidth()),sh=std::max(1,GetRenderHeight());
     float scale=std::min({.5f,1152.f/sw,768.f/sh});
     int w=std::max(1,int(roundf(sw*scale))),h=std::max(1,int(roundf(sh*scale)));
@@ -234,14 +230,102 @@ static void FinishShot(ClimbSession& play,std::vector<PhotoTag> tags)
         if (photo.id) { UnloadRenderTexture(photo); }
         photo=LoadRenderTexture(w,h);
     }
-    if (IsRenderTextureValid(photo))
+    if (!IsRenderTextureValid(photo) || glGetError()!=GL_NO_ERROR) { return false; }
+    // 这里的读源是窗口后缓冲，写入独立相纸。无论是否成功都在读原图前恢复窗口。
+    if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE) { return false; }
+    rlBindFramebuffer(RL_DRAW_FRAMEBUFFER,photo.id);
+    bool complete=glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+    if (complete && glGetError()==GL_NO_ERROR)
     {
-        rlBindFramebuffer(RL_DRAW_FRAMEBUFFER,photo.id);
+        // 驱动静默跳过复制时，不能残留上一张照片。
+        const GLfloat empty[4]={};
+        glClearBufferfv(GL_COLOR,0,empty);
         glBlitFramebuffer(0,0,sw,sh,0,0,w,h,GL_COLOR_BUFFER_BIT,GL_LINEAR);
-        rlBindFramebuffer(RL_DRAW_FRAMEBUFFER,0);
-        GenTextureMipmaps(&photo.texture);
-        SetTextureFilter(photo.texture,TEXTURE_FILTER_TRILINEAR);
     }
+    else { complete=false; }
+    rlBindFramebuffer(RL_DRAW_FRAMEBUFFER,0);
+    if (glGetError()!=GL_NO_ERROR || !complete) { return false; }
+    GenTextureMipmaps(&photo.texture);
+    SetTextureFilter(photo.texture,TEXTURE_FILTER_TRILINEAR);
+    return glGetError()==GL_NO_ERROR && (photo.texture.mipmaps>1 || (w==1 && h==1));
+}
+
+// 真正的雪景或暗夜也可能接近纯色。只在缩图可疑时抽查原图，避免无谓切换到备用路径。
+static bool PhotoColorMatches(Color pixel,const Image& shot)
+{
+    if (pixel.a<240 || !IsImageValid(shot)) { return false; }
+    bool white=pixel.r>=252 && pixel.g>=252 && pixel.b>=252;
+    bool black=pixel.r<=2 && pixel.g<=2 && pixel.b<=2;
+    if (!white && !black) { return true; }
+    const auto* pixels=static_cast<const Color*>(shot.data);
+    for (int y=1;y<=3;++y)
+    for (int x=1;x<=3;++x)
+    {
+        const auto& p=pixels[(shot.height*y/4)*shot.width+shot.width*x/4];
+        if (white && std::min({p.r,p.g,p.b})<232) { return false; }
+        if (black && std::max({p.r,p.g,p.b})>22) { return false; }
+    }
+    return true;
+}
+
+static bool CapturePhotoPrint(RenderTexture2D& photo,Image& shot)
+{
+    bool copied=BlitPhotoPrint(photo);
+    // 试玩不保存 PNG，显卡路径正常时仍然不读取整张屏幕。
+    if (run.trial && copied) { return true; }
+
+    // 某些驱动没有报错却只写出透明像素。将最后一级 mip 的 1 个像素异步放入缓冲，
+    // 与原本就要执行的截图一起提交，不再同步读取第二张图片。
+    GLuint probe=0;
+    GLsync fence=nullptr;
+    if (copied && glGetTexImage && glFenceSync && glClientWaitSync && glGetBufferSubData)
+    {
+        glGenBuffers(1,&probe);
+        if (probe)
+        {
+            glBindBuffer(GL_PIXEL_PACK_BUFFER,probe);
+            glBufferData(GL_PIXEL_PACK_BUFFER,4,nullptr,GL_STREAM_READ);
+            if (glGetError()==GL_NO_ERROR)
+            {
+                glBindTexture(GL_TEXTURE_2D,photo.texture.id);
+                glGetTexImage(GL_TEXTURE_2D,photo.texture.mipmaps-1,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+                glBindTexture(GL_TEXTURE_2D,0);
+                if (glGetError()==GL_NO_ERROR) { fence=glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0); }
+            }
+            glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
+        }
+    }
+    shot=LoadImageFromScreen();
+    bool valid=false;
+    if (fence)
+    {
+        // 零超时检查。结果尚未就绪时也不让渲染线程等待显卡。
+        GLenum state=glClientWaitSync(fence,0,0);
+        if (state==GL_ALREADY_SIGNALED || state==GL_CONDITION_SATISFIED)
+        {
+            Color pixel{};
+            glBindBuffer(GL_PIXEL_PACK_BUFFER,probe);
+            glGetBufferSubData(GL_PIXEL_PACK_BUFFER,0,4,&pixel);
+            glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
+            valid=glGetError()==GL_NO_ERROR && PhotoColorMatches(pixel,shot);
+        }
+        glDeleteSync(fence);
+    }
+    if (probe) { glDeleteBuffers(1,&probe); }
+    return valid;
+}
+
+static void FinishShot(ClimbSession& play,std::vector<PhotoTag> tags)
+{
+    rlDrawRenderBatchActive();
+    Image shot{};
+    bool copied=CapturePhotoPrint(play.world.photoPrint,shot);
+    trip.printFromImage=!copied;
+    // 原 Photograph(play.x,play.z,std::move(tags)) 内部另行截图，现把原图所有权一次交给保存任务。
+    if (!Photograph(play.x,play.z,std::move(tags),shot)) { trip.printAt=-1; return; }
+    if (multiplayer) { ++play.shutter; }
+    trip.flash=.15f;
+    cameraShutter.store(true);
     trip.printAt=GetTime();
 }
 
@@ -580,7 +664,7 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
         DrawRectangleRec({rect.x-2,rect.y-2,rect.width+4,rect.height+4},Fade(BLACK,.72f));
         DrawTripodImage(world,world.tripodPreview.texture,rect);
         if (trip.flash>0) { DrawRectangleRec(rect,Fade(BLACK,trip.flash*5.5f)); }
-        DrawPhotoFeedback(world.photoPrint);
+        DrawPhotoFeedback(world.photoPrint,world.photoFallback);
         EndDrawing();
         EndFrameStats();
         return ClimbAction::Idle;
@@ -596,7 +680,7 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
     }
     DrawRenderPanel(useScene?rw:sw,useScene?rh:sh,triangles,vertices,meshCount,snowQuads);
     if ((screen!=Climbing && screen!=Entering) || !play.locked) { DrawMenuPointer(); }
-    DrawPhotoFeedback(world.photoPrint);
+    DrawPhotoFeedback(world.photoPrint,world.photoFallback);
     EndDrawing();
     EndFrameStats();
     if (screen==Entering && world.fadeRemaining<=0)

@@ -13,6 +13,7 @@
 #include "Wind.h"
 #include "raymath.h"
 #include "rlgl.h"
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -436,6 +437,58 @@ const char* subjects[topicCount]={
 };
 int albumTopic=-1;
 static std::future<bool> photoWrite;
+struct PhotoThumbnail
+{
+    int width=0,height=0;
+    std::vector<Color> pixels;
+};
+static std::future<PhotoThumbnail> thumbnailJob;
+
+// 仅在备用路径执行。直接采样读回的 RGBA 原图，不复制整张大图，不修改 PNG 的像素。
+static PhotoThumbnail MakePhotoThumbnail(Image shot)
+{
+    PhotoThumbnail thumb;
+    float scale=std::min(.5f,640.f/std::max(shot.width,shot.height));
+    thumb.width=std::max(1,int(roundf(shot.width*scale)));
+    thumb.height=std::max(1,int(roundf(shot.height*scale)));
+    thumb.pixels.resize(thumb.width*thumb.height);
+    const auto* pixels=static_cast<const Color*>(shot.data);
+    for (int y=0;y<thumb.height;++y)
+    {
+        int sy=(2*y+1)*shot.height/(2*thumb.height);
+        const auto* row=pixels+sy*shot.width;
+        const auto* above=pixels+std::max(0,sy-1)*shot.width;
+        for (int x=0;x<thumb.width;++x)
+        {
+            int sx=(2*x+1)*shot.width/(2*thumb.width),left=std::max(0,sx-1);
+            Color a=row[left],b=row[sx],c=above[left],d=above[sx];
+            thumb.pixels[y*thumb.width+x]={
+                static_cast<unsigned char>((a.r+b.r+c.r+d.r)/4),
+                static_cast<unsigned char>((a.g+b.g+c.g+d.g)/4),
+                static_cast<unsigned char>((a.b+b.b+c.b+d.b)/4),255};
+        }
+    }
+    return thumb;
+}
+
+// 只在渲染线程上传小图，优先复用上一张的纹理。PNG 压缩仍可在后台继续。
+bool UpdatePhotoThumbnail(Texture2D& texture)
+{
+    if (!thumbnailJob.valid()) { return IsTextureValid(texture); }
+    if (thumbnailJob.wait_for(std::chrono::seconds(0))!=std::future_status::ready) { return false; }
+    auto thumb=thumbnailJob.get();
+    if (IsTextureValid(texture) && texture.width==thumb.width && texture.height==thumb.height)
+    {
+        UpdateTexture(texture,thumb.pixels.data());
+    }
+    else
+    {
+        if (texture.id) { UnloadTexture(texture); }
+        texture=LoadTextureFromImage({thumb.pixels.data(),thumb.width,thumb.height,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8});
+        if (IsTextureValid(texture)) { SetTextureFilter(texture,TEXTURE_FILTER_BILINEAR); }
+    }
+    return IsTextureValid(texture);
+}
 // 同时最多一张在写。工作线程不接触金币、存档或界面。
 static int pendingTopic=-1,pendingMountain=-1,photoJobGold=0;
 const char* PhotoFolder()
@@ -446,6 +499,12 @@ const char* PhotoFolder()
 
 bool PhotoReady(bool wait)
 {
+    // 试玩没有写盘任务，退出时也要回收其备用缩图。正常拍摄期间只轮询，不阻塞。
+    if (thumbnailJob.valid())
+    {
+        if (wait) { thumbnailJob.wait(); thumbnailJob={}; }
+        else if (thumbnailJob.wait_for(std::chrono::seconds(0))!=std::future_status::ready) { return false; }
+    }
     if (!photoWrite.valid()) { return true; }
     if (!wait && photoWrite.wait_for(std::chrono::seconds(0))!=std::future_status::ready) { return false; }
     if (!photoWrite.get()) { FieldMessage("照片保存失败，请检查目录写入权限"); return true; }
@@ -465,19 +524,28 @@ bool PhotoReady(bool wait)
     return true;
 }
 
-bool Photograph(float x,float z,std::vector<PhotoTag> tags)
+bool Photograph(float x,float z,std::vector<PhotoTag> tags,Image shot)
 {
-    // 读回和预览都使用后处理完成、还没叠加界面的画面。
-    rlDrawRenderBatchActive();
+    // rlDrawRenderBatchActive(); // 提交绘制和读屏移至两种机位共用的 FinishShot。
     // 试玩保留取景、变焦、快门和物种识别，不写相册或收集进度。
     if (run.trial)
     {
+        if (trip.printFromImage && !IsImageValid(shot)) { FieldMessage("未能读取照片"); return false; }
+        if (IsImageValid(shot))
+        {
+            thumbnailJob=std::async(std::launch::async,[shot]()
+            {
+                auto thumb=MakePhotoThumbnail(shot);
+                UnloadImage(shot);
+                return thumb;
+            });
+        }
         int topic=picturedAnimal<0?landscapeTopic+mountain:picturedAnimal==WildMammal?mountain:4+picturedAnimal;
         // trip.flash=.15f; uiClick.store(true); // 改为两种机位共用的快门反馈。
         FieldMessage(TextFormat("取景    %s    /    试玩照片不保存",subjects[topic]));
         return true;
     }
-    Image shot=LoadImageFromScreen();
+    // Image shot=LoadImageFromScreen(); // 复用唯一一次读回，避免在快门帧再次等待 GPU。
     if (!IsImageValid(shot)) { FieldMessage("未能读取照片"); return false; }
     int topic=landscapeTopic+mountain;
     if (picturedAnimal>=0)
@@ -502,8 +570,16 @@ bool Photograph(float x,float z,std::vector<PhotoTag> tags)
     // 同机多开时，同房机位号唯一，防止同一毫秒的照片、临时文件与身份记录相互覆盖。
     std::string suffix=multiplayer?"_p"+std::to_string(OnlineSpawnSlot()+1):"";
     std::string path=std::string(PhotoFolder())+"/"+std::to_string(stamp)+"_"+std::to_string(topic)+"_"+std::to_string(mountain)+suffix+".png";
-    photoWrite=std::async(std::launch::async,[shot,path,tags=std::move(tags)]()
+    // 备用缩图和 PNG 共用同一份像素及工作线程。先交付缩图，再编码 PNG。
+    std::packaged_task<PhotoThumbnail()> thumbnail;
+    if (trip.printFromImage)
     {
+        thumbnail=std::packaged_task<PhotoThumbnail()>([shot]{ return MakePhotoThumbnail(shot); });
+        thumbnailJob=thumbnail.get_future();
+    }
+    photoWrite=std::async(std::launch::async,[shot,path,tags=std::move(tags),thumbnail=std::move(thumbnail)]() mutable
+    {
+        if (thumbnail.valid()) { thumbnail(); }
         std::error_code error;
         // std::filesystem::create_directories(SNOW_SAVE("FieldJournal"),error);
         std::filesystem::create_directories(std::filesystem::path(path).parent_path(),error);

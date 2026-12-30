@@ -15,6 +15,7 @@ struct MountainScene
     Texture2D flake{};
     Texture2D fieldCamera{};
     RenderTexture2D cameraBackdrop{},tripodPreview{},photoPrint{};
+    Texture2D photoFallback{}; // GPU 缩放失败时才分配，独立于可能不可用的帧缓冲。
     // 场景专用材质使用纹理单元 7～15，避免越过 raylib 的 Material.maps 数组。
     Texture2D scenicMaps[9]{},cloudPanorama{};
     int exposureLoc=-1;
