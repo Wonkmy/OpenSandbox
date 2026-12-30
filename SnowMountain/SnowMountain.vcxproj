@@ -91,6 +91,7 @@
     <ClCompile Include="src\RenderStats.cpp" />
     <ClCompile Include="src\SceneBatch.cpp" />
     <ClCompile Include="src\SceneRenderer.cpp" />
+    <ClCompile Include="src\CloudSea.cpp" />
     <ClCompile Include="src\Settings.cpp" />
     <ClCompile Include="src\SettingsUI.cpp" />
     <ClCompile Include="src\Wildlife.cpp" />
@@ -143,6 +144,8 @@
     <Image Include="Summit.ico" />
     <!-- 环境列表移至服务端。VS 的 C++ 项目项逐一列出，避免使用 ui_*.svg 产生加载警告。 -->
     <None Include="Data\ui_alps.svg" />
+    <None Include="Data\cloud_volume.frag" />
+    <None Include="Data\cloud_resolve.frag" />
     <None Include="Data\ui_emblems.svg" />
     <None Include="Data\ui_gestures.svg" />
     <None Include="Data\ui_ink.svg" />

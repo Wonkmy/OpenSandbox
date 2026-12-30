@@ -5,6 +5,7 @@
 #include "Climb.h"
 #include "Campfire.h"
 #include "Climbers.h"
+#include "Landscape.h"
 #include "Outfit.h"
 #include "ResourcePack.h"
 #include "MountainScene.h"

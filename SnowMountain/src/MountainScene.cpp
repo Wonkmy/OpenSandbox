@@ -254,6 +254,10 @@ bool MountainScene::LoadSceneResources()
             SetTextureFilter(cameraBackdrop.texture,TEXTURE_FILTER_BILINEAR);
         }
     }
+    if (multiplayer)
+    {
+        clouds.Load(SceneryShader("sky.vert","cloud_volume.frag"),SceneryShader("sky.vert","cloud_resolve.frag"));
+    }
     ApplySettings(land,display,false);
     return true;
 }
@@ -283,6 +287,7 @@ void MountainScene::Release()
         UnloadMaterial(surface); surface={};
     }
     if (caster.maps) { UnloadMaterial(caster); caster={}; }
+    clouds.Release();
     if (display.id) { UnloadShader(display); }
     if (sky.id) { UnloadShader(sky); }
     if (peaks.id) { UnloadRenderTexture(peaks); peaks={}; }

@@ -452,6 +452,8 @@ void ClimbSession::UpdateWeather(float dt)
         int stage=int(cycle/26);
         int previous=stage?order[(stage-1)%5]:mode;
         front=Vector3Lerp(climates[previous],front,Smooth(0,7,fmodf(cycle,26.f)));
+        // 先确定同房的云层，再计算个人海拔带来的雨雪差异，山顶和山脚看同一片云。
+        world.clouds.Update(cycle,front,daylightFactor,OnlineClient().RealmId(),OnlineClient().Room());
         float shower=Smooth(.16f,.84f,front.y);
         float air=AirTemperature(altitude,front.x,0,1-daylightFactor);
         snowAmount=fmaxf(snowAmount,shower*(1-Smooth(-1,2,air)));

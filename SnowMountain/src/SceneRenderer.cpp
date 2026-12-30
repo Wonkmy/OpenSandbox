@@ -65,12 +65,21 @@ static void ApplySceneUniforms(const ClimbSession& play,Vector3 beam,Vector4 gro
     SetShaderValue(world.sky,GetShaderLocation(world.sky,"cloudDrift"),&play.cloudDrift,SHADER_UNIFORM_FLOAT);
     float eyeBoost=.065f*Smooth(.12f,.76f,play.daylight-play.adapted)*(1-play.climate.x)*play.daylightFactor;
     SetShaderValue(world.land,world.exposureLoc,&eyeBoost,SHADER_UNIFORM_FLOAT);
+    const Vector3 eye=fromTripod?trip.tripod.position:play.camera.position;
+    Vector4 visualWeather=play.weather;
+    if (multiplayer && world.clouds.layer.y>0)
+    {
+        // 晴天穿出云顶后收起原本按海拔累加的雾幕，保留山脚林雾、风雪和实际生存数值。
+        Vector4 band=world.clouds.layer;
+        float clear=Smooth(.35f,1.45f,(eye.y-band.x)/band.y)*(1-Smooth(.12f,.94f,world.clouds.overcast));
+        visualWeather.y*=1-.57f*clear;
+        visualWeather.z*=1-.86f*clear;
+    }
     for (Shader s:{world.sky,world.land})
     {
-        SetShaderValue(s,GetShaderLocation(s,"weather"),&play.weather,SHADER_UNIFORM_VEC4);
+        SetShaderValue(s,GetShaderLocation(s,"weather"),&visualWeather,SHADER_UNIFORM_VEC4);
         SetShaderValue(s,GetShaderLocation(s,"daylightFactor"),&play.daylightFactor,SHADER_UNIFORM_FLOAT);
     }
-    const Vector3 eye=fromTripod?trip.tripod.position:play.camera.position;
     SetShaderValue(world.land,GetShaderLocation(world.land,"eye"),&eye,SHADER_UNIFORM_VEC3);
     float grove=mountain==0?1-Smooth(14,51,eye.y):0.f;
     SetShaderValue(world.sky,GetShaderLocation(world.sky,"grove"),&grove,SHADER_UNIFORM_FLOAT);
@@ -165,6 +174,8 @@ static int DrawSceneView(const ClimbSession& play,Camera3D view,float dt,Vector3
         // 一个 9 边火盆和九个 7 边火苗，每边对应两个侧面和上下盖。
         triangles+=4*(9+9*7);
     }
+    // 先取得山体、同伴和篝火的深度，合成云层后再画镜头附近的雨雪。
+    if (multiplayer) { play.world.clouds.Draw(view.position,play.skySun,play.daylightFactor,landscapeBatch.vao); }
     DrawWilderness(play,view,triangles,!fromTripod);
     // 背包或菜单只暂停本人的移动，房间风雪仍继续飘动。
     float snowDt=multiplayer?fminf(GetFrameTime(),.05f):dt;

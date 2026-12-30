@@ -113,6 +113,9 @@
     <ClCompile Include="src\SceneRenderer.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
+    <ClCompile Include="src\CloudSea.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
     <ClCompile Include="src\Settings.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
@@ -248,6 +251,8 @@
       <Filter>资源文件</Filter>
     </Image>
     <None Include="Data\ui_alps.svg"><Filter>资源文件</Filter></None>
+    <None Include="Data\cloud_volume.frag"><Filter>资源文件</Filter></None>
+    <None Include="Data\cloud_resolve.frag"><Filter>资源文件</Filter></None>
     <None Include="Data\ui_emblems.svg"><Filter>资源文件</Filter></None>
     <None Include="Data\ui_gestures.svg"><Filter>资源文件</Filter></None>
     <None Include="Data\ui_ink.svg"><Filter>资源文件</Filter></None>

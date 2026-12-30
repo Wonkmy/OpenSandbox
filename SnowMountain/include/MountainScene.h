@@ -4,12 +4,28 @@
 
 extern const Vector3 sun;
 
+// 联机云海只保存房间共用的天气参数和 GPU 资源。主视角与三脚架分别取景。
+struct CloudSea
+{
+    Shader volume{},resolve{};
+    unsigned noise=0,depthCopy=0,buffer=0,field=0;
+    int width=0,height=0;
+    Vector4 layer{},flow{};
+    float overcast=0,billow=0;
+
+    void Load(Shader volumeShader,Shader resolveShader);
+    void Release();
+    void Update(float seconds,Vector3 front,float daylight,int realm,int room);
+    void Draw(Vector3 eye,Vector3 skySun,float daylight,unsigned vao);
+};
+
 // 一座山的渲染资源从点击开始攀登时创建，重试复用，返回选山或退出时释放。
 struct MountainScene
 {
     RenderTexture2D entrance{};
     float fadeRemaining=0;
     Shader land{},sky{},depth{},display{};
+    CloudSea clouds;
     RenderTexture frameTarget{},shadow{},peaks{};
     Material surface{},caster{};
     Texture2D flake{};
