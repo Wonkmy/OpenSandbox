@@ -228,7 +228,9 @@ void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play)
     {
         pose.gait=run.falling?Gait::Slide:run.sprint>.5f?Gait::Run:Gait::Walk;
     }
-    const bool important=snow::net::ImportantChange(sentPose,pose);
+    // 倒地或抵达两米边界立即长按时，最后一步和开始指令要在同一条可靠通道按序送达。
+    const bool beginRescue=(run.aid.down || run.aid.target) && !run.aid.sentAt;
+    const bool important=beginRescue || snow::net::ImportantChange(sentPose,pose);
     // 起步、急停也在本帧上报，不把连续脚步塞进可靠通道。
     const bool movingChanged=(sentPose.gait==Gait::Idle)!=(pose.gait==Gait::Idle);
     if (now>=nextSend || important || movingChanged)
@@ -243,7 +245,7 @@ void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play)
         pose.stand=LocalTripod();
         pose.zoom=static_cast<std::uint8_t>((trip.zoom-1)*85.f+.5f);
         // 旧版 now>=nextSiteCheck 导致静止时也要发 4 次/秒。移动时仍独立检查候选灾害。
-        if (pose.gait!=Gait::Idle || pose!=sentPose || now>=nextHeartbeat)
+        if (beginRescue || pose.gait!=Gait::Idle || pose!=sentPose || now>=nextHeartbeat)
         {
             // 急停额外确认一次，避免最后一步丢包后仍要等待一秒保活。
             const bool stopped=pose.gait==Gait::Idle && sentPose.gait!=Gait::Idle;
@@ -256,6 +258,12 @@ void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play)
                 pose.site=static_cast<std::uint8_t>(HazardSite(play));
             }
             client.SendMotion(pose,important);
+            if (beginRescue)
+            {
+                run.aid.sentAt=now;
+                if (run.aid.down) { client.SendAssist(snow::net::Assist::Down,client.Self()); }
+                else if (!client.SendAssist(snow::net::Assist::Begin,run.aid.target)) { StopHelping(); }
+            }
         }
     }
 
@@ -308,6 +316,7 @@ void SyncClimbers(snow::net::RoomClient& client,const ClimbSession& play)
         Animate(p,now,dt);
         p.pose.look=p.member.look;
         p.pose.whistle=WhistleGesture(p.member.id,p.member.slot);
+        AnimateRescue(p.pose,p.member.id,dt);
         // 在脚下这一层采样，平滑相邻三角面之间的坡度变化，避免膝盖突然弹起。
         auto& pose=p.pose;
         const Vector3 foot=pose.feet;
@@ -344,7 +353,7 @@ void ApplyClimberLights(Shader shader,Vector3 eye,bool fromTripod)
         if (power<.01f) { continue; }
         Vector3 dir={sinf(p.yaw)*cosf(p.pitch),sinf(p.pitch),-cosf(p.yaw)*cosf(p.pitch)};
         // 从额头向前投射，使用平滑后的脚底和视角，避免走跑时光斑随头部起伏跳动。
-        Vector3 at=p.feet+Vector3{0,1.72f-.18f*p.slide,0}+dir*.17f;
+        Vector3 at=p.feet+Vector3{0,1.72f-.18f*p.slide-p.Lowering(),0}+dir*.17f;
         float d=Vector3DistanceSqr(eye,at);
         if (d>=80*80 || (lampCount==limit && d>=distances[limit-1])) { continue; }
         int i=std::min(lampCount,limit-1);
@@ -382,7 +391,8 @@ float ClimberLightAt(Vector3 point)
 }
 
 // 用观察者的右轴与上轴构造世界空间文字，保持朝向和屏幕字号，仍由山体深度遮挡。
-static void DrawWorldLabel(Camera3D view,Vector3 anchor,float distance,Font font,const char* name,Color tint,float alpha)
+static void DrawWorldLabel(Camera3D view,Vector3 anchor,float distance,Font font,const char* name,Color tint,float alpha,
+                           float progress=-1)
 {
     Vector3 forward=Vector3Normalize(view.target-view.position);
     float depth=Vector3DotProduct(anchor-view.position,forward);
@@ -404,6 +414,12 @@ static void DrawWorldLabel(Camera3D view,Vector3 anchor,float distance,Font font
     rlMultMatrixf(matrix);
     DrawTextEx(font,name,pos+Vector2{1,1},size,1,Fade(BLACK,alpha));
     DrawTextEx(font,name,pos,size,1,Fade(tint,alpha));
+    // 旁观者仅在近处看见救援条，沿用昵称的深度遮挡，取景和照片中都不显示。
+    if (progress>=0 && distance<12)
+    {
+        DrawRectangleRec({-2*size,-size,4*size,4},Fade(ink,alpha));
+        DrawRectangleRec({-2*size,-size,4*size*progress,4},Fade(teal,alpha));
+    }
     rlPopMatrix();
 }
 
@@ -486,7 +502,7 @@ void DrawClimbers(const ClimbSession& play,Camera3D view,Vector3 lamp,int& trian
         Vector3 center=pose.feet+Vector3{0,1,0};
         if (pose.alpha<=0 || !InFrustum({center-extent,center+extent})) { continue; }
         float distance=Vector3Distance(view.position,center);
-        float fade=Smooth(.30f,.62f,Vector3Distance(view.position,pose.feet+Vector3{0,1.55f,0}));
+        float fade=Smooth(.30f,.62f,Vector3Distance(view.position,pose.feet+Vector3{0,1.55f-pose.Lowering(),0}));
         if (fade<=0) { continue; }
         if (!drawing)
         {
@@ -529,7 +545,7 @@ void DrawClimbers(const ClimbSession& play,Camera3D view,Vector3 lamp,int& trian
             glGetQueryObjectuiv(query,GL_QUERY_RESULT,&samples);
             if (samples<6) { continue; }
             int w=GetScreenWidth(),h=GetScreenHeight();
-            Vector3 anchor=pose.feet+Vector3{0,1.93f-.18f*pose.slide,0};
+            Vector3 anchor=pose.feet+Vector3{0,1.93f-.18f*pose.slide-pose.Lowering(),0};
             auto pin=GetWorldToScreenEx(anchor,view,w,h);
             const auto& m=player->member;
             tags->push_back({m.id,m.name,Clamp(pin.x/w,0,1),Clamp(pin.y/h,0,1),player==&photographer});
@@ -558,9 +574,9 @@ void DrawClimbers(const ClimbSession& play,Camera3D view,Vector3 lamp,int& trian
             const auto& pose=player.pose;
             Vector3 center=pose.feet+Vector3{0,1,0};
             if (pose.alpha<=0 || !InFrustum({center-extent,center+extent})) { continue; }
-            if (Vector3DistanceSqr(view.position,pose.feet+Vector3{0,1.55f,0})<.38f) { continue; }
-            DrawWorldLabel(view,pose.feet+Vector3{0,2.03f,0},Vector3Distance(view.position,center),
-                           RoomNameFont(),player.member.name.c_str(),WHITE,pose.alpha);
+            if (Vector3DistanceSqr(view.position,pose.feet+Vector3{0,1.55f-pose.Lowering(),0})<.38f) { continue; }
+            DrawWorldLabel(view,pose.feet+Vector3{0,2.03f-pose.Lowering(),0},Vector3Distance(view.position,center),
+                           RoomNameFont(),player.member.name.c_str(),pose.down>.5f?gold:WHITE,pose.alpha,pose.rescueProgress);
         }
         rlDrawRenderBatchActive();
         rlEnableDepthMask();

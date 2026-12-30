@@ -81,7 +81,7 @@ void LoadOnlineFont()
     if (!fontBytes) { return; }
     std::vector<int> chars;
     for (int i=0;i<uiFont.glyphCount;++i) { chars.push_back(uiFont.glyphs[i].value); }
-    for (char32_t ch:U"所在服务器玩家数：")
+    for (char32_t ch:U"所在服务器玩家数：同伴已扶你起身体力救援成功脱险放弃耗尽正在等待秒吹哨求救长按本次攀登仅可获一次停步听到有人需要回应")
     {
         if (ch && std::find(chars.begin(),chars.end(),int(ch))==chars.end()) { chars.push_back(int(ch)); }
     }
@@ -441,8 +441,10 @@ void UpdateRoomPlayers(const ClimbSession& play)
         for (const auto& member:client.Players()) { names+=member.name; }
         PrepareNames(names);
     }
-    UpdateWhistles(client,play);
+    if (IsWindowMinimized()) { StopHelping(); }
+    // 先提交倒地动作，同帧按哨时服务器也能识别为求救哨。
     SyncClimbers(client,play);
+    UpdateWhistles(client,play);
 }
 
 void ShutdownMultiplayer()
@@ -562,6 +564,8 @@ bool UpdateMultiplayer()
     // if (client.Status()==State::Offline && before!=State::Offline) { notice=client.Error(); } // 由主界面统一提示。
     if (before==State::Reconnecting && client.Status()==State::InRoom)
     {
+        // 同房重试与断线重叠时，补发未到达的重开通知。
+        if (!run.aid.spent && client.RescueOf(client.Self())) { client.SendAssist(snow::net::Assist::Restart,client.Self()); }
         // 场景和本地玩家仍在原地，只丢弃断线前的插值样本，立即发一次当前姿态。
         ClearClimbers();
         restoredUntil=GetTime()+3;
@@ -593,6 +597,8 @@ bool DrawReconnectFrame()
     if (client.Status()!=State::Reconnecting) { return false; }
     if (!reconnectPanel)
     {
+        StopHelping();
+        run.aid.giveUp=0;
         reconnectPanel=true;
         relockMouse=IsCursorHidden();
         if (relockMouse) { EnableCursor(); }

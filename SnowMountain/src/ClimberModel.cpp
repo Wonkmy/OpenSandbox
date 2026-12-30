@@ -181,6 +181,22 @@ int DrawClimberModel(const ClimberPose& p,const ClimbSession* scene,Vector3 lamp
     Vector3 chest=hip+Vector3{-.034f*swing,.50f+.009f*p.breath,lean};
     Vector3 across={1,0,-.11f*swing};
     Vector3 head=chest+Vector3{0,.246f,.032f};
+    // 倒地时重心偏向左掌。先把上身压向屈起的腿，再抬髋伸膝，背包跟随躯干。
+    float down=p.down,brace=p.brace,kneel=p.kneel;
+    if (down>0 || kneel>0)
+    {
+        float fold=4*down*(1-down);
+        Vector3 spine=chest-hip;
+        hip=Vector3Lerp(hip,{-.055f,.176f,-.083f},down);
+        hip.z+=.105f*brace-.09f*fold;
+        hip=Vector3Lerp(hip,{.027f,.447f,-.074f},kneel);
+        chest=hip+Vector3Lerp(spine,
+            {-.274f+.184f*brace,.348f-.045f*brace,.194f+.178f*brace},down);
+        chest.z+=.16f*fold;
+        chest=Vector3Lerp(chest,hip+Vector3{0,.367f+.075f*p.pull,.344f-.11f*p.pull},kneel);
+        across={1,.29f*down*(1-.55f*brace),-.07f*kneel};
+        head=chest+Vector3{-.076f*down,.246f-.047f*down-.019f*kneel,.032f+.076f*down+.081f*kneel};
+    }
     Vector3 nod={0,cosf(p.pitch*.55f),-sinf(p.pitch*.55f)};
     Vector3 gaze={0,-nod.z,nod.y};
     // 单反由胸前抬到眼前。手腕、机身和镜头共用一个支点，跟随视线俯仰。
@@ -198,6 +214,13 @@ int DrawClimberModel(const ClimberPose& p,const ClimbSession* scene,Vector3 lamp
         float reach=swing*s*(.235f+.09f*p.sprint);
         float lift=fmaxf(0,cosf(p.step)*s)*p.walk*(.14f+.09f*p.sprint);
         Vector3 foot={s*.128f+travel.x*reach*.38f,.105f+lift,travel.z*reach+.22f*p.slide};
+        if (down>0)
+        {
+            // 一腿伸出、一腿收拢，起身时先把脚收回到膝下。
+            float reachOut=sign<0?.65f:.285f;
+            foot=Vector3Lerp(foot,{s*.195f,.105f,reachOut*(1-.62f*brace)},down);
+        }
+        if (kneel>0) { foot=Vector3Lerp(foot,{s*.18f,.105f,sign<0?.31f:-.44f},kneel); }
         Vector3 offset=right*foot.x+front*foot.z;
         foot.y+=Clamp(Vector3DotProduct(slope,offset),-.21f,.21f);
         if (farAway) { part(foot,thigh,.066f,.085f,1.24f,trouser); }
@@ -207,6 +230,7 @@ int DrawClimberModel(const ClimberPose& p,const ClimbSession* scene,Vector3 lamp
             Vector3 leg=thigh-foot;
             float bend=sqrtf(fmaxf(.002f,.395f*.395f-.25f*Vector3LengthSqr(leg)));
             Vector3 knee=(foot+thigh)*.5f+Vector3Normalize({0,-leg.z,leg.y})*bend;
+            if (kneel>0 && sign>0) { knee=Vector3Lerp(knee,{.19f,.096f,-.017f},kneel); }
             // 轮廓由裤管收放和鞋帮高度决定。裤袋、护膝与鞋底只在近处画。
             float width=pants==4?.094f:pants==2?.053f:.071f;
             part(knee-up*.03f,thigh+up*.04f,pants==4?.091f:.077f,.088f,1.18f,trouser);
@@ -251,6 +275,23 @@ int DrawClimberModel(const ClimberPose& p,const ClimbSession* scene,Vector3 lamp
         float forearm=arm+.47f+.70f*p.sprint;
         Vector3 elbow=shoulder+Vector3{s*(.060f+.18f*p.slide),-.29f*cosf(arm),.29f*sinf(arm)};
         Vector3 hand=elbow+Vector3{s*.011f,-.255f*cosf(forearm),.255f*sinf(forearm)};
+        if (down>0)
+        {
+            // 左手掌贴住脚下这一层坡面，右手先扶膝再向同伴伸出。
+            Vector3 palm={-.57f+.135f*brace,.075f,.205f};
+            palm.y+=Clamp(Vector3DotProduct(slope,right*palm.x+front*palm.z),-.14f,.19f);
+            Vector3 grip=sign<0?palm:hip+Vector3{.257f,.158f+.19f*brace,.438f};
+            float plant=sign<0?Smooth(.38f,.95f,down):down;
+            hand=Vector3Lerp(hand,grip,plant);
+            elbow=Vector3Lerp(elbow,(shoulder+hand)*.5f+Vector3{s*.129f,-.044f,-.09f},plant);
+        }
+        if (kneel>0)
+        {
+            // 半跪探身，双手前伸，最后向胸口收臂拉起同伴。
+            Vector3 grip=shoulder+Vector3{-s*.075f,-.36f+.237f*p.pull,.403f-.12f*p.pull};
+            hand=Vector3Lerp(hand,grip,kneel);
+            elbow=Vector3Lerp(elbow,(shoulder+hand)*.5f+Vector3{s*.101f,-.116f,-.066f},kneel);
+        }
         if (sign>0 && p.whistle>0)
         {
             // 右手拢到嘴边，屈肘向外，左臂仍可摆动。举起相机时让位给握机动作。

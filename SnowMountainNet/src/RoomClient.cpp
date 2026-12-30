@@ -17,6 +17,7 @@ void RoomClient::ClearRoom()
     members.clear();
     movements.clear();
     whistles.clear();
+    rescues.clear();
     fires.clear();
     fireUses=0;
     firePending=false;
@@ -197,6 +198,25 @@ bool RoomClient::SendWhistle(float x,float y,float z)
     return true;
 }
 
+const Rescue* RoomClient::RescueOf(std::uint32_t id) const
+{
+    for (const auto& r:rescues) { if (r.id==id) { return &r; } }
+    return nullptr;
+}
+
+bool RoomClient::SendAssist(Assist action,std::uint32_t id)
+{
+    if (state!=State::InRoom || !id) { return false; }
+    Message msg{Op::Assist,realm};
+    msg.mountain=mountain;
+    msg.room=room;
+    msg.action=action;
+    msg.patient=id;
+    if (!network.Send(0,Encode(msg))) { return false; }
+    network.Flush();
+    return true;
+}
+
 bool RoomClient::TendFire(const Campfire& target)
 {
     auto now=std::chrono::steady_clock::now();
@@ -338,6 +358,11 @@ bool RoomClient::Receive(const Bytes& bytes)
               msg.reason==Rejection::BadName?"昵称无效":"山脉或房间不存在";
         return true;
     }
+    if (msg.op==Op::Rescues)
+    {
+        if (state==State::InRoom && msg.mountain==mountain && msg.room==room) { rescues=std::move(msg.rescues); }
+        return true;
+    }
     if (msg.op==Op::Fires)
     {
         if (state!=State::InRoom || msg.mountain!=mountain || msg.room!=room) { return true; }
@@ -377,6 +402,7 @@ bool RoomClient::Receive(const Bytes& bytes)
     if (self && ticket!=msg.ticket) { return false; }
     SyncWorld(msg.world);
     // 读图及重连直接使用名单中的现状，玩家进退房更新名单时仍等待本人的操作回执。
+    rescues=std::move(msg.rescues);
     fires=std::move(msg.fires);
     fireUses=msg.fireUses;
     if (state!=State::InRoom) { firePending=false; fireError=FireError::None; }

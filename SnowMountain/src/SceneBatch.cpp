@@ -36,6 +36,19 @@ void IndexObstacles(bool useSavedHeight)
     }
 }
 
+// 交互只检查两点之间的短线，避免穿过洞壁、地面和树石。
+bool ClearSight(Vector3 eye,Vector3 target)
+{
+    if (MeshBlocksSegment(eye,target)) { return false; }
+    int steps=int(ceilf(Vector3Distance(eye,target)/.2f));
+    for (int i=1;i<steps;++i)
+    {
+        Vector3 p=Vector3Lerp(eye,target,float(i)/steps);
+        if (!CanWalk(p.x,p.z,p.y) || (!HasMountainMesh() && Height(p.x,p.z)>p.y)) { return false; }
+    }
+    return true;
+}
+
 // 玩家、动物和露营点共用上方的碰撞索引。
 bool CanWalk(float x,float z,float feet)
 {

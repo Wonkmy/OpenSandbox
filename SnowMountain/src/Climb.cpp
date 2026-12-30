@@ -417,7 +417,8 @@ void UpdateClimb(float x,float z,float moved,float dt)
     */
     // 原先仅主动休息恢复。现在以实际位移判断，原地转动视角也能恢复。
     // if (run.resting) { run.energy=fminf(100,run.energy+dt*run.recovery); }
-    if (!run.falling && (run.resting || moved==0)) { run.energy=fminf(100,run.energy+dt*run.recovery); }
+    // 多人被落石击至零体力时先结算倒地，避免原地或火堆恢复把零点覆盖。
+    if (!run.falling && (run.resting || moved==0) && (!multiplayer || run.energy>0)) { run.energy=fminf(100,run.energy+dt*run.recovery); }
     else
     {
         run.recovery=0;
@@ -428,7 +429,12 @@ void UpdateClimb(float x,float z,float moved,float dt)
     float loss=run.cooling*(run.resting?2.65f:1.12f-.32f*activity);
     if (!multiplayer) { run.temp=Clamp(run.temp+dt*(run.warm?.26f:-loss),32,37); }
     if (run.drop>=6 || run.footY<-55) { run.falling=true; run.outcome="坠入山谷"; }
-    else if (run.energy<=0) { run.outcome="体力耗尽"; }
+    // else if (run.energy<=0) { run.outcome="体力耗尽"; } // 同房首次耗尽时允许同伴救援。
+    else if (run.energy<=0)
+    {
+        if (multiplayer && !run.falling && TryDown()) { return; }
+        run.outcome="体力耗尽";
+    }
     else if (!multiplayer && run.temp<=32) { run.outcome="严重失温"; }
     // 从任何方向靠近峰顶均可登顶，越过山背不能隔空触发。
     // else if (z<=end+1.4f && fabsf(x-Trail(end))<2.8f)

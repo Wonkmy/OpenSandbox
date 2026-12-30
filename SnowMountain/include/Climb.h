@@ -1,5 +1,6 @@
 #pragma once
 #include "raylib.h"
+#include "Rescue.h"
 #include <vector>
 
 struct Mountain { const char* name; int peak; const char* note; };
@@ -21,6 +22,7 @@ enum ScreenState { Menu,Climbing,Backpack,Paused,Result,Markers,Entering,Journal
 enum BarSlot { SlotFood,SlotDrink,SlotFire,SlotWood,SlotCoat,SlotLamp,SlotGuide,SlotMark,SlotTravel,SlotBag,SlotSignal,SlotCount };
 struct Climb
 {
+    RescueControls aid;
     int selectedSlot=SlotFood,usedSlot=-1;
     float wheelRemainder=0;
     int items[6]={};

@@ -24,6 +24,9 @@
     <ClCompile Include="src\Campfire.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
+    <ClCompile Include="src\Rescue.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
     <ClCompile Include="src\Climb.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
@@ -135,6 +138,9 @@
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="include\Campfire.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Rescue.h">
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="include\Climb.h">

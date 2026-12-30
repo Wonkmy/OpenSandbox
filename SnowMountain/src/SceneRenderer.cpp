@@ -474,6 +474,10 @@ static ClimbAction DrawClimbOverlay(ClimbSession& play,float dt,bool showGroundG
     else if (screen==Paused) { action=DrawPause(); }
     else if (screen==Result) { action=DrawResult(); }
     // 地面箭头独立绘制，H 键只控制界面。
+    else if (screen==Climbing && multiplayer && (run.aid.down || run.aid.target))
+    {
+        DrawRescueHUD();
+    }
     else if (screen==Climbing || screen==Entering)
     {
         const char* weatherNames[]={"晴天","阴天","大雾","暴风雪"};
@@ -498,6 +502,7 @@ static ClimbAction DrawClimbOverlay(ClimbSession& play,float dt,bool showGroundG
         }
         if (screen==Climbing && (trip.camera || play.cameraLift<.45f)) { DrawFieldHUD(play.hud,play.cameraLift>0,play.x,play.z); }
         if (screen==Climbing && play.hud) { DrawHazardNotice(play.hazard); }
+        if (multiplayer && play.hud && screen==Climbing && !trip.camera && run.aid.nearby) { DrawRescueHUD(); }
         // DrawGroupCountdown(play.camera.position); // 旧定时提示改为左上角遥控取景。
         if (screen==Climbing && play.hud && !trip.camera && NearTrialSign(play.x,play.z))
         {
@@ -546,7 +551,7 @@ ClimbAction DrawClimbFrame(ClimbSession& play,float dt,bool readyToShoot)
     // 箭头和文字共用开关，休息时临时隐藏，保留玩家设置。
     // 只有携带并主动开启引导仪时才投射箭头。
     // bool showGroundGuide=screen==Climbing && !run.resting && settings.groundGuide && settings.transparency<100;
-    bool showGroundGuide=!remote && screen==Climbing && run.items[4] && run.guiding && !run.resting &&
+    bool showGroundGuide=!remote && !run.aid.down && !run.aid.target && screen==Climbing && run.items[4] && run.guiding && !run.resting &&
         !run.falling && !trip.camera && play.cameraLift==0 && settings.groundGuide && settings.transparency<100;
     if (showGroundGuide)
     {

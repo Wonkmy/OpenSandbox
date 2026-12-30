@@ -109,6 +109,8 @@ void RoomServer::Leave(Peer peer)
     auto& realm=realms.at(session.realm);
     auto& room=realm.rooms[session.mountain][session.room];
     std::erase(room.peers,peer);
+    CancelHelp(room,session.player.id);
+    session.rescue={};
     room.pendingActions&=~(1u<<session.player.slot);
     room.changed=true;
     session.mountain=lobby;
@@ -130,7 +132,7 @@ void RoomServer::Remove(Peer peer,bool keepSeat)
     {
         auto& room=realms.at(session.realm).rooms[session.mountain][session.room];
         room.held.push_back({session.player,session.ticket,
-            std::chrono::steady_clock::now()+std::chrono::seconds(reconnectSeconds),session.nextWhistle,session.fireUses});
+            std::chrono::steady_clock::now()+std::chrono::seconds(reconnectSeconds),session.rescue,session.nextWhistle,session.fireUses});
     }
     Leave(peer);
     sessions[peer]={};
@@ -153,6 +155,7 @@ bool RoomServer::Resume(Peer peer,const Message& request)
     if (seat!=room.held.end())
     {
         session.player=seat->player;
+        session.rescue=seat->rescue;
         session.nextWhistle=seat->nextWhistle;
         session.fireUses=seat->fireUses;
         room.held.erase(seat);
@@ -167,6 +170,7 @@ bool RoomServer::Resume(Peer peer,const Message& request)
         });
         if (old==room.peers.end()) { return false; }
         session.player=sessions[*old].player;
+        session.rescue=sessions[*old].rescue;
         session.nextWhistle=sessions[*old].nextWhistle;
         session.fireUses=sessions[*old].fireUses;
         sessions[*old]={};
@@ -174,6 +178,9 @@ bool RoomServer::Resume(Peer peer,const Message& request)
         *old=peer;
     }
     session.ticket=request.ticket;
+    // 断线只保留倒地倒计时，双方都要重新按住才能继续施救。
+    CancelHelp(room,session.player.id);
+    if (session.rescue.state==Condition::Down) { session.rescue.helper=session.rescue.helpAt=0; }
     room.pendingActions&=~(1u<<session.player.slot);
     session.mountain=request.mountain;
     session.room=request.room;
@@ -247,6 +254,120 @@ void RoomServer::TendFire(Peer peer,const Campfire& target)
     for (Peer listener:recipients)
     {
         if ((accepted || listener==peer) && !network.Send(listener,bytes)) { Remove(listener,true); }
+    }
+}
+
+void RoomServer::CancelHelp(Room& room,std::uint32_t helper)
+{
+    for (auto p:room.peers)
+    {
+        auto& r=sessions[p].rescue;
+        if (r.state==Condition::Down && r.helper==helper) { r.helper=r.helpAt=0; }
+    }
+}
+
+bool RoomServer::CanHelp(const Session& helper,const Rescue& r,std::uint32_t ms) const
+{
+    const auto& m=helper.motion.latest;
+    const auto& own=helper.rescue;
+    if (!m.id || m.gait!=Gait::Idle || m.camera || m.stand.placed ||
+        own.state==Condition::Down || own.state==Condition::Failed || own.Rising(ms) ||
+        std::chrono::steady_clock::now()-helper.motion.received>std::chrono::seconds(3)) { return false; }
+    float dx=m.x-r.x,dy=m.y-r.y,dz=m.z-r.z;
+    // 移动包每轴按 1/32 米取整，补偿边缘位置最多约 2.8 厘米的量化误差。
+    constexpr float limit=assistRadius+.028f;
+    return dx*dx+dy*dy+dz*dz<=limit*limit;
+}
+
+void RoomServer::UpdateRescues(Room& room,bool publish)
+{
+    if (room.peers.empty()) { return; }
+    const auto ms=room.ElapsedMs();
+    for (auto peer:room.peers)
+    {
+        auto& r=sessions[peer].rescue;
+        if (r.state!=Condition::Down) { continue; }
+        if (ms-r.downAt>=downLimitMs || (room.peers.size()==1 && room.held.empty()))
+        {
+            r.state=Condition::Failed;
+            r.helper=r.helpAt=0;
+            publish=true;
+        }
+        else if (r.helper)
+        {
+            auto it=std::find_if(room.peers.begin(),room.peers.end(),[&](Peer p){ return sessions[p].player.id==r.helper; });
+            // 没收到按满后的确认绝不自动扶起，避免断网或切到后台仍完成救援。
+            if (it==room.peers.end() || !CanHelp(sessions[*it],r,ms) || ms-r.helpAt>assistMs+2500)
+            {
+                r.helper=r.helpAt=0;
+                publish=true;
+            }
+        }
+    }
+    if (!publish) { return; }
+    const auto& first=sessions[room.peers.front()];
+    Message msg{Op::Rescues,first.realm};
+    msg.mountain=first.mountain;
+    msg.room=first.room;
+    for (auto p:room.peers) { if (sessions[p].rescue.id) { msg.rescues.push_back(sessions[p].rescue); } }
+    const auto bytes=Encode(msg);
+    const auto recipients=room.peers;
+    for (auto p:recipients) { if (!network.Send(p,bytes)) { Remove(p,true); } }
+}
+
+void RoomServer::AssistPlayer(Peer peer,const Message& request)
+{
+    auto& player=sessions[peer];
+    auto& room=realms.at(player.realm).rooms[player.mountain][player.room];
+    const auto ms=room.ElapsedMs();
+    const auto id=player.player.id;
+    const auto action=request.action;
+    if (request.patient==id)
+    {
+        auto& r=player.rescue;
+        if (action==Assist::Down && r.state==Condition::Standing)
+        {
+            // 使用本人最后一次同步的脚底，不接受救援请求单独指定位置。
+            const auto& foot=player.motion.latest;
+            if (!foot.id || foot.gait!=Gait::Idle) { return; }
+            CancelHelp(room,id);
+            r.id=id;
+            r.x=foot.x; r.y=foot.y; r.z=foot.z;
+            r.state=Condition::Down;
+            r.downAt=ms;
+        }
+        else if (action==Assist::GiveUp && r.state==Condition::Down)
+        {
+            r.state=Condition::Failed;
+            r.helper=r.helpAt=0;
+        }
+        else if (action==Assist::Restart && r.id && r.state!=Condition::Down && !r.Rising(ms)) { r={}; }
+        else { return; }
+        UpdateRescues(room,true);
+        return;
+    }
+
+    for (auto p:room.peers)
+    {
+        auto& r=sessions[p].rescue;
+        if (r.id!=request.patient || r.state!=Condition::Down || ms-r.downAt>=downLimitMs) { continue; }
+        if (action==Assist::Begin && !r.helper && CanHelp(player,r,ms))
+        {
+            // 同一时刻一人只能救一个同伴，先到者取得本次救援。
+            CancelHelp(room,id);
+            r.helper=id;
+            r.helpAt=ms;
+        }
+        else if (action==Assist::Cancel && r.helper==id) { r.helper=r.helpAt=0; }
+        else if (action==Assist::Finish && r.helper==id && ms-r.helpAt>=assistMs && ms-r.helpAt<=assistMs+2500 &&
+                 CanHelp(player,r,ms))
+        {
+            r.state=Condition::Revived;
+            r.roseAt=ms;
+        }
+        else { return; }
+        UpdateRescues(room,true);
+        return;
     }
 }
 
@@ -324,8 +445,17 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
         return;
     }
     if (!session.realm || request.realm!=session.realm) { Remove(peer); return; }
+    if (request.op==Op::Assist)
+    {
+        if (session.room!=lobby && request.mountain==session.mountain && request.room==session.room)
+        {
+            AssistPlayer(peer,request);
+        }
+        return;
+    }
     if (request.op==Op::TendFire)
     {
+        if (session.rescue.state==Condition::Down) { return; }
         if (session.room!=lobby && request.mountain==session.mountain && request.room==session.room)
         {
             TendFire(peer,request.target);
@@ -340,6 +470,7 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
         session.nextWhistle=now+std::chrono::seconds(whistleCooldown);
         const auto& room=realms.at(session.realm).rooms[session.mountain][session.room];
         request.whistle.id=session.player.id;
+        request.whistle.distress=session.rescue.state==Condition::Down;
         request.whistle.ms=room.ElapsedMs();
         const auto signal=Encode(request);
         for (Peer listener:room.peers) { network.Send(listener,signal); }
@@ -472,7 +603,11 @@ void RoomServer::Publish(std::uint8_t id,Realm& realm)
             {
                 if (fire.endMs>room.world.ms) { roster.fires.push_back(fire); }
             }
-            for (Peer peer:recipients) { roster.members.push_back(sessions[peer].player); }
+            for (Peer peer:recipients)
+            {
+                roster.members.push_back(sessions[peer].player);
+                if (sessions[peer].rescue.id) { roster.rescues.push_back(sessions[peer].rescue); }
+            }
             for (Peer peer:recipients)
             {
                 // 成员变化后同一个站位可能已经换人。重发当前姿态，无需等待远处玩家下次移动。
@@ -602,6 +737,7 @@ void RoomServer::PublishWorlds()
                     realm.refreshLobby=true;
                 }
                 if (room.peers.empty()) { continue; }
+                UpdateRescues(room);
                 auto ms=room.ElapsedMs();
                 auto& world=room.world;
                 const bool ended=world.site && ms-world.hazardMs>=warningMs+hazardDurationMs[i];

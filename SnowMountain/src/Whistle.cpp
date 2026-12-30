@@ -18,14 +18,17 @@ struct Call
     std::uint32_t player=0;
     Vector3 source{};
     double start=0;
+    bool distress=false;
 };
 // 六个席位共用一份采样，各自播放、转向和衰减，同时回应不会抢声道。
 Sound voices[maxRoomPlayers]{};
+Sound urgent[maxRoomPlayers]{};
 Call calls[maxRoomPlayers]{};
 double readyAt=0,heardUntil=0,pendingUntil=0;
 bool replied=false;
+bool heardDistress=false;
 
-Sound MakeWhistle()
+Sound MakeWhistle(bool distress=false)
 {
     // 留出抬手时间，再吹一短一长两口气。轻微滑音、气声和衰减回声与林鸟叫声区分开。
     constexpr unsigned rate=44100;
@@ -39,6 +42,12 @@ Sound MakeWhistle()
         bool second=t>=.53f;
         float u=t-(second?.53f:.17f);
         float length=second?.58f:.23f;
+        // 倒地求救为三声短促急哨，仍然按原来的方位、远近和风雪衰减。
+        if (distress && t>=.17f)
+        {
+            u=fmodf(t-.17f,.33f);
+            length=.235f;
+        }
         if (u<0 || u>=length) { continue; }
         seed=seed*1664525u+1013904223u;
         float noise=(seed>>8)*(2.f/16777216.f)-1;
@@ -62,9 +71,11 @@ void LoadWhistles()
     if (!IsAudioDeviceReady() || IsSoundValid(voices[0])) { return; }
     voices[0]=MakeWhistle();
     if (!IsSoundValid(voices[0])) { return; }
+    urgent[0]=MakeWhistle(true);
     for (int i=1;i<snow::net::maxRoomPlayers;++i)
     {
         voices[i]=LoadSoundAlias(voices[0]);
+        if (IsSoundValid(urgent[0])) { urgent[i]=LoadSoundAlias(urgent[0]); }
         if (IsSoundValid(voices[i])) { SetSoundPitch(voices[i],1.f+(i%2?1.f:-1.f)*.014f*i); }
     }
 }
@@ -75,10 +86,12 @@ void SilenceWhistles()
     for (int i=0;i<snow::net::maxRoomPlayers;++i)
     {
         if (IsSoundValid(voices[i])) { StopSound(voices[i]); }
+        if (IsSoundValid(urgent[i])) { StopSound(urgent[i]); }
         calls[i]={};
     }
     heardUntil=pendingUntil=0;
     replied=false;
+    heardDistress=false;
 }
 
 void UnloadWhistles()
@@ -93,15 +106,26 @@ void UnloadWhistles()
             else { UnloadSound(voices[i]); }
         }
         voices[i]={};
+        if (IsSoundValid(urgent[i]))
+        {
+            if (i) { UnloadSoundAlias(urgent[i]); }
+            else { UnloadSound(urgent[i]); }
+        }
+        urgent[i]={};
     }
     readyAt=0;
+}
+
+int WhistleSecondsLeft()
+{
+    return int(std::ceil(std::max(0.,readyAt-GetTime())));
 }
 
 void UpdateWhistles(snow::net::RoomClient& client,const ClimbSession& play)
 {
     const double now=GetTime();
     if (screen==Climbing && play.locked && IsWindowFocused() && !IsWindowMinimized() &&
-        !settingsOpen && !run.falling && !trip.camera && play.cameraLift<.05f &&
+        !settingsOpen && !run.falling && !run.aid.rising && !run.aid.target && !trip.camera && play.cameraLift<.05f &&
         (Pressed(ActWhistle) || run.usedSlot==SlotSignal) && now>=readyAt && now>=pendingUntil)
     {
         if (client.SendWhistle(play.x,run.footY,play.z))
@@ -133,25 +157,32 @@ void UpdateWhistles(snow::net::RoomClient& client,const ClimbSession& play)
         else
         {
             if (Vector3DistanceSqr(listener,source)>=range*range) { continue; }
-            heardUntil=now+7;
+            if (event.distress || !heardDistress || now>=heardUntil)
+            {
+                heardDistress=event.distress;
+                heardUntil=now+7;
+            }
         }
-        calls[it->slot]={event.id,source,now};
-        if (IsSoundValid(voices[it->slot])) { PlaySound(voices[it->slot]); }
+        bool distress=event.distress && IsSoundValid(urgent[it->slot]);
+        calls[it->slot]={event.id,source,now,distress};
+        Sound sound=distress?urgent[it->slot]:voices[it->slot];
+        if (IsSoundValid(sound)) { PlaySound(sound); }
     }
     for (int i=0;i<snow::net::maxRoomPlayers;++i)
     {
         auto& call=calls[i];
         if (!call.player) { continue; }
         if (now-call.start>=1.65) { call={}; continue; }
-        if (!IsSoundValid(voices[i])) { continue; }
+        Sound sound=call.distress?urgent[i]:voices[i];
+        if (!IsSoundValid(sound)) { continue; }
         Vector3 offset=call.player==client.Self()?Vector3{}:call.source-listener;
         float distance=Vector3Length(offset);
         Vector3 direction=offset/fmaxf(distance,1.f);
         float pan=Vector3DotProduct(direction,right)*.87f;
         float behind=fmaxf(0,-Vector3DotProduct(direction,play.flat));
         float volume=(1-.31f*behind)*(1-Smooth(range*.68f,range,distance))/(1+distance*.009f);
-        SetSoundPan(voices[i],pan);
-        SetSoundVolume(voices[i],volume);
+        SetSoundPan(sound,pan);
+        SetSoundVolume(sound,volume);
     }
 }
 
@@ -206,6 +237,10 @@ bool DrawWhistleHint(float x,float y,float width,bool showHint)
     if (!showHint) { return false; }
     const char* hint=nullptr;
     if (pending) { hint="正在吹哨"; }
+    else if (heard && heardDistress)
+    {
+        hint=remaining>0?"听到求救哨   同伴需要救援":TextFormat("听到求救哨   按 %s 回应",Shortcut(ActWhistle));
+    }
     else if (heard)
     {
         hint=remaining>0?TextFormat("听到哨声，%d 秒后可回应",remaining):

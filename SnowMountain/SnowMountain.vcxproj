@@ -61,6 +61,7 @@
     <ClCompile Include="src\Biomes.cpp" />
     <ClCompile Include="src\Climb.cpp" />
     <ClCompile Include="src\Campfire.cpp" />
+    <ClCompile Include="src\Rescue.cpp" />
     <ClCompile Include="src\ClimbHUD.cpp" />
     <ClCompile Include="src\ClimbSession.cpp" />
     <ClCompile Include="src\Controls.cpp" />
@@ -100,6 +101,7 @@
     <ClInclude Include="include\Biomes.h" />
     <ClInclude Include="include\Climb.h" />
     <ClInclude Include="include\Campfire.h" />
+    <ClInclude Include="include\Rescue.h" />
     <ClInclude Include="include\ClimbHUD.h" />
     <ClInclude Include="include\ClimbSession.h" />
     <ClInclude Include="include\Controls.h" />

@@ -60,7 +60,7 @@ void LoadMountainFont()
     std::vector<int> chars(codes,codes+n);
     UnloadCodepoints(codes);
     // 随包字体为旧界面子集。把手柄、改键和联机操作补进同一份字表。
-    for (char32_t ch:U"手柄摇杆死区十字吹哨多人三脚架昵称断线重试系统切换确认视角放大缩小照片组合使用其他拨动键盘鼠标按住无法互换占用设置已修改快捷栏滚轮左右选中物品格首尾循环当前执行共享篝火添柴瞄准熄灭附近已有选中房间内的已达上限请靠近后重试没有剩余生火包打开背包携带并在前方空地稍再停步恢复秒每消耗燃烧")
+    for (char32_t ch:U"手柄摇杆死区十字吹哨多人三脚架昵称断线重试系统切换确认视角放大缩小照片组合使用其他拨动键盘鼠标按住无法互换占用设置已修改快捷栏滚轮左右选中物品格首尾循环当前执行共享篝火添柴瞄准熄灭附近已有选中房间内的已达上限请靠近后重试没有剩余生火包打开背包携带并在前方空地稍再停步恢复秒每消耗燃烧救援")
     {
         if (ch && std::find(chars.begin(),chars.end(),int(ch))==chars.end()) { chars.push_back(int(ch)); ++n; }
     }
@@ -78,7 +78,8 @@ void LoadMountainFont()
 #endif
     int glyph=uiFont.glyphs && uiFont.glyphCount>0?GetGlyphIndex(uiFont,U'柄'):-1;
     if (glyph<0 || glyph>=uiFont.glyphCount || uiFont.glyphs[glyph].value!=U'柄' || !uiFont.glyphs[glyph].advanceX ||
-        GetGlyphInfo(uiFont,U'篝').value!=U'篝' || GetGlyphInfo(uiFont,U'柴').value!=U'柴')
+        GetGlyphInfo(uiFont,U'篝').value!=U'篝' || GetGlyphInfo(uiFont,U'柴').value!=U'柴' ||
+        GetGlyphInfo(uiFont,U'救').value!=U'救' || GetGlyphInfo(uiFont,U'援').value!=U'援')
     {
         for (const char* file:{"C:/Windows/Fonts/Deng.ttf","C:/Windows/Fonts/simhei.ttf","C:/Windows/Fonts/msyh.ttc"})
         {

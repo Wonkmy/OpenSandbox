@@ -18,6 +18,8 @@ inline constexpr int reconnectSeconds=30;
 inline constexpr int whistleCooldown=5; // 每名登山者独立计时，单位为秒。
 inline constexpr std::uint32_t fireKitMs=24000;
 inline constexpr float fireRadius=3.5f,fireHeight=1.85f;
+inline constexpr std::uint32_t downLimitMs=60000,assistMs=3000,riseMs=1350;
+inline constexpr float assistRadius=2.f;
 using ResumeTicket=std::array<std::uint32_t,4>; // 只在本人连接中传输，不写入存档。
 // 山脉下标仍对应单机 routes，房间号在每座山内单独从 0 开始。
 inline constexpr std::array<const char*,mountainCount> mountains={"雾杉峰","银脊山","星落峰","沉月岭","天穹峰"};
@@ -76,7 +78,7 @@ struct EnvironmentInfo
 bool ValidEnvironmentKey(std::string_view key);
 bool ValidGameIp(std::string_view ip);
 enum class Op : std::uint8_t { Counts=1, Join, Roster, Leave, Rejected, World, Resume, Realms, SelectRealm, Environments, Whistle,
-                               TendFire, Fires };
+                               TendFire, Fires, Assist, Rescues };
 enum class Rejection : std::uint8_t { Full=1, BadRoom, BadName, Expired };
 // 单座山总人数可能超过 255。
 using Counts=std::array<std::uint16_t,mountainCount>;
@@ -86,6 +88,18 @@ struct Whistle
 {
     std::uint32_t id=0,ms=0;
     float x=0,y=0,z=0;
+    bool distress=false;
+};
+
+enum class Assist : std::uint8_t { Down, Begin, Cancel, Finish, GiveUp, Restart };
+enum class Condition : std::uint8_t { Standing, Down, Revived, Failed };
+// 倒地时锁定脚底，所有端按房间时钟播放同一段动作。起身后保留记录，直到本局重开。
+struct Rescue
+{
+    std::uint32_t id=0,downAt=0,helper=0,helpAt=0,roseAt=0;
+    float x=0,y=0,z=0;
+    Condition state=Condition::Standing;
+    bool Rising(std::uint32_t now) const { return state==Condition::Revived && int(now-roseAt)<int(riseMs); }
 };
 
 // 毫秒时间戳都相对于开房时刻。添柴只延长熄灭时间，保留最初点火时刻。
@@ -119,6 +133,9 @@ struct Message
     std::vector<Campfire> fires;
     std::uint32_t fireUses=0; // 玩家本次入房以来确认消耗的包数，断线后可核对。
     FireError fireError=FireError::None;
+    Assist action=Assist::Down;
+    std::uint32_t patient=0;
+    std::vector<Rescue> rescues;
 };
 
 enum class Gait : std::uint8_t { Idle, Walk, Run, Slide };

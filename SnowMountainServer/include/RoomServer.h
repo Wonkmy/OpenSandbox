@@ -49,6 +49,7 @@ private:
     {
         Member player;
         MotionState motion;
+        Rescue rescue;
         ResumeTicket ticket{};
         std::uint8_t realm=0;
         std::uint8_t mountain=lobby;
@@ -66,6 +67,7 @@ private:
         Member player;
         ResumeTicket ticket;
         std::chrono::steady_clock::time_point expires;
+        Rescue rescue;
         std::chrono::steady_clock::time_point nextWhistle{};
         std::uint32_t fireUses=0;
     };
@@ -106,6 +108,10 @@ private:
     Bytes Occupancy(std::uint8_t id) const;
     void Handle(Peer peer,const Bytes& data,bool realtime);
     void TendFire(Peer peer,const Campfire& target);
+    void AssistPlayer(Peer peer,const Message& request);
+    void CancelHelp(Room& room,std::uint32_t helper);
+    bool CanHelp(const Session& helper,const Rescue& r,std::uint32_t ms) const;
+    void UpdateRescues(Room& room,bool publish=false);
     void Leave(Peer peer);
     void Remove(Peer peer,bool keepSeat=false);
     bool Resume(Peer peer,const Message& request);

@@ -49,6 +49,11 @@ void ClimbSession::Start(int choice)
         return;
     }
     run=Climb{};
+    camera.up={0,1,0};
+    if (multiplayer && OnlineClient().RescueOf(OnlineClient().Self()))
+    {
+        OnlineClient().SendAssist(snow::net::Assist::Restart,OnlineClient().Self());
+    }
     if (multiplayer) { run.fireUses=OnlineClient().FireUses(); }
     if (trial)
     {
@@ -577,7 +582,7 @@ float ClimbSession::MovePlayer(float dt)
         else if (dt>0) { run.falling=false; run.drop=0; }
     }
     if (screen==Climbing) { UpdateClimb(x,z,moved,dt); }
-    if (screen==Climbing) { UpdateField(x,z,moved,dt,locked,flat); }
+    if (screen==Climbing && !run.aid.down) { UpdateField(x,z,moved,dt,locked,flat); }
     return moved;
 }
 
@@ -632,6 +637,17 @@ void ClimbSession::UpdateFootstepsAndCamera(float dt,float moved)
     if (trip.camera) { camera.fovy=2*RAD2DEG*atanf(tanf(camera.fovy*.5f*DEG2RAD)/trip.zoom); }
     camera.position={x,y+.025f*sinf(stride*2)*move*settings.bob*.01f,z};
     camera.target=camera.position+flat*cosf(pitch)+Vector3{0,sinf(pitch),0};
+    camera.up={0,1,0};
+    if (multiplayer && screen==Climbing)
+    {
+        if (run.aid.down)
+        {
+            moving=false;
+            cameraLift=0;
+            if (!locked) { locked=true; DisableCursor(); }
+        }
+        ApplyRescueCamera(*this);
+    }
     /* 纯二维菜单不再使用原来的远山演示相机。
     if (screen==Menu)
     {
@@ -651,7 +667,26 @@ void ClimbSession::UpdateFootstepsAndCamera(float dt,float moved)
 float ClimbSession::Update()
 {
     run.usedSlot=-1;
+    float dt=fminf(GetFrameTime(),.05f);
     if (multiplayer) { UpdateCampfires(*this); }
+    // 倒地、起身和长按救援期间继续房间天气与计时，跳过走动、物资、传送和原地回体。
+    if (multiplayer && screen==Climbing && UpdateRescue(*this,dt))
+    {
+        time+=dt;
+        moving=false;
+        flat={sinf(yaw),0,-cosf(yaw)};
+        UpdateWeather(dt);
+        UpdateHazard(*this,run.aid.down?0:dt);
+        driftTime+=dt*wind;
+        if (screen==Climbing && run.aid.target && run.energy<=0)
+        {
+            StopHelping();
+            UpdateClimb(x,z,0,dt);
+        }
+        else if (screen==Climbing) { run.seconds+=dt; }
+        UpdateFootstepsAndCamera(dt,0);
+        return dt;
+    }
     // 本机多开切换窗口时，后台角色停步，保留视野观察同伴，不弹出暂停面板。
     if (multiplayer && screen==Climbing && !IsWindowFocused())
     {
@@ -683,7 +718,6 @@ float ClimbSession::Update()
     }
     else { run.wheelRemainder=0; }
     HandleScreens();
-    float dt=fminf(GetFrameTime(),.05f);
     if (screen==Journal || screen==Encounter || screen==TrialSign || screen==RegionMap) { dt=0; }
     if (screen==Paused || screen==Backpack || screen==Markers || screen==Result) { dt=0; }
     time+=dt;
@@ -704,7 +738,7 @@ float ClimbSession::Update()
         mapStillTime=(run.falling || moved>0)?0.f:fminf(1.f,mapStillTime+dt);
     }
     UpdateFootstepsAndCamera(dt,moved);
-    if (multiplayer && screen==Climbing) { AimCampfire(*this); }
+    if (multiplayer && screen==Climbing && !run.aid.down) { AimCampfire(*this); }
     return dt;
 }
 

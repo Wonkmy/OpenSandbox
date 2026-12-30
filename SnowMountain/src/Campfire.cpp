@@ -35,6 +35,8 @@ FireView activeFires[maxRoomPlayers];
 int fireCount=0;
 unsigned aimed=0;
 
+// 原篝火视线检测移到 SceneBatch，与同伴救援共用同一套地形和树石遮挡。
+#if 0
 bool ClearSight(Vector3 eye,Vector3 flame)
 {
     if (MeshBlocksSegment(eye,flame)) { return false; }
@@ -47,6 +49,7 @@ bool ClearSight(Vector3 eye,Vector3 flame)
     }
     return true;
 }
+#endif
 }
 
 void ResetCampfires()

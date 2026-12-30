@@ -21,6 +21,9 @@ public:
     void SendMotion(Motion pose,bool important=false);
     const std::vector<Motion>& Movements() const { return movements; }
     bool SendWhistle(float x,float y,float z);
+    bool SendAssist(Assist action,std::uint32_t id);
+    const std::vector<Rescue>& Rescues() const { return rescues; }
+    const Rescue* RescueOf(std::uint32_t id) const;
     const std::vector<Whistle>& Whistles() const { return whistles; }
     bool TendFire(const Campfire& target);
     const std::vector<Campfire>& Fires() const { return fires; }
@@ -60,6 +63,7 @@ private:
     std::vector<Member> members;
     std::vector<Motion> movements;
     std::vector<Whistle> whistles;
+    std::vector<Rescue> rescues;
     std::vector<Campfire> fires;
     std::uint32_t fireUses=0;
     FireError fireError=FireError::None;
