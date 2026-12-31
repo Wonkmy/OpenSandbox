@@ -25,7 +25,7 @@
 
 bool multiplayer=false;
 int onlinePack[6]={};
-const char* onlineEffects[]={"体力 +32","体力 +18","共享体力恢复，添柴 +24 秒","可穿脱，不计算失温","指示峰顶方位","照明，不耗电"};
+const char* onlineEffects[]={"体力 +32","体力 +18   体温 +1.4°C","篝火 24 秒   炉火 45 秒","穿上后减缓失温 38%","指示峰顶方位","照明，不耗电"};
 
 namespace
 {
@@ -317,7 +317,7 @@ void DrawKit(int choice)
     Label(255,88,TextFormat("%s    /    %02d 号房",routes[choice].name,room+1),20,teal);
     PrepareNames(nickname);
     DrawName(563,57,nickname,24);
-    Label(70,139,"物资免费，携带不计负重。停下即可恢复体力。",20,muted);
+    Label(70,139,"免费携带，不计负重。暴风雪会加速失温。",20,muted);
     // Label(706,139,TextFormat("按 %s 吹哨，呼唤或回应附近的同伴。",Shortcut(ActWhistle)),20,teal);
     Label(706,139,TextFormat("按 %s 吹哨    长按 %s 打开手势轮盘",Shortcut(ActWhistle),Shortcut(ActGesture)),20,teal);
     const auto& info=client.Rooms()[choice][room];
@@ -345,11 +345,11 @@ void DrawKit(int choice)
     if (Button(241,600,128,51,"清空")) { std::fill_n(onlinePack,6,0); }
     bool full=Full(choice);
     const char* fullTip=info.held?"房间已满，有席位为断线玩家保留":"房间已满，请更换房间";
-    CenterText(640,550,full?fullTip:"本局不消耗单机物资，不记录单机进度",18,full?gold:muted);
+    CenterText(640,550,full?fullTip:TextFormat("选镐子修理庇护所    %s 丢出物资    %s 拾取",Shortcut(ActDrop),Shortcut(ActUse)),18,full?gold:muted);
     if (Button(466,590,348,68,full?"更换房间":"准备好并加入",true))
     {
         if (full) { page=Page::Rooms; }
-        else if (!client.Join(choice,room,nickname,savedLook)) { notice=client.Error(); }
+        else if (!client.Join(choice,room,nickname,savedLook,onlinePack)) { notice=client.Error(); }
     }
 }
 }

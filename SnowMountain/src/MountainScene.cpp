@@ -1,5 +1,6 @@
 #include "MountainScene.h"
 #include "Biomes.h"
+#include "FieldCamp.h"
 #include "Multiplayer.h"
 #include "Climb.h"
 #include "ClimbHUD.h"
@@ -39,7 +40,7 @@ static Texture2D SceneryTexture(const char* path)
 #endif
 }
 
-static Shader SceneryShader(const char* vertex,const char* fragment)
+Shader SceneryShader(const char* vertex,const char* fragment)
 {
 #ifdef SNOW_PACKED_TERRAIN
     auto vs=vertex?ReadResource(vertex):std::vector<unsigned char>{};
@@ -264,6 +265,7 @@ bool MountainScene::LoadSceneResources()
 
 void MountainScene::Release()
 {
+    ClearFieldCamp();
     ReleaseTrialSign();
     ClearScenicMaps();
     ReleaseLandscape();

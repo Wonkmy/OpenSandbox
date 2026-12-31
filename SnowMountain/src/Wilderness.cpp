@@ -1,6 +1,7 @@
 #include "Wilderness.h"
 #include "ClimbSession.h"
 #include "Climb.h"
+#include "FieldCamp.h"
 #include "Multiplayer.h"
 #include "SnowNet/RoomProtocol.h"
 #include "SnowNet/RoomClient.h"
@@ -94,7 +95,7 @@ void UpdateHazard(ClimbSession& play,float dt)
         // 湖岸和冰川共享天气过程，落石只在事件附近提示。躲进洞里不重置已经发生的命中。
         bool nearby=mountain==2?hypotf(x-h.center.x,z-h.center.z)<28:
                     mountain==3?shore:(play.altitude>=.23f && play.altitude<=.96f);
-        if (!nearby || Height(x,z)>run.footY+1.85f)
+        if (!nearby || run.sheltered || Height(x,z)>run.footY+1.85f)
         {
             h.elapsed=h.strength=0;
             h.exposed=false;
@@ -297,7 +298,7 @@ void DrawWilderness(const ClimbSession& play,const Camera3D& camera,int& triangl
     }
 
     // 暖区阵雨复用环境粒子批次，固定在世界坐标，跟随房间时间下落。
-    if (play.rainfall>0 && density>0 && Height(eye.x,eye.z)<eye.y+.2f)
+    if (play.rainfall>0 && density>0 && !UnderRoof(eye) && Height(eye.x,eye.z)<eye.y+.2f)
     {
         int cx=int(floorf(eye.x)),cz=int(floorf(eye.z));
         Vector3 slant={.016f+.08f*play.wind,-.19f,.012f+.05f*play.wind};

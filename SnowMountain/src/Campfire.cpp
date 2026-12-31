@@ -1,5 +1,6 @@
 #include "Campfire.h"
 #include "Climb.h"
+#include "FieldCamp.h"
 #include "ClimbSession.h"
 #include "Expedition.h"
 #include "MountainMesh.h"
@@ -63,12 +64,14 @@ void UpdateCampfires(const ClimbSession& play)
 {
     auto& client=OnlineClient();
     // 只扣服务端已确认的次数。重连名单可以补回断线前已经成功但尚未收到的回执。
+    /* v18 由 UpdateFieldCamp 一次核对全部库存，避免同一包燃料被重复扣除。
     if (client.FireUses()>run.fireUses)
     {
         unsigned used=client.FireUses()-run.fireUses;
         run.items[2]-=int(std::min(used,unsigned(run.items[2])));
         run.fireUses=client.FireUses();
     }
+    */
     switch (client.TakeFireError())
     {
     case FireError::Expired: NotifyClimb("篝火已熄灭"); break;
@@ -84,6 +87,12 @@ void UpdateCampfires(const ClimbSession& play)
     fireCount=0;
     aimed=0;
     float sound=0;
+    for (const auto& hut:client.Huts())
+    if (hut.placed && hut.endMs>now*1000)
+    {
+        float d=Vector3Distance({play.x,run.footY,play.z},{hut.x,hut.y,hut.z-2.25f});
+        sound=fmaxf(sound,.9f*(1-Smooth(2,11,d)));
+    }
     for (const auto& fire:client.Fires())
     {
         float age=fmaxf(0,float(now-fire.litMs*.001));
@@ -140,6 +149,8 @@ void AimCampfire(const ClimbSession& play)
         }
     }
     if (run.usedSlot!=SlotFire && run.usedSlot!=SlotWood) { return; }
+    if (StoveTargeted()) { return; }
+    if (run.sheltered) { NotifyClimb("屋内请瞄准炉子添加燃料"); return; }
     if (!run.items[2]) { NotifyClimb("没有剩余生火包"); return; }
     if (!run.equipped[2]) { NotifyClimb(TextFormat("按 %s 打开背包，携带生火包",Shortcut(ActBag))); return; }
     Campfire request{};
@@ -152,7 +163,8 @@ void AimCampfire(const ClimbSession& play)
     {
         if (run.warm) { NotifyClimb("附近已有篝火，选中添柴"); return; }
         Vector3 at=Vector3{play.x,0,play.z}+play.flat*1.35f;
-        at.y=LayerHeight(at.x,at.z,run.footY);
+        at.y=ShelterFloor(at.x,at.z,LayerHeight(at.x,at.z,run.footY));
+        if (UnderRoof(at)) { NotifyClimb("屋内请使用炉子"); return; }
         if (fabsf(at.y-run.footY)>1.f || !CanWalk(at.x,at.z,at.y) || !MeshClear(at.x,at.z,at.y,.26f,.85f) ||
             (InWater(at.x,at.z) && at.y<WaterAt(at.z).level) || !ClearSight(play.camera.position,at+Vector3{0,.35f,0}))
         {
@@ -168,7 +180,13 @@ void ApplyFireLights(Shader shader,Vector3 eye)
 {
     Vector4 lights[maxRoomPlayers];
     int count=0;
-    for (int i=0;multiplayer && i<fireCount;++i)
+    if (multiplayer) for (const auto& lodge:fieldCamp.lodges)
+    {
+        const auto& hut=lodge.hut;
+        if (!hut.placed || lodge.seconds<=0 || count>=maxRoomPlayers || Vector3DistanceSqr(eye,{hut.x,hut.y,hut.z})>=20*20) { continue; }
+        lights[count++]={hut.x,hut.y+.8f,hut.z-1.5f,.85f+.06f*sinf(float(OnlineSeconds())*11)};
+    }
+    for (int i=0;multiplayer && i<fireCount && count<maxRoomPlayers;++i)
     {
         const auto& fire=activeFires[i];
         const auto& p=fire.pos;
@@ -216,7 +234,7 @@ void DrawCampfireHUD(const ClimbSession& play)
     if (play.locked && !run.falling && run.selectedSlot==SlotWood && play.cameraLift<.05f)
     {
         const auto center=UIPos(640,360);
-        const bool ready=aimed && run.equipped[2] && run.items[2]>0;
+        const bool ready=(aimed || StoveTargeted()) && run.equipped[2] && run.items[2]>0;
         float r=(ready?7.f:10.f)*scaleUI;
         Color color=ready?gold:paper;
         for (int i=0;i<4;++i)

@@ -31,6 +31,8 @@
       <Filter>源文件</Filter>
     </ClCompile>
     <ClCompile Include="src\Summit.cpp"><Filter>源文件</Filter></ClCompile>
+    <ClCompile Include="src\FieldCamp.cpp"><Filter>源文件</Filter></ClCompile>
+    <ClCompile Include="src\FieldCampView.cpp"><Filter>源文件</Filter></ClCompile>
     <ClCompile Include="src\SummitPhoto.cpp"><Filter>源文件</Filter></ClCompile>
     <ClCompile Include="src\Climb.cpp">
       <Filter>源文件</Filter>
@@ -155,6 +157,7 @@
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="include\Summit.h"><Filter>头文件</Filter></ClInclude>
+    <ClInclude Include="include\FieldCamp.h"><Filter>头文件</Filter></ClInclude>
     <ClInclude Include="include\Climb.h">
       <Filter>头文件</Filter>
     </ClInclude>
@@ -252,6 +255,19 @@
     </Image>
     <None Include="Data\ui_alps.svg"><Filter>资源文件</Filter></None>
     <None Include="Data\cloud_volume.frag"><Filter>资源文件</Filter></None>
+    <None Include="Data\refuge.vert"><Filter>资源文件</Filter></None>
+    <None Include="Data\refuge.frag"><Filter>资源文件</Filter></None>
+    <None Include="Data\refuge_ramp.glb"><Filter>资源文件</Filter></None>
+    <None Include="Data\refuge_1_broken.glb"><Filter>资源文件</Filter></None>
+    <None Include="Data\refuge_1_ready.glb"><Filter>资源文件</Filter></None>
+    <None Include="Data\refuge_2_broken.glb"><Filter>资源文件</Filter></None>
+    <None Include="Data\refuge_2_ready.glb"><Filter>资源文件</Filter></None>
+    <None Include="Data\refuge_3_broken.glb"><Filter>资源文件</Filter></None>
+    <None Include="Data\refuge_3_ready.glb"><Filter>资源文件</Filter></None>
+    <None Include="Data\refuge_4_broken.glb"><Filter>资源文件</Filter></None>
+    <None Include="Data\refuge_4_ready.glb"><Filter>资源文件</Filter></None>
+    <None Include="Data\refuge_5_broken.glb"><Filter>资源文件</Filter></None>
+    <None Include="Data\refuge_5_ready.glb"><Filter>资源文件</Filter></None>
     <None Include="Data\cloud_resolve.frag"><Filter>资源文件</Filter></None>
     <None Include="Data\ui_emblems.svg"><Filter>资源文件</Filter></None>
     <None Include="Data\ui_gestures.svg"><Filter>资源文件</Filter></None>

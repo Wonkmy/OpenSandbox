@@ -197,6 +197,8 @@ void DrawMargin(Banner art,float x,float y,float w,float h,float opacity)
     DrawTexturePro(margins,src,dst,{},0,Fade(sage,opacity));
 }
 
+Texture2D EmblemAtlas() { return emblems; }
+
 void DrawEmblem(Emblem icon,float x,float y,float size,Color color)
 {
     if (!emblems.id) { return; }

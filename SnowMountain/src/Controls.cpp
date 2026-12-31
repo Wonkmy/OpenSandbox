@@ -122,6 +122,10 @@ bool Pressed(int action)
 }
 bool Held(int action)
 {
+    if (settings.keys[action]==mouseUse)
+    {
+        return IsWindowFocused() && (PadHeld(action) || IsMouseButtonDown(MOUSE_BUTTON_RIGHT));
+    }
     return IsWindowFocused() && (PadHeld(action) || IsKeyDown(settings.keys[action]));
 }
 Vector2 MoveInput()

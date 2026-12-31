@@ -1,5 +1,6 @@
 #include "SceneBatch.h"
 #include "Biomes.h"
+#include "FieldCamp.h"
 #include "Landscape.h"
 #include "MountainMesh.h"
 #include "RenderStats.h"
@@ -49,9 +50,27 @@ bool ClearSight(Vector3 eye,Vector3 target)
     return true;
 }
 
+// 选址查整块矩形，不能只查四角，细树干和路牌也不能穿过屋顶。
+bool ClearFootprint(float x,float z,float w,float d)
+{
+    for (int j=int(floorf((z-d)/8));j<=int(floorf((z+d)/8));++j)
+    for (int i=int(floorf((x-w)/8));i<=int(floorf((x+w)/8));++i)
+    {
+        auto cell=obstacleCells.find(CellKey(i,j));
+        if (cell==obstacleCells.end()) { continue; }
+        for (int k:cell->second)
+        {
+            const auto& r=rocks[k];
+            if (fabsf(x-r.x)<w+r.r && fabsf(z-r.z)<d+r.r) { return false; }
+        }
+    }
+    return true;
+}
+
 // 玩家、动物和露营点共用上方的碰撞索引。
 bool CanWalk(float x,float z,float feet)
 {
+    if (ShelterBlocks(x,z,feet)) { return false; }
     // 去掉路线前后及两侧的空气墙，只保留场景实体碰撞。
     // if (z>32 || z<WorldZ(-106)-.3f || fabsf(x-Trail(z))>9) { return false; }
     // for (const auto& r:rocks) // 只查询当前格，动物和玩家共用同一套碰撞。

@@ -7,7 +7,7 @@ enum Control
     ActForward,ActBackward,ActLeft,ActRight,ActSprint,ActRest,ActPrevSlot,ActNextSlot,ActUseSlot,
     ActBag,ActMap,ActMark,ActTravel,ActJournal,ActTrack,ActCamp,ActUse,
     ActCamera,ActTripod,ActPhoto,ActZoomIn,ActZoomOut,ActNames,ActWhistle,ActHUD,ActCursor,ActPause,
-    ActStats,ActFullscreen,ActRetry,ActConfirm,ActBack,ActGesture,ControlCount
+    ActStats,ActFullscreen,ActRetry,ActConfirm,ActBack,ActGesture,ActDrop,ControlCount
 };
 constexpr int mouseShot=501,wheelUp=502,wheelDown=503,mouseUse=504;
 // 低五位为 raylib 的按钮号，肩键作为组合键前缀。左摇杆四个方向保留模拟量。

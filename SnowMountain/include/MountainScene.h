@@ -3,6 +3,7 @@
 #include <vector>
 
 extern const Vector3 sun;
+Shader SceneryShader(const char* vertex,const char* fragment);
 
 // 联机云海只保存房间共用的天气参数和 GPU 资源。主视角与三脚架分别取景。
 struct CloudSea

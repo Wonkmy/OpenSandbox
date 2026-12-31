@@ -61,6 +61,8 @@
     <ClCompile Include="src\Biomes.cpp" />
     <ClCompile Include="src\Climb.cpp" />
     <ClCompile Include="src\Campfire.cpp" />
+    <ClCompile Include="src\FieldCamp.cpp" />
+    <ClCompile Include="src\FieldCampView.cpp" />
     <ClCompile Include="src\Rescue.cpp" />
     <ClCompile Include="src\Gestures.cpp" />
     <ClCompile Include="src\Summit.cpp" />
@@ -105,6 +107,7 @@
     <ClInclude Include="include\Biomes.h" />
     <ClInclude Include="include\Climb.h" />
     <ClInclude Include="include\Campfire.h" />
+    <ClInclude Include="include\FieldCamp.h" />
     <ClInclude Include="include\Rescue.h" />
     <ClInclude Include="include\Gestures.h" />
     <ClInclude Include="include\Summit.h" />
@@ -145,6 +148,19 @@
     <!-- 环境列表移至服务端。VS 的 C++ 项目项逐一列出，避免使用 ui_*.svg 产生加载警告。 -->
     <None Include="Data\ui_alps.svg" />
     <None Include="Data\cloud_volume.frag" />
+    <None Include="Data\refuge.vert" />
+    <None Include="Data\refuge.frag" />
+    <None Include="Data\refuge_ramp.glb" />
+    <None Include="Data\refuge_1_broken.glb" />
+    <None Include="Data\refuge_1_ready.glb" />
+    <None Include="Data\refuge_2_broken.glb" />
+    <None Include="Data\refuge_2_ready.glb" />
+    <None Include="Data\refuge_3_broken.glb" />
+    <None Include="Data\refuge_3_ready.glb" />
+    <None Include="Data\refuge_4_broken.glb" />
+    <None Include="Data\refuge_4_ready.glb" />
+    <None Include="Data\refuge_5_broken.glb" />
+    <None Include="Data\refuge_5_ready.glb" />
     <None Include="Data\cloud_resolve.frag" />
     <None Include="Data\ui_emblems.svg" />
     <None Include="Data\ui_gestures.svg" />

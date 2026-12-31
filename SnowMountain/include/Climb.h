@@ -19,7 +19,7 @@ inline constexpr float walkSpeed=2.18f,sprintSpeed=4.2f;
 
 enum ScreenState { Menu,Climbing,Backpack,Paused,Result,Markers,Entering,Journal,Encounter,TrialSign,RegionMap,SummitBoard };
 // 多人把添柴放在生火包旁边，背包物资下标保持原样。
-enum BarSlot { SlotFood,SlotDrink,SlotFire,SlotWood,SlotCoat,SlotLamp,SlotGuide,SlotMark,SlotTravel,SlotBag,SlotSignal,SlotCount };
+enum BarSlot { SlotFood,SlotDrink,SlotFire,SlotWood,SlotCoat,SlotLamp,SlotGuide,SlotMark,SlotTravel,SlotBag,SlotSignal,SlotPick,SlotCount };
 struct Climb
 {
     RescueControls aid;
@@ -39,6 +39,8 @@ struct Climb
     float pace=1,cost=0,recovery=0,cooling=0;
     float sprint=0;
     bool resting=false,warm=false;
+    bool sheltered=false,stoveWarm=false;
+    float blizzard=0;
     bool camping=false,returned=false;
     bool trial=false; // 单次试玩资格不写入存档。
     int jobsDone=0,jobGold=0;

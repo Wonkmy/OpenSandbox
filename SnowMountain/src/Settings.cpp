@@ -44,7 +44,7 @@ bool SaveSettings()
     const auto& s=settings;
     // std::ofstream file(SNOW_SAVE("settings.ini")); // 正式版设置独立于 Saves。
     std::ofstream file(settingsFile);
-    file<<"SnowMountain5\n"<<s.fullscreen<<' '<<s.resolution<<' '<<s.vsync<<' '<<s.fps<<' '<<s.brightness<<'\n'
+    file<<"SnowMountain6\n"<<s.fullscreen<<' '<<s.resolution<<' '<<s.vsync<<' '<<s.fps<<' '<<s.brightness<<'\n'
         <<s.render<<' '<<s.aa<<' '<<s.shadows<<' '<<s.particles<<' '<<s.grass<<'\n'
         <<s.master<<' '<<s.wind<<' '<<s.steps<<' '<<s.breath<<' '<<s.click<<'\n'
         <<s.sensitivity<<' '<<s.invert<<' '<<s.fov<<' '<<s.bob<<'\n'
@@ -66,7 +66,7 @@ void LoadSettings()
     std::ifstream file(settingsFile);
     GameSettings s;
     std::string version;
-    if (!(file>>version) || (version!="SnowMountain1" && version!="SnowMountain2" && version!="SnowMountain3" && version!="SnowMountain4" && version!="SnowMountain5")) { return; }
+    if (!(file>>version) || (version!="SnowMountain1" && version!="SnowMountain2" && version!="SnowMountain3" && version!="SnowMountain4" && version!="SnowMountain5" && version!="SnowMountain6")) { return; }
     file>>s.fullscreen>>s.resolution>>s.vsync>>s.fps>>s.brightness
         >>s.render>>s.aa>>s.shadows>>s.particles>>s.grass
         >>s.master>>s.wind>>s.steps>>s.breath>>s.click
@@ -74,7 +74,7 @@ void LoadSettings()
         >>s.hudScale>>s.map>>s.compass>>s.tips>>s.showFPS;
     // 旧版只继承移动、快跑和休息，物资启用新默认键。旧 E 冲突时换成空闲键。
     bool legacy=version=="SnowMountain1";
-    bool current=version=="SnowMountain3" || version=="SnowMountain4" || version=="SnowMountain5";
+    bool current=version=="SnowMountain3" || version=="SnowMountain4" || version=="SnowMountain5" || version=="SnowMountain6";
     if (current)
     {
         for (bool pad:{false,true})
@@ -100,16 +100,29 @@ void LoadSettings()
             // else { for (int i=0;i<ControlCount;++i) { if (!(file>>list[i])) { return; } } }
             else
             {
-                int count=version=="SnowMountain4"?ActGesture:ControlCount;
+                int count=version=="SnowMountain4"?ActGesture:version=="SnowMountain5"?ActDrop:ControlCount;
                 for (int i=0;i<count;++i) { if (!(file>>list[i])) { return; } }
             }
-            if (version!="SnowMountain5" && std::find(list,list+ActGesture,list[ActGesture])!=list+ActGesture)
+            if ((version=="SnowMountain3" || version=="SnowMountain4") && std::find(list,list+ActGesture,list[ActGesture])!=list+ActGesture)
             {
                 // 不覆盖玩家原有的 Z 或十字键上。
                 for (int key=pad?1:KEY_A;key<(pad?padLB+padRB:mouseShot);++key)
                 {
                     if (ValidBinding(ActGesture,key,pad) && std::find(list,list+ActGesture,key)==list+ActGesture)
                     { list[ActGesture]=key; break; }
+                }
+            }
+            if (version!="SnowMountain6")
+            {
+                auto freeKey=[&](int code){ return std::find(list,list+ActDrop,code)==list+ActDrop; };
+                // 仅迁移旧的默认哨键。已有自定义操作优先，新增功能改用空闲键。
+                if (!pad && list[ActWhistle]==KEY_Q && freeKey(KEY_V)) { list[ActWhistle]=KEY_V; }
+                if (!freeKey(list[ActDrop]))
+                {
+                    for (int code=pad?1:KEY_A;code<(pad?padLB+padRB:mouseShot);++code)
+                    {
+                        if (freeKey(code) && ValidBinding(ActDrop,code,pad)) { list[ActDrop]=code; break; }
+                    }
                 }
             }
             for (int i=0;i<ControlCount;++i)

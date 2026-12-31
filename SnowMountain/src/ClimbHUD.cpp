@@ -7,6 +7,7 @@
 #include "Settings.h"
 #include "Trial.h"
 #include "Whistle.h"
+#include "FieldCamp.h"
 #include "raymath.h"
 #include <algorithm>
 #include <cmath>
@@ -267,6 +268,21 @@ static void DrawTrailMap(float right,float top,float x,float z,Vector3 forward)
         Box(p.x-8,p.y-6,16,12,{159,73,45,255});
         Box(p.x-8,p.y-6,16,5,{232,147,99,255});
     }
+    // 只在附近的小地图显示庇护所，不在全山图标路线。
+    if (multiplayer) for (const auto& lodge:fieldCamp.lodges)
+    {
+        const auto& h=lodge.hut;
+        if (!h.placed) { continue; }
+        Vector2 p=project({h.x,h.y,h.z});
+        if (!outside(p))
+        {
+            Color tint=h.repair<100?gold:teal;
+            Box(p.x-9,p.y-6,18,15,ink);
+            DrawTriangle(UIPos(p.x-11,p.y-5),UIPos(p.x+11,p.y-5),UIPos(p.x,p.y-12),tint);
+            Box(p.x-5,p.y,10,3,tint);
+            Box(p.x-1.5f,p.y-3.5f,3,10,tint);
+        }
+    }
     if (mapCamp.y!=noGround)
     {
         Vector2 tent=project(mapCamp);
@@ -360,12 +376,22 @@ Vector2 RouteDirection(float x,float z)
 // 左上角状态卡保留旧版体力、体温和步速计算，只更换定位和底行信息。
 float DrawClimbVitals(float left,float top)
 {
-    float height=multiplayer?131.f:170.f;
+    // float height=multiplayer?131.f:170.f; // 多人也恢复体温条。
+    float height=170.f;
     float bottom=top+height;
     Tile(left,top,274,height);
-    if (multiplayer && run.warm && GetTime()<run.fireHintUntil)
+    if (multiplayer && run.sheltered)
+    {
+        Label(left+17,top+13,run.stoveWarm?TextFormat("炉火取暖   %.0f 秒   停步 +10 / 秒",ceilf(fieldCamp.lodges[fieldCamp.focus].seconds)):
+            "庇护所内   避风雪，炉火已熄灭",16,run.stoveWarm?gold:teal);
+    }
+    else if (multiplayer && run.warm && GetTime()<run.fireHintUntil)
     {
         Label(left+17,top+13,"共享篝火   停步恢复 +8 / 秒",17,gold);
+    }
+    else if (multiplayer && run.blizzard>.5f && !run.warm && run.temp>32.f)
+    {
+        Label(left+17,top+13,run.coatOn?"暴风雪   保暖衣减缓失温":"暴风雪   体温快速下降",17,gold);
     }
     else if (run.resting || (run.recovery>0 && run.energy<100))
     {
@@ -379,7 +405,7 @@ float DrawClimbVitals(float left,float top)
         Label(left+17,top+13,TextFormat("%s %.0f%%    体力 -%.2f / 米",run.sprint>0?"快跑":"步速",speed*100,run.cost),
             17,run.pace<.75f?gold:paper);
     }
-    for (int i=0;i<(multiplayer?1:2);i++)
+    for (int i=0;i<2;i++)
     {
         float y=top+48+39*i;
         float t=i?Clamp((run.temp-32)/5,0,1):run.energy/100;
@@ -439,7 +465,8 @@ static void DrawActionBar(float bottom,bool locked)
         {ActTravel,Emblem::Travel,"传送",teal,true,false},
         {ActBag,Emblem::Bag,"背包",gold,true,false},
         multiplayer?Slot{ActWhistle,Emblem::Whistle,"吹哨",gold,!run.falling,false}:
-                    Slot{ActRest,Emblem::Rest,run.resting?"继续攀登":"原地休息",gold,!run.falling,run.resting}
+                    Slot{ActRest,Emblem::Rest,run.resting?"继续攀登":"原地休息",gold,!run.falling,run.resting},
+        {-1,Emblem::Pick,"镐子",gold,!run.falling,RepairTargeted()}
     };
     // 原 slots[i] 与物资一一对应。添柴和生火共用第 3 种物资，保暖衣顺延一格。
     for (int i=0;i<4;++i) { slots[i==3?SlotCoat:i].available=run.items[i]>0 && run.equipped[i]; }
@@ -447,7 +474,7 @@ static void DrawActionBar(float bottom,bool locked)
     constexpr int count=int(sizeof(slots)/sizeof(slots[0]));
     static_assert(count==SlotCount);
     constexpr float width=72,height=76,gap=6,groupGap=10;
-    int shown=multiplayer?count:count-1;
+    int shown=multiplayer?count:count-2;
     float start=640-(shown*width+(shown-1)*gap+groupGap)*.5f;
     float y=bottom-height;
     float pos[count]{};
@@ -455,7 +482,7 @@ static void DrawActionBar(float bottom,bool locked)
     // 分批画底图、图标和文字，避免每格反复切换图集。
     for (int i=0;i<count;++i)
     {
-        if (!multiplayer && i==SlotWood) { continue; }
+        if (!multiplayer && (i==SlotWood || i==SlotPick)) { continue; }
         int column=i-(!multiplayer && i>SlotWood);
         float x=pos[i]=start+column*(width+gap)+(i>SlotCoat?groupGap:0);
         auto& slot=slots[i];
@@ -467,17 +494,19 @@ static void DrawActionBar(float bottom,bool locked)
     }
     for (int i=0;i<count;++i)
     {
+        if (!multiplayer && i==SlotPick) { continue; }
         if (i==SlotWood)
         {
             if (multiplayer) { DrawWoodIcon(pos[i]+14,y+18,slots[i].tint); }
             continue;
         }
-        float size=i<SlotMark?44.f:40.f;
-        DrawEmblem(slots[i].icon,pos[i]+(width-size)*.5f,y+(i<SlotMark?19:27),size,slots[i].tint);
+        bool large=i<SlotMark || i==SlotPick;
+        float size=large?44.f:40.f;
+        DrawEmblem(slots[i].icon,pos[i]+(width-size)*.5f,y+(large?19:27),size,slots[i].tint);
     }
     for (int i=0;i<count;++i)
     {
-        if (!multiplayer && i==SlotWood) { continue; }
+        if (!multiplayer && (i==SlotWood || i==SlotPick)) { continue; }
         const auto& slot=slots[i];
         float x=pos[i];
         if (slot.action>=0)
@@ -536,12 +565,20 @@ static void DrawActionBar(float bottom,bool locked)
     else if (!current.available && selected<SlotMark) { state="未携带"; }
     else if (selected==SlotCoat) { state=run.coatOn?"已穿":"未穿"; }
     else if (selected==SlotLamp || selected==SlotGuide) { state=current.active?"开":"关"; }
+    if (selected==SlotPick) { state="修理庇护所"; }
+    if (multiplayer && run.sheltered && current.available && (selected==SlotFire || selected==SlotWood))
+    { state=StoveTargeted()?"炉火 +45 秒":"瞄准炉子"; }
     const char* tip=*state?TextFormat("%s  %s",current.name,state):current.name;
+    int transferable=TransferItem(selected);
+    if (multiplayer && transferable>=0 && run.items[transferable])
+    {
+        tip=TextFormat("%s   %s 丢出",tip,Shortcut(ActDrop));
+    }
     const char* use=Shortcut(ActUseSlot);
     float center=pos[selected]+width*.5f;
     float chip=MeasureTextEx(uiFont,use,15,1).x+12;
     float w=MeasureTextEx(uiFont,tip,18,1).x+chip+31;
-    float left=center-w*.5f;
+    float left=Clamp(center-w*.5f,8.f,1272.f-w);
     Tile(left,y-47,w,36);
     Box(left+9,y-40,chip,22,gold);
     CenterText(left+9+chip*.5f,y-37,use,15,ink);
@@ -760,7 +797,7 @@ void DrawClimbHUD(float z,float x,Vector3 forward,int weatherIcon,const char* sk
     // else if (multiplayer && run.warm) { tip=TextFormat("火堆附近恢复加快  %.0f 秒",ceilf(run.fuel)); }
     // 联机剩余时间跟随实际火堆，底部不再常驻一整行提示。
     else if (!multiplayer && run.warm) { tip=TextFormat("体温恢复   火堆取暖  %.0f 秒",ceilf(run.fuel)); }
-    else if (run.temp<34) { tip="体温过低   喝热饮或生火取暖"; }
+    else if (run.temp<34 && !run.stoveWarm) { tip=run.sheltered?"体温过低   请点燃炉火":"体温过低   喝热饮或生火取暖"; }
     else if (run.energy<22 && !run.resting) { tip=multiplayer?"体力不足   停下恢复或补充能量":"体力不足   休息或吃能量棒"; }
     // else if (z<=WorldZ(-106)+3 && fabsf(x-Trail(WorldZ(-106)))>=2.8f) { tip="靠近橙色峰旗完成登顶"; }
     if (run.falling) { tip="正在滑落！"; }

@@ -25,7 +25,9 @@ namespace snow::net
 // static constexpr std::uint8_t version=14; // v15 新增同伴救援、求救哨和重连时的救援快照。
 // static constexpr std::uint8_t version=15; // v16 同房手势按事件可靠传送，不增加移动包大小。
 // static constexpr std::uint8_t version=16; // v17 名单附登顶用时，新增峰顶合影。
-static constexpr std::uint8_t version=17;
+// static constexpr std::uint8_t version=17; // v18 加入房内物资、庇护所和炉火快照。
+// static constexpr std::uint8_t version=18; // v19 服务端从候选地基抽取一到两座庇护所。
+static constexpr std::uint8_t version=19;
 
 #if 0 // 原版逐条转发浮点坐标，六人同行时每个样本都需要独立的协议头。
 // 普通移动包 39 字节，三脚架只附加位置和朝向共 20 字节。
@@ -323,6 +325,29 @@ Bytes Encode(const Message& msg)
         data.push_back(static_cast<std::uint8_t>(text.size()));
         data.insert(data.end(),text.begin(),text.end());
     };
+    auto putInventory=[&](){ data.insert(data.end(),msg.inventory.begin(),msg.inventory.end()); };
+    auto putPoint=[&](const auto& p)
+    {
+        for (float v:{p.x,p.y,p.z}) { putId(std::bit_cast<std::uint32_t>(v)); }
+    };
+    auto putShelter=[&]()
+    {
+        for (const auto& h:msg.huts)
+        {
+            data.push_back(h.placed);
+            if (!h.placed) { continue; }
+            putPoint(h);
+            putId(h.endMs);
+            data.push_back(h.repair);
+        }
+    };
+    auto putItem=[&](const GroundItem& p)
+    {
+        putPoint(p);
+        putId(p.id);
+        putId(p.ms);
+        data.push_back(p.item);
+    };
     auto putFires=[&]()
     {
         putId(msg.fireUses);
@@ -391,6 +416,37 @@ Bytes Encode(const Message& msg)
         data.push_back(msg.room);
         putRescues();
         break;
+    case Op::Supply:
+    case Op::Supplied:
+        data.push_back(msg.mountain);
+        data.push_back(msg.room);
+        data.push_back(static_cast<std::uint8_t>(msg.supply.action));
+        if (msg.op==Op::Supply && msg.supply.action==Supply::Site)
+        {
+            if (msg.sites.empty() || msg.sites.size()>maxSites) { return {}; }
+            data.push_back(static_cast<std::uint8_t>(msg.sites.size()));
+            for (const auto& site:msg.sites) { putPoint(site); data.push_back(site.low); }
+            break;
+        }
+        putItem(msg.supply.point);
+        if (msg.op==Op::Supply && msg.supply.action==Supply::Drop)
+        {
+            putId(std::bit_cast<std::uint32_t>(msg.supply.point.groundY));
+        }
+        if (msg.op==Op::Supplied)
+        {
+            putId(msg.self);
+            data.push_back(static_cast<std::uint8_t>(msg.supply.error));
+            putInventory();
+            // 只有修理和添柴带建筑状态，丢物资不增加额外流量。
+            if (msg.supply.action==Supply::Repair || msg.supply.action==Supply::Fuel) { putShelter(); }
+            if (msg.supply.action==Supply::Drop && msg.supply.error==SupplyError::None)
+            {
+                const auto& p=msg.supply.point;
+                for (float v:{p.fromX,p.fromY,p.fromZ}) { putId(std::bit_cast<std::uint32_t>(v)); }
+            }
+        }
+        break;
     case Op::TendFire:
         data.push_back(msg.mountain);
         data.push_back(msg.room);
@@ -405,6 +461,7 @@ Bytes Encode(const Message& msg)
         data.push_back(msg.room);
         putId(msg.self);
         data.push_back(static_cast<std::uint8_t>(msg.fireError));
+        putInventory();
         putFires();
         break;
     case Op::Summit:
@@ -456,6 +513,7 @@ Bytes Encode(const Message& msg)
         data.push_back(msg.mountain);
         data.push_back(msg.room);
         putLook(msg.look);
+        putInventory();
         data.insert(data.end(),msg.name.begin(),msg.name.end());
         break;
     case Op::World:
@@ -473,6 +531,10 @@ Bytes Encode(const Message& msg)
         for (auto part:msg.ticket) { putId(part); }
         putFires();
         putRescues();
+        putInventory();
+        putShelter();
+        data.push_back(static_cast<std::uint8_t>(msg.drops.size()));
+        for (const auto& p:msg.drops) { putItem(p); }
         for (const auto& member:msg.members)
         {
             putId(member.id);
@@ -534,6 +596,38 @@ bool Decode(const Bytes& data,Message& msg)
             if (!std::isfinite(*v) || std::abs(*v)>100000.f) { return false; }
         }
         return true;
+    };
+    auto readInventory=[&]()
+    {
+        if (pos+itemLimit.size()>data.size()) { return false; }
+        for (unsigned i=0;i<itemLimit.size();++i)
+        {
+            msg.inventory[i]=data[pos++];
+            if (msg.inventory[i]>itemLimit[i]) { return false; }
+        }
+        return true;
+    };
+    auto readShelter=[&]()
+    {
+        for (auto& h:msg.huts)
+        {
+            if (pos>=data.size() || data[pos]>1) { return false; }
+            h.placed=data[pos++]!=0;
+            if (!h.placed) { continue; }
+            if (pos+17>data.size() || !readPosition(h)) { return false; }
+            h.endMs=getId();
+            h.repair=data[pos++];
+            if (h.repair>100) { return false; }
+        }
+        return true;
+    };
+    auto readItem=[&](GroundItem& p)
+    {
+        if (pos+21>data.size() || !readPosition(p)) { return false; }
+        p.id=getId();
+        p.ms=getId();
+        p.item=data[pos++];
+        return p.item<itemLimit.size();
     };
     auto readRescues=[&]()
     {
@@ -622,6 +716,45 @@ bool Decode(const Bytes& data,Message& msg)
         msg.mountain=data[5];
         msg.room=data[6];
         return readRescues() && pos==data.size();
+    case Op::Supply:
+    case Op::Supplied:
+        if (data.size()<8 || data[5]>=mountainCount || data[6]==lobby) { return false; }
+        msg.mountain=data[5];
+        msg.room=data[6];
+        msg.supply.action=static_cast<Supply>(data[pos++]);
+        if (msg.op==Op::Supply && msg.supply.action==Supply::Site)
+        {
+            if (pos>=data.size() || !data[pos] || data[pos]>maxSites) { return false; }
+            msg.sites.resize(data[pos++]);
+            for (auto& site:msg.sites)
+            {
+                if (pos+13>data.size() || !readPosition(site) || data[pos]>1) { return false; }
+                site.low=data[pos++]!=0;
+            }
+            return pos==data.size();
+        }
+        if (msg.supply.action>Supply::Consume || !readItem(msg.supply.point)) { return false; }
+        if (msg.op==Op::Supply && msg.supply.action==Supply::Drop)
+        {
+            if (pos+4>data.size()) { return false; }
+            msg.supply.point.groundY=std::bit_cast<float>(getId());
+            if (!std::isfinite(msg.supply.point.groundY)) { return false; }
+        }
+        if (msg.op==Op::Supply) { return pos==data.size(); }
+        if (pos+5>data.size()) { return false; }
+        msg.self=getId();
+        msg.supply.error=static_cast<SupplyError>(data[pos++]);
+        if (!msg.self || msg.supply.error>SupplyError::Finished || !readInventory()) { return false; }
+        if ((msg.supply.action==Supply::Repair || msg.supply.action==Supply::Fuel) && !readShelter()) { return false; }
+        if (msg.supply.action==Supply::Drop && msg.supply.error==SupplyError::None)
+        {
+            GroundItem from;
+            if (pos+12>data.size() || !readPosition(from)) { return false; }
+            auto& p=msg.supply.point;
+            p.fromX=from.x; p.fromY=from.y; p.fromZ=from.z;
+            p.airborne=true;
+        }
+        return pos==data.size();
     case Op::TendFire:
         if (data.size()<11 || data[5]>=mountainCount || data[6]==lobby) { return false; }
         msg.mountain=data[5];
@@ -634,7 +767,7 @@ bool Decode(const Bytes& data,Message& msg)
         msg.room=data[6];
         msg.self=getId();
         msg.fireError=static_cast<FireError>(data[pos++]);
-        return msg.self && msg.fireError<=FireError::Range && readFires() && pos==data.size();
+        return msg.self && msg.fireError<=FireError::Range && readInventory() && readFires() && pos==data.size();
     case Op::Summit:
         if (data.size()<20 || data.size()>20+printChunk || data[5]>=mountainCount || data[6]==lobby) { return false; }
         msg.mountain=data[5];
@@ -704,11 +837,14 @@ bool Decode(const Bytes& data,Message& msg)
         return msg.self && msg.ticket!=ResumeTicket{};
     case Op::Join:
         // 旧布局 msg.room=data[4]，昵称从第 5 字节偏移开始。
-        if (data.size()<15 || data.size()>15+48 || !readLook(7,msg.look)) { return false; }
+        if (data.size()<21 || data.size()>21+48 || !readLook(7,msg.look)) { return false; }
         msg.mountain=data[5];
         msg.room=data[6];
         // v5 在昵称前放款式和色号，v8 新增一个服号字节。
-        msg.name.assign(data.begin()+15,data.end());
+        // msg.name.assign(data.begin()+15,data.end()); // v18 在外观之后带上出发物资。
+        pos=15;
+        if (!readInventory()) { return false; }
+        msg.name.assign(data.begin()+pos,data.end());
         return true; // 具体房间号和昵称由服务器判断，便于返回拒绝原因。
     case Op::Leave: return data.size()==5;
     case Op::Rejected:
@@ -738,6 +874,9 @@ bool Decode(const Bytes& data,Message& msg)
     msg.self=getId();
     for (auto& part:msg.ticket) { part=getId(); }
     if (!msg.self || msg.ticket==ResumeTicket{} || !readFires() || !readRescues()) { return false; }
+    if (!readInventory() || !readShelter() || pos>=data.size() || data[pos]>maxDrops) { return false; }
+    msg.drops.resize(data[pos++]);
+    for (auto& p:msg.drops) { if (!readItem(p) || !p.id) { return false; } }
     bool foundSelf=false;
     while (pos<data.size())
     {

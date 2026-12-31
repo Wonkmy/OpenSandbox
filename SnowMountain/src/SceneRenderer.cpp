@@ -1,6 +1,7 @@
 #include "SceneRenderer.h"
 #include "BaseShop.h"
 #include "Campfire.h"
+#include "FieldCamp.h"
 #include "Climb.h"
 #include "ClimbHUD.h"
 #include "ClimbSession.h"
@@ -174,12 +175,15 @@ static int DrawSceneView(const ClimbSession& play,Camera3D view,float dt,Vector3
         // 一个 9 边火盆和九个 7 边火苗，每边对应两个侧面和上下盖。
         triangles+=4*(9+9*7);
     }
+    // 先写入同伴深度，再绘制庇护所和半透明物资，避免身后的队友盖住物资。
+    if (multiplayer) { DrawFieldCamp(play,view,beam,triangles,vertices,meshCount); }
     // 先取得山体、同伴和篝火的深度，合成云层后再画镜头附近的雨雪。
     if (multiplayer) { play.world.clouds.Draw(view.position,play.skySun,play.daylightFactor,landscapeBatch.vao); }
     DrawWilderness(play,view,triangles,!fromTripod);
     // 背包或菜单只暂停本人的移动，房间风雪仍继续飘动。
     float snowDt=multiplayer?fminf(GetFrameTime(),.05f):dt;
-    int snowQuads=Snowfall(view,world.flake,play.weather.x,fromTripod?0.f:snowDt,play.wind,play.weather.z,play.snowAmount,play.daylightFactor,triangles,fromTripod);
+    int snowQuads=multiplayer && UnderRoof(view.position)?0:
+        Snowfall(view,world.flake,play.weather.x,fromTripod?0.f:snowDt,play.wind,play.weather.z,play.snowAmount,play.daylightFactor,triangles,fromTripod);
     // triangles+=2*snowQuads; // 总面数按筛选前雪粒计，实际提交在 GL 调用中统计。
     EndMode3D();
     return snowQuads;
@@ -519,6 +523,7 @@ static ClimbAction DrawClimbOverlay(ClimbSession& play,float dt,bool showGroundG
         if (!trip.camera && play.cameraLift<.45f)
         {
             if (multiplayer && play.hud && screen==Climbing) { DrawCampfireHUD(play); }
+            if (multiplayer && play.hud && screen==Climbing) { DrawFieldCampHUD(play); }
             DrawClimbHUD(play.z,play.x,play.flat,weatherIcon,skyName,play.manual<0,play.locked,play.hud);
         }
         if (screen==Climbing && (trip.camera || play.cameraLift<.45f)) { DrawFieldHUD(play.hud,play.cameraLift>0,play.x,play.z); }

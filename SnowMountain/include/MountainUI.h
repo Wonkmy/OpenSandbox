@@ -29,7 +29,7 @@ void DrawMargin(Banner art,float x,float y,float w,float h,float opacity);
 // 仅用于出发前的二维界面。色块、边框和按钮取自同一张手绘九宫格图。
 enum class Ink { Panel, Brush, Frame, Line };
 enum class Emblem { Snack, Drink, Tinder, Jacket, Compass, Lamp, Bag, Peak,
-                    Settings, Journal, Photo, Lock, Party, Flag, Summit, Crest, Leave, Travel, Whistle, Rest };
+                    Settings, Journal, Photo, Lock, Party, Flag, Summit, Crest, Leave, Travel, Whistle, Rest, Pick };
 inline constexpr Color ivory={250,241,217,255},apricot={255,172,103,255},sage={163,211,193,255};
 extern bool frontMenu;
 void PrepareMenuImages();
@@ -38,6 +38,7 @@ void ReleaseLoadingPrint();
 void DrawMenuBackdrop();
 void DrawInk(Ink layer,float x,float y,float w,float h,Color color);
 void DrawEmblem(Emblem icon,float x,float y,float size,Color color=ivory);
+Texture2D EmblemAtlas();
 bool MenuLink(float x,float y,float w,const char* text,Emblem icon);
 void DrawPrint(int id,Rectangle dest,Color color=WHITE);
 void DrawLoadingPrint(int id,const char* name,int percent,bool startup);

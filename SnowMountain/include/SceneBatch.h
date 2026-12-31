@@ -20,6 +20,7 @@ struct LandscapeBuffers
 
 void IndexObstacles(bool useSavedHeight=false);
 bool CanWalk(float x,float z,float feet=1e30f);
+bool ClearFootprint(float x,float z,float w,float d);
 bool ClearSight(Vector3 eye,Vector3 target);
 void ReleaseLandscape();
 void PrepareLandscape(std::vector<Mesh>& meshes,const std::vector<int>& kinds,LandscapeBuffers& buffers);

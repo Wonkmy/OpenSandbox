@@ -61,6 +61,9 @@ private:
         std::chrono::steady_clock::time_point nextGesture{};
         std::uint32_t fireUses=0;
         std::chrono::steady_clock::time_point nextFire{};
+        Inventory inventory{};
+        Inventory retryKit{};
+        std::chrono::steady_clock::time_point nextSupply{};
         bool connected=false;
         bool resumed=false;
         unsigned requests=0,updates=0,photoParts=0;
@@ -75,6 +78,8 @@ private:
         std::chrono::steady_clock::time_point nextWhistle{};
         std::uint32_t fireUses=0;
         std::chrono::steady_clock::time_point nextGesture{};
+        Inventory inventory{};
+        Inventory retryKit{};
     };
     struct SummitPhoto
     {
@@ -97,6 +102,12 @@ private:
         SummitPhoto photo;
         std::vector<Campfire> fires;
         std::uint32_t nextFireId=1;
+        Shelters huts{};
+        std::vector<ShelterSite> sites;
+        bool allReached=false,moveHuts=false;
+        std::uint32_t checkHutsMs=0;
+        std::vector<GroundItem> drops;
+        std::uint32_t nextDropId=1;
         std::uint32_t nextHazard=13000,lastSync=0;
 
         std::uint32_t ElapsedMs() const;
@@ -128,6 +139,9 @@ private:
     Bytes Occupancy(std::uint8_t id) const;
     void Handle(Peer peer,const Bytes& data,bool realtime);
     void TendFire(Peer peer,const Campfire& target);
+    void HandleSupply(Peer peer,SupplyEvent event);
+    void PlaceShelters(Realm& realm,Room& room);
+    void UpdateShelters(Realm& realm,Room& room,std::uint32_t ms);
     void AssistPlayer(Peer peer,const Message& request);
     void CancelHelp(Room& room,std::uint32_t helper);
     bool CanHelp(const Session& helper,const Rescue& r,std::uint32_t ms) const;

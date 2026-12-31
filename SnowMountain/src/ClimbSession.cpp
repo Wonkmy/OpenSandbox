@@ -4,6 +4,7 @@
 #include "Biomes.h"
 #include "Climb.h"
 #include "Campfire.h"
+#include "FieldCamp.h"
 #include "SnowNet/RoomClient.h"
 #include "Expedition.h"
 #include "Gestures.h"
@@ -32,6 +33,7 @@ void ClimbSession::Start(int choice)
     if (choice<0 || choice>=5) { return; }
     bool trial=!MountainUnlocked(choice);
     if (trial && (!confirmed || screen!=Menu || coins<trialAreas[choice].price)) { return; }
+    const bool retry=multiplayer && screen==Result;
     bool loaded=multiplayer?LoadOnlineMountain(world,choice):world.Load(choice);
     if (!loaded)
     {
@@ -53,7 +55,7 @@ void ClimbSession::Start(int choice)
     run=Climb{};
     if (multiplayer) { StartSummit(); }
     camera.up={0,1,0};
-    if (multiplayer && OnlineClient().RescueOf(OnlineClient().Self()))
+    if (multiplayer && (retry || OnlineClient().RescueOf(OnlineClient().Self())))
     {
         OnlineClient().SendAssist(snow::net::Assist::Restart,OnlineClient().Self());
     }
@@ -141,6 +143,7 @@ void ClimbSession::Start(int choice)
     baseElevation=run.footY;
     if (multiplayer)
     {
+        StartFieldCamp();
         // 以原营地为海拔基准。后加入的队友错开站位，避开水面、树石与悬崖。
         int slot=OnlineSpawnSlot();
         for (int i=0;slot>0 && i<8;i++)
@@ -477,6 +480,8 @@ void ClimbSession::UpdateWeather(float dt)
     float skyTime=multiplayer?cycle:time;
     float gust=.86f+.1f*sinf(skyTime*1.54f)+.04f*sinf(skyTime*3.81f);
     wind=climate.z*gust;
+    // 雪线以下的阵雨不套用暴雪惩罚，山顶持续大风时也按实际风雪降温。
+    if (multiplayer) { run.blizzard=snowAmount*fmaxf(Smooth(.24f,.97f,front.z),Smooth(.52f,.85f,wind)); }
     weather={skyTime,climate.x,climate.y,wind*snowAmount};
     skySun=sun*sinf(phase)+Vector3{-.43f,0,.62f}*(cosf(phase)/hypotf(.43f,.62f));
     // 原先只在攀登时计算气温；多人切窗口、读图时也显示当前环境。
@@ -501,6 +506,7 @@ static void StepOnTerrain(float& x,float& z,float dx,float dz)
         run.drop=6;
         return;
     }
+    if (multiplayer) { ground=ShelterFloor(tx,tz,ground); }
     if (ground-run.footY>1.65f*distance+.0001f || !CanWalk(tx,tz,ground)) { return; }
     if (ground<run.footY-.36f)
     {
@@ -635,7 +641,7 @@ void ClimbSession::UpdateFootstepsAndCamera(float dt,float moved)
     }
     float move=Clamp(moved/fmaxf(.001f,dt*2),0,1);
     walking.store(move);
-    windLevel.store(screen==Paused?.035f:.115f+.68f*wind+.08f*climate.x);
+    windLevel.store(screen==Paused?.035f:(.115f+.68f*wind+.08f*climate.x)*(run.sheltered?.24f:1.f));
     auto brook=WaterAt(z);
     float bankDistance=fabsf(x-brook.x)-brook.width;
     // 静水比急流更安静，山崖上方按垂直距离衰减。
@@ -689,7 +695,7 @@ float ClimbSession::Update()
     // 已主动离房，保留结束时的景色，不再从空房间读取天气。
     if (multiplayer && screen==Result && run.summitMs) { return 0; }
     float dt=fminf(GetFrameTime(),.05f);
-    if (multiplayer) { UpdateCampfires(*this); }
+    if (multiplayer) { UpdateCampfires(*this); UpdateFieldCamp(*this); }
     if (multiplayer && UpdateSummit(*this))
     {
         // 传送及同步曝光只锁定操作，房间网络与天气继续推进。
@@ -745,11 +751,13 @@ float ClimbSession::Update()
         run.wheelRemainder-=steps;
         // 单人滚轮跨过添柴格，正反向循环和手柄共用相同的显示顺序。
         // run.selectedSlot=(run.selectedSlot+steps%SlotCount+SlotCount)%SlotCount;
-        int count=multiplayer?SlotCount:SlotCount-1;
+        // int count=multiplayer?SlotCount:SlotCount-1; // 单人还需跳过末尾的镐子。
+        int count=multiplayer?SlotCount:SlotCount-2;
         int slot=run.selectedSlot-(!multiplayer && run.selectedSlot>SlotWood);
         slot=(slot+steps%count+count)%count;
         run.selectedSlot=slot+(!multiplayer && slot>=SlotWood);
         if (Pressed(ActUseSlot)) { run.usedSlot=run.selectedSlot; }
+        if (multiplayer && Pressed(ActDrop)) { run.usedSlot=-1; }
     }
     else { run.wheelRemainder=0; }
     if (!selecting) { HandleScreens(); }
@@ -758,7 +766,7 @@ float ClimbSession::Update()
     time+=dt;
     if (!selecting) { HandleControls(); }
     UpdateWeather(dt);
-    // 之前多人跳过灾害。现在同步事件，个人的体温和负重规则仍只在单机执行。
+    // 多人同步灾害发生时间，室内遮蔽和体温由本地角色所在位置决定。
     // if (!multiplayer) { UpdateHazard(*this,dt); }
     UpdateHazard(*this,dt);
     driftTime+=dt*wind;
@@ -774,7 +782,11 @@ float ClimbSession::Update()
         mapStillTime=(run.falling || moved>0)?0.f:fminf(1.f,mapStillTime+dt);
     }
     UpdateFootstepsAndCamera(dt,moved);
-    if (multiplayer && screen==Climbing && !run.aid.down) { AimCampfire(*this); }
+    if (multiplayer && screen==Climbing && !run.aid.down)
+    {
+        AimFieldCamp(*this,!selecting);
+        AimCampfire(*this);
+    }
     return dt;
 }
 

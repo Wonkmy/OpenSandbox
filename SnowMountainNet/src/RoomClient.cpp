@@ -27,6 +27,12 @@ void RoomClient::ClearRoom()
     ClearGestures();
     rescues.clear();
     fires.clear();
+    inventory={};
+    drops.clear();
+    supplies.clear();
+    huts={};
+    nextSupply={};
+    supplyPending=false;
     fireUses=0;
     firePending=false;
     nextFire={};
@@ -168,7 +174,7 @@ Counts RoomClient::Population() const
     return counts;
 }
 
-bool RoomClient::Join(int targetMountain,int targetRoom,std::string_view nickname,const Appearance& look)
+bool RoomClient::Join(int targetMountain,int targetRoom,std::string_view nickname,const Appearance& look,const int* pack)
 {
     if (state!=State::Lobby) { return false; }
     // 旧版仅检查 target<roomCount。现在按所选山脉实际下发的数量检查房号。
@@ -184,6 +190,13 @@ bool RoomClient::Join(int targetMountain,int targetRoom,std::string_view nicknam
     msg.room=static_cast<std::uint8_t>(targetRoom);
     msg.name=nickname;
     msg.look=look;
+    if (pack)
+    {
+        for (unsigned i=0;i<itemLimit.size();++i)
+        {
+            msg.inventory[i]=static_cast<std::uint8_t>(std::clamp(pack[i],0,int(itemLimit[i])));
+        }
+    }
     if (!network.Send(0,Encode(msg))) { return Fail("进房申请发送失败"); }
     mountain=msg.mountain;
     room=msg.room;
@@ -357,10 +370,44 @@ bool RoomClient::SendAssist(Assist action,std::uint32_t id)
     return true;
 }
 
+void RoomClient::SendSites(const std::vector<ShelterSite>& sites)
+{
+    if (state!=State::InRoom || huts[0].placed || sites.empty()) { return; }
+    Message msg{Op::Supply,realm};
+    msg.mountain=mountain;
+    msg.room=room;
+    msg.sites=sites;
+    if (network.Send(0,Encode(msg))) { network.Flush(); }
+}
+
+bool RoomClient::SendSupply(Supply action,GroundItem point)
+{
+    auto now=std::chrono::steady_clock::now();
+    if (state!=State::InRoom || supplyPending || firePending || now<nextSupply) { return false; }
+    Message msg{Op::Supply,realm};
+    msg.mountain=mountain;
+    msg.room=room;
+    msg.supply={action,point};
+    if (!network.Send(0,Encode(msg))) { return false; }
+    // 选址只在进山时上报，多个客户端同时上报仍只使用第一份地基。
+    if (action!=Supply::Site)
+    {
+        supplyPending=true;
+        nextSupply=now+std::chrono::milliseconds(action==Supply::Repair?560:250);
+    }
+    network.Flush();
+    return true;
+}
+
+std::vector<SupplyEvent> RoomClient::TakeSupplies()
+{
+    return std::exchange(supplies,{});
+}
+
 bool RoomClient::TendFire(const Campfire& target)
 {
     auto now=std::chrono::steady_clock::now();
-    if (state!=State::InRoom || firePending || now<nextFire) { return false; }
+    if (state!=State::InRoom || supplyPending || firePending || now<nextFire) { return false; }
     Message msg{Op::TendFire,realm};
     msg.mountain=mountain;
     msg.room=room;
@@ -503,6 +550,37 @@ bool RoomClient::Receive(const Bytes& bytes)
         if (state==State::InRoom && msg.mountain==mountain && msg.room==room) { rescues=std::move(msg.rescues); }
         return true;
     }
+    if (msg.op==Op::Supplied)
+    {
+        if (state!=State::InRoom || msg.mountain!=mountain || msg.room!=room) { return true; }
+        const auto& event=msg.supply;
+        inventory=msg.inventory;
+        if (event.action==Supply::Repair || event.action==Supply::Fuel) { huts=msg.huts; }
+        if (event.error==SupplyError::None)
+        {
+            const auto& p=event.point;
+            if (event.action==Supply::Drop)
+            {
+                std::erase_if(drops,[&](const GroundItem& d){ return p.ms-d.ms>=dropLifeMs; });
+                drops.push_back(p);
+            }
+            if (event.action==Supply::Take)
+            {
+                std::erase_if(drops,[&](const GroundItem& d){ return p.id==d.id; });
+            }
+        }
+        if (msg.self==self && event.action!=Supply::Site)
+        {
+            supplyPending=false;
+            supplies.push_back(event);
+        }
+        else if (event.action==Supply::Repair && event.error==SupplyError::None)
+        {
+            // 同伴敲击的木屑在各端生成，不额外同步粒子。
+            supplies.push_back(event);
+        }
+        return true;
+    }
     if (msg.op==Op::Fires)
     {
         if (state!=State::InRoom || msg.mountain!=mountain || msg.room!=room) { return true; }
@@ -510,6 +588,7 @@ bool RoomClient::Receive(const Bytes& bytes)
         if (msg.self==self)
         {
             firePending=false;
+            inventory=msg.inventory;
             fireUses=msg.fireUses;
             fireError=msg.fireError;
         }
@@ -558,6 +637,10 @@ bool RoomClient::Receive(const Bytes& bytes)
     // 读图及重连直接使用名单中的现状，玩家进退房更新名单时仍等待本人的操作回执。
     rescues=std::move(msg.rescues);
     fires=std::move(msg.fires);
+    inventory=msg.inventory;
+    huts=msg.huts;
+    drops=std::move(msg.drops);
+    if (state!=State::InRoom) { supplyPending=false; }
     fireUses=msg.fireUses;
     if (state!=State::InRoom) { firePending=false; fireError=FireError::None; }
     self=msg.self;

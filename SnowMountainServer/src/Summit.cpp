@@ -66,6 +66,8 @@ void RoomServer::HandlePeak(Peer peer,const Message& msg)
         // 地形和触旗判定由客户端负责，服务端只接受本次入房的第一份个人成绩。
         if (m.summitMs || !e.ms || s.rescue.state==Condition::Down || s.rescue.state==Condition::Failed) { return; }
         m.summitMs=e.ms;
+        room.checkHutsMs=0;
+        UpdateShelters(realm,room,ms);
         room.changed=realm.refreshLobby=true;
         PeakMessage(room,{Peak::Reached,0,m.id,ms});
         return;

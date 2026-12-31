@@ -64,6 +64,10 @@ void LoadMountainFont()
     {
         if (ch && std::find(chars.begin(),chars.end(),int(ch))==chars.end()) { chars.push_back(int(ch)); ++n; }
     }
+    for (char32_t ch:U"丢扔出物资拾取捡起地面已被他人拿走背包数量上限没有可转让装备工具无法操作空地换个位置再试稍后放满镐子长按瞄准修理度庇护所木屋开放进门室内挡风避雪暴低温失温减缓恢复炉火燃料添加点燃熄灭秒供暖取暖共享全员靠近正前方完成朝向补充体力热饮消耗生火包交互加速下降会请并重达仅能剩余携带或已经修好登顶换址")
+    {
+        if (ch && std::find(chars.begin(),chars.end(),int(ch))==chars.end()) { chars.push_back(int(ch)); }
+    }
     for (int c=32;c<=126;c++) { chars.push_back(c); }
     // raylib 逐字线性查找，先放罗盘和调试面板频繁使用的数字及英文。
     std::rotate(chars.begin(),chars.begin()+n,chars.end());
@@ -80,7 +84,8 @@ void LoadMountainFont()
     if (glyph<0 || glyph>=uiFont.glyphCount || uiFont.glyphs[glyph].value!=U'柄' || !uiFont.glyphs[glyph].advanceX ||
         GetGlyphInfo(uiFont,U'篝').value!=U'篝' || GetGlyphInfo(uiFont,U'柴').value!=U'柴' ||
         GetGlyphInfo(uiFont,U'救').value!=U'救' || GetGlyphInfo(uiFont,U'援').value!=U'援' ||
-        GetGlyphInfo(uiFont,U'势').value!=U'势' || GetGlyphInfo(uiFont,U'盘').value!=U'盘')
+        GetGlyphInfo(uiFont,U'势').value!=U'势' || GetGlyphInfo(uiFont,U'盘').value!=U'盘' ||
+        GetGlyphInfo(uiFont,U'镐').value!=U'镐' || GetGlyphInfo(uiFont,U'庇').value!=U'庇')
     {
         for (const char* file:{"C:/Windows/Fonts/Deng.ttf","C:/Windows/Fonts/simhei.ttf","C:/Windows/Fonts/msyh.ttc"})
         {

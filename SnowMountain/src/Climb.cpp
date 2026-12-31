@@ -1,5 +1,6 @@
 ﻿#include "Climb.h"
 #include "Landscape.h"
+#include "FieldCamp.h"
 #include "Summit.h"
 #include "Multiplayer.h"
 #include "ResourcePack.h"
@@ -80,6 +81,7 @@ bool MarkerGround(const Marker& p,float& y)
 {
     // 没有记录高度的旧标记落到露天表面。已记录楼层的标记禁止跳到洞顶。
     y=p.y==unknownMarkerY?Height(p.x,p.z):LayerHeight(p.x,p.z,p.y);
+    if (multiplayer) { y=ShelterFloor(p.x,p.z,y); }
     if (y<-55 || (p.y!=unknownMarkerY && fabsf(y-p.y)>1.f)) { return false; }
     return CanWalk(p.x,p.z,y) && MeshClear(p.x,p.z,y);
 }
@@ -266,7 +268,14 @@ void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
         else if (!run.equipped[i]) { NotifyClimb(TextFormat("按 %s 打开背包，选择携带",Shortcut(ActBag))); }
         else { use[i]=true; }
     }
+    if (multiplayer && (use[0] || use[1]))
+    {
+        // 丢弃、拾取和食用共用同一份库存，在服务端确认后才恢复数值。
+        ConsumeOnline(use[1]?1:0);
+        use[0]=use[1]=false;
+    }
     if (use[0]) { NotifyClimb(run.energy>=100?"体力已满":"已补充能量"); }
+    /* 旧版联机热饮只补体力。新逻辑见 FieldCamp 的消耗回执。
     if (use[1] && multiplayer)
     {
         // 多人没有失温，热饮改为小份体力补给。
@@ -274,6 +283,7 @@ void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
         if (run.energy<100) { run.items[1]--; run.energy=fminf(100,run.energy+18); }
         use[1]=false;
     }
+    */
     if (use[1]) { NotifyClimb(run.temp>=37?"体温已达上限":"喝下热饮，体温回升"); }
     if (use[3])
     {
@@ -338,9 +348,15 @@ void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
         *(1+.20f*storm+.19f*chilled+.08f*tired);
     if (multiplayer)
     {
-        // 天气和温度只影响表现，保留低体力减速以及下方统一的冲刺过渡。
+        // 保留多人无负重；失温和暴雪增加消耗，但不会新增独立的死亡条件。
         run.pace=1-.12f*tired;
         run.cost=.53f+.06f*mountain+.15f*altitude;
+        float exposure=run.sheltered?0.f:run.blizzard;
+        run.pace*=1-.15f*chilled-.10f*exposure;
+        run.cost*=1+.23f*chilled+.18f*exposure;
+        float cold=Smooth(8.f, -18.f,run.air);
+        run.cooling=run.sheltered?0.f:(.014f*cold+.005f*night+.012f*storm+.115f*exposure)
+                    *(run.coatOn?.62f:1.f);
     }
     // 原快跑瞬间切换且始终消耗 1.42 倍体力。速度与体力消耗同步过渡，松开方向键立即停步。
     // if (IsKeyDown(settings.keys[4])) { run.cost*=1.42f; }
@@ -357,7 +373,8 @@ void PrepareClimb(float x,float z,float dt,Vector3 forward,float altitude,
     run.cost*=1+.42f*run.sprint;
     if (multiplayer)
     {
-        run.recovery=run.warm?8.f:5.f;
+        // run.recovery=run.warm?8.f:5.f; // 有炉火的室内整间共享。
+        run.recovery=run.stoveWarm?10.f:run.warm?8.f:5.f*(1-.34f*chilled)*(run.sheltered?1.f:1-.23f*run.blizzard);
         return;
     }
 
@@ -429,6 +446,11 @@ void UpdateClimb(float x,float z,float moved,float dt)
     float activity=Clamp(moved/fmaxf(.001f,dt*3),0,1);
     float loss=run.cooling*(run.resting?2.65f:1.12f-.32f*activity);
     if (!multiplayer) { run.temp=Clamp(run.temp+dt*(run.warm?.26f:-loss),32,37); }
+    else
+    {
+        float heat=run.stoveWarm?.40f:run.warm?.26f:run.sheltered?0.f:run.air>8.f?.04f:0.f;
+        run.temp=Clamp(run.temp+dt*(heat-loss),32.f,37.f);
+    }
     if (multiplayer && run.summitMs)
     {
         // 继续消耗原有物资。疲劳仍减速，但不能再次倒地或触发失败结算。

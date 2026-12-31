@@ -197,7 +197,7 @@ bool BeginResourcePack(const wchar_t* output)
         if (!file.is_regular_file()) { continue; }
         auto ext=file.path().extension();
         // 旧版额外放行 file.path().filename()=="servers.ini"。环境配置归服务端，客户端不打包任何 ini。
-        if (ext!=".png" && ext!=".frag" && ext!=".vert" && ext!=".ttf" && ext!=".svg") { continue; }
+        if (ext!=".png" && ext!=".frag" && ext!=".vert" && ext!=".ttf" && ext!=".svg" && ext!=".glb") { continue; }
         if (file.path().filename()=="depth.frag") { continue; }
         Bytes data(file.file_size());
         std::ifstream input(file.path(),std::ios::binary);

@@ -123,16 +123,16 @@ static int controlPage=0;
 static bool bindPad=false;
 static const char* controlNames[ControlCount]={
     "前进","后退","向左","向右","快跑","休息","上一格","下一格","使用选中格",
-    "背包","全山地图","标记","传送","手记 / 相册","收起委托","露营","调查 / 搜寻 / 救援",
+    "背包","全山地图","标记","传送","手记 / 相册","收起委托","露营","交互 / 拾取 / 救援",
     "相机","三脚架","拍摄","放大","缩小","照片昵称","吹哨（多人）","隐藏界面","释放鼠标","暂停",
-    "调试面板","切换全屏","断线重试","确认","返回","手势轮盘（多人）"
+    "调试面板","切换全屏","断线重试","确认","返回","手势轮盘（多人）","丢出物资（多人）"
 };
 static void DrawBindings()
 {
     const char* groups[]={"攀登","快捷栏","探索","摄影","系统"};
     constexpr int rows[][7]={
         {ActForward,ActBackward,ActLeft,ActRight,ActSprint,ActRest,ActWhistle},
-        {ActPrevSlot,ActNextSlot,ActUseSlot,ActBag,ActGesture,-1,-1},
+        {ActPrevSlot,ActNextSlot,ActUseSlot,ActBag,ActGesture,ActDrop,-1},
         {ActMap,ActMark,ActTravel,ActJournal,ActTrack,ActCamp,ActUse},
         {ActCamera,ActTripod,ActPhoto,ActZoomIn,ActZoomOut,ActNames,ActHUD},
         {ActPause,ActCursor,ActStats,ActFullscreen,ActRetry,ActConfirm,ActBack}

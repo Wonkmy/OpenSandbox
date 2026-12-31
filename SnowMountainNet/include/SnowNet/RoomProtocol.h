@@ -79,7 +79,45 @@ struct EnvironmentInfo
 bool ValidEnvironmentKey(std::string_view key);
 bool ValidGameIp(std::string_view ip);
 enum class Op : std::uint8_t { Counts=1, Join, Roster, Leave, Rejected, World, Resume, Realms, SelectRealm, Environments, Whistle,
-                               TendFire, Fires, Assist, Rescues, Gesture, Summit };
+                               TendFire, Fires, Assist, Rescues, Gesture, Summit, Supply, Supplied };
+
+// 物资下标与背包一致，工具、添柴等动作不作为可转让物品。
+using Inventory=std::array<std::uint8_t,6>;
+inline constexpr Inventory itemLimit{6,5,4,1,1,1};
+inline constexpr unsigned maxDrops=24,dropLifeMs=180000,dropFlightMs=420,stoveMs=45000;
+inline constexpr float hutX=5.2f,hutZ=4.2f;
+struct Shelter
+{
+    float x=0,y=0,z=0;
+    std::uint32_t endMs=0;
+    std::uint8_t repair=0;
+    bool placed=false;
+};
+using Shelters=std::array<Shelter,2>;
+inline constexpr unsigned maxSites=10;
+struct ShelterSite
+{
+    float x=0,y=0,z=0;
+    bool low=false; // 山脚和山腰分开抽取。
+};
+struct GroundItem
+{
+    float x=0,y=0,z=0;
+    std::uint32_t id=0,ms=0;
+    std::uint8_t item=0;
+    // 只有刚抛出的通知携带起点，后加入者直接看到地上的物资。
+    float fromX=0,fromY=0,fromZ=0;
+    bool airborne=false;
+    float groundY=0; // 只在丢出请求携带，供服务端在庇护所换址时恢复地面高度。
+};
+enum class Supply : std::uint8_t { Site, Repair, Fuel, Drop, Take, Consume };
+enum class SupplyError : std::uint8_t { None, Range, Empty, Full, Gone, Busy, Finished };
+struct SupplyEvent
+{
+    Supply action=Supply::Site;
+    GroundItem point;
+    SupplyError error=SupplyError::None;
+};
 
 // 可靠控制消息与照片分片分流。普通移动包不携带登顶信息。
 enum class Peak : std::uint8_t
@@ -163,6 +201,12 @@ struct Message
     Assist action=Assist::Down;
     std::uint32_t patient=0;
     std::vector<Rescue> rescues;
+    Inventory inventory{};
+    // Shelter shelter; // v18 只允许一个地基。
+    Shelters huts{};
+    std::vector<ShelterSite> sites;
+    std::vector<GroundItem> drops;
+    SupplyEvent supply;
 };
 
 enum class Gait : std::uint8_t { Idle, Walk, Run, Slide };

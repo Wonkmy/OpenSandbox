@@ -125,6 +125,9 @@ void RoomServer::Leave(Peer peer,bool temporary)
     session.nextGesture={};
     session.fireUses=0;
     session.nextFire={};
+    session.inventory={};
+    session.retryKit={};
+    session.nextSupply={};
     realm.refreshLobby=true;
 }
 
@@ -136,7 +139,7 @@ void RoomServer::Remove(Peer peer,bool keepSeat)
         auto& room=realms.at(session.realm).rooms[session.mountain][session.room];
         room.held.push_back({session.player,session.ticket,
             std::chrono::steady_clock::now()+std::chrono::seconds(reconnectSeconds),session.rescue,
-            session.nextWhistle,session.fireUses,session.nextGesture});
+            session.nextWhistle,session.fireUses,session.nextGesture,session.inventory,session.retryKit});
     }
     Leave(peer,keepSeat);
     sessions[peer]={};
@@ -163,6 +166,8 @@ bool RoomServer::Resume(Peer peer,const Message& request)
         session.nextWhistle=seat->nextWhistle;
         session.nextGesture=seat->nextGesture;
         session.fireUses=seat->fireUses;
+        session.inventory=seat->inventory;
+        session.retryKit=seat->retryKit;
         room.held.erase(seat);
         room.peers.push_back(peer);
     }
@@ -179,6 +184,8 @@ bool RoomServer::Resume(Peer peer,const Message& request)
         session.nextWhistle=sessions[*old].nextWhistle;
         session.nextGesture=sessions[*old].nextGesture;
         session.fireUses=sessions[*old].fireUses;
+        session.inventory=sessions[*old].inventory;
+        session.retryKit=sessions[*old].retryKit;
         PeakLeave(room,session.player,true);
         sessions[*old]={};
         network.Drop(*old);
@@ -203,6 +210,176 @@ std::uint32_t RoomServer::Room::ElapsedMs() const
     return static_cast<std::uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(age).count());
 }
 
+// 房间只存可用地基。每次抽签排除旧址、同伴和正在使用的篝火。
+void RoomServer::PlaceShelters(Realm& realm,Room& room)
+{
+    static std::mt19937 rng(std::random_device{}());
+    const auto ms=room.ElapsedMs();
+    std::vector<ShelterSite> available;
+    for (const auto& site:room.sites)
+    {
+        auto near=[&](const auto& p,float radius) { return std::hypot(site.x-p.x,site.z-p.z)<radius; };
+        bool blocked=false;
+        for (const auto& h:room.huts) { blocked|=h.placed && near(h,22); }
+        for (Peer peer:room.peers)
+        {
+            const auto& foot=sessions[peer].motion.latest;
+            blocked|=foot.id && near(foot,13);
+        }
+        for (const auto& fire:room.fires) { blocked|=fire.endMs>ms && near(fire,12); }
+        for (const auto& drop:room.drops) { blocked|=ms-drop.ms<dropLifeMs && near(drop,11); }
+        if (!blocked) { available.push_back(site); }
+    }
+    if (available.empty()) { return; }
+    std::shuffle(available.begin(),available.end(),rng);
+    auto make=[](const ShelterSite& s){ return Shelter{s.x,s.y,s.z,0,0,true}; };
+    const auto& first=available.front();
+    Shelters next{};
+    next[0]=make(first);
+    // 至少留一个后备位置。能分区时一座在山脚、一座在半山腰。
+    if (room.sites.size()>=3 && (rng()&1u))
+    {
+        for (const auto& site:available)
+        {
+            if (std::hypot(site.x-first.x,site.z-first.z)<45) { continue; }
+            if (!next[1].placed || site.low!=first.low) { next[1]=make(site); }
+            if (site.low!=first.low) { break; }
+        }
+    }
+    // 原地板或坡道上留下的物资落回地表，拾取坐标与客户端一致。
+    for (auto& drop:room.drops) { drop.y=drop.groundY; }
+    room.huts=next; // 新址的修理度和炉火清零，随下一份可靠名单发给全房。
+    room.changed=realm.refreshLobby=true;
+    room.moveHuts=false;
+}
+
+void RoomServer::UpdateShelters(Realm& realm,Room& room,std::uint32_t ms)
+{
+    if (room.sites.empty() || ms<room.checkHutsMs || !room.held.empty()) { return; }
+    room.checkHutsMs=ms+500;
+    bool all=true,occupied=false;
+    for (Peer peer:room.peers)
+    {
+        const auto& s=sessions[peer];
+        all&=s.player.summitMs!=0;
+        const auto& p=s.motion.latest;
+        if (!p.id) { occupied=true; continue; }
+        // 连门外坡道也留一圈缓冲。掉线留位期间暂缓换址，以免重连站到半空。
+        for (const auto& h:room.huts)
+        {
+            if (h.placed && std::abs(p.x-h.x)<hutX+1.5f && p.z>h.z-hutZ-1.5f && p.z<h.z+hutZ+6.5f)
+            { occupied=true; }
+        }
+    }
+    if (all && !room.allReached && room.huts[0].placed) { room.moveHuts=true; }
+    room.allReached=all;
+    if (!room.huts[0].placed || (room.moveHuts && !occupied)) { PlaceShelters(realm,room); }
+}
+
+// 同一房间的地面物资只有一份。扣除、拾取、添燃料与普通消耗按收包顺序结算。
+void RoomServer::HandleSupply(Peer peer,SupplyEvent event)
+{
+    auto& s=sessions[peer];
+    auto& room=realms.at(s.realm).rooms[s.mountain][s.room];
+    // 修理和添火使用房间内序号，并复核坐标，换址前的迟到请求不能作用在新屋上。
+    const auto index=event.point.id;
+    auto& hut=room.huts[index<room.huts.size()?index:0];
+    auto& drops=room.drops;
+    const auto ms=room.ElapsedMs();
+    const auto now=std::chrono::steady_clock::now();
+    const auto& feet=s.motion.latest;
+    std::erase_if(drops,[ms](const GroundItem& p){ return ms-p.ms>=dropLifeMs; });
+    auto& p=event.point;
+    auto& error=event.error;
+    auto nearPoint=[&](const GroundItem& spot,float r)
+    {
+        return std::hypot(feet.x-spot.x,feet.z-spot.z)<=r && std::abs(feet.y-spot.y)<2.5f;
+    };
+    // v18 直接采用首位玩家上报的唯一地点。v19 的候选地点在 Handle 中交给房间抽取。
+    if (now<s.nextSupply || s.rescue.state==Condition::Down || s.rescue.state==Condition::Failed ||
+             s.rescue.Rising(ms)) { error=SupplyError::Busy; }
+    else if (event.action!=Supply::Consume && (!feet.id || now-s.motion.received>std::chrono::seconds(3)))
+    { error=SupplyError::Range; }
+    else if (event.action==Supply::Consume)
+    {
+        if (p.item>1 || !s.inventory[p.item]) { error=SupplyError::Empty; }
+        else { --s.inventory[p.item]; }
+    }
+    else if (event.action==Supply::Drop)
+    {
+        if (!nearPoint(p,3.2f) || p.groundY>p.y+.05f || p.groundY<p.y-8.f) { error=SupplyError::Range; }
+        else if (!s.inventory[p.item]) { error=SupplyError::Empty; }
+        else if (drops.size()>=maxDrops) { error=SupplyError::Full; }
+        else
+        {
+            --s.inventory[p.item];
+            // 重试仍可补回自己消耗的物资，已交给同伴或留在地上的不能再领一份。
+            --s.retryKit[p.item];
+            p.id=room.nextDropId++;
+            p.ms=ms;
+            drops.push_back(p);
+            p.fromX=feet.x;
+            p.fromY=feet.y+1.14f;
+            p.fromZ=feet.z;
+        }
+    }
+    else if (event.action==Supply::Take)
+    {
+        auto found=std::find_if(drops.begin(),drops.end(),[&](const GroundItem& d){ return d.id==p.id; });
+        if (found==drops.end()) { error=SupplyError::Gone; }
+        else if (ms-found->ms<dropFlightMs) { error=SupplyError::Busy; }
+        else if (!nearPoint(*found,3.3f)) { error=SupplyError::Range; }
+        else if (s.inventory[found->item]>=itemLimit[found->item]) { error=SupplyError::Full; }
+        else
+        {
+            p=*found;
+            ++s.inventory[p.item];
+            // 背包上限留到重试时再算，避免满配出发、吃掉后拾回又放下导致少领。
+            if (s.retryKit[p.item]<2*itemLimit[p.item]) { ++s.retryKit[p.item]; }
+            drops.erase(found);
+        }
+    }
+    else if (index>=room.huts.size() || !hut.placed || std::abs(feet.y-hut.y)>5.f) { error=SupplyError::Range; }
+    else if (event.action==Supply::Repair)
+    {
+        float dx=std::abs(feet.x-hut.x)-hutX,dz=std::abs(feet.z-hut.z)-hutZ;
+        if (hut.repair==100) { error=SupplyError::Finished; }
+        else if (std::hypot(std::max(0.f,dx),std::max(0.f,dz))>4.6f || std::abs(p.x-hut.x)>hutX+.4f ||
+                 std::abs(p.z-hut.z)>hutZ+.4f || std::abs(p.y-hut.y)>5.5f) { error=SupplyError::Range; }
+        else { hut.repair+=10; }
+    }
+    else
+    {
+        if (hut.repair!=100 || std::abs(p.x-hut.x)>.1f || std::abs(p.z-hut.z)>.1f ||
+            std::abs(feet.y-hut.y)>1.f || std::abs(feet.x-hut.x)>=hutX ||
+            std::abs(feet.z-hut.z)>=hutZ || std::hypot(feet.x-hut.x,feet.z-hut.z+2.25f)>3.8f)
+        { error=SupplyError::Range; }
+        else if (!s.inventory[2]) { error=SupplyError::Empty; }
+        else
+        {
+            --s.inventory[2];
+            hut.endMs=std::max(ms,hut.endMs)+stoveMs;
+        }
+    }
+    if (event.action!=Supply::Site && error==SupplyError::None)
+    {
+        s.nextSupply=now+std::chrono::milliseconds(event.action==Supply::Repair?380:120);
+    }
+    Message reply{Op::Supplied,s.realm};
+    reply.mountain=s.mountain;
+    reply.room=s.room;
+    reply.self=s.player.id;
+    reply.supply=event;
+    reply.huts=room.huts;
+    const auto recipients=room.peers;
+    for (Peer listener:recipients)
+    {
+        if (listener!=peer && (error!=SupplyError::None || event.action==Supply::Consume)) { continue; }
+        reply.inventory=sessions[listener].inventory;
+        if (!network.Send(listener,Encode(reply))) { Remove(listener,true); }
+    }
+}
+
 void RoomServer::TendFire(Peer peer,const Campfire& target)
 {
     auto& session=sessions[peer];
@@ -222,7 +399,8 @@ void RoomServer::TendFire(Peer peer,const Campfire& target)
         return dx*dx+dz*dz<=radius*radius && std::abs(a.y-b.y)<=height;
     };
     // 地形和准星由客户端判断。服务端复核同房目标和最近一次脚底坐标，给移动同步留少量余量。
-    if (!player.id || now-session.motion.received>std::chrono::seconds(3) || now<session.nextFire)
+    if (!session.inventory[2] || session.rescue.state==Condition::Down || session.rescue.state==Condition::Failed ||
+        !player.id || now-session.motion.received>std::chrono::seconds(3) || now<session.nextFire)
     {
         reply.fireError=FireError::Range;
     }
@@ -252,16 +430,18 @@ void RoomServer::TendFire(Peer peer,const Campfire& target)
     if (accepted)
     {
         ++session.fireUses;
+        --session.inventory[2];
         session.nextFire=now+std::chrono::milliseconds(450);
     }
     reply.fireUses=session.fireUses;
     reply.fires=fires;
-    const auto bytes=Encode(reply);
     // 只在状态变化时发可靠快照，不按帧广播剩余秒数。失败仅回给本人。
     const auto recipients=room.peers;
     for (Peer listener:recipients)
     {
-        if ((accepted || listener==peer) && !network.Send(listener,bytes)) { Remove(listener,true); }
+        if (!accepted && listener!=peer) { continue; }
+        reply.inventory=sessions[listener].inventory;
+        if (!network.Send(listener,Encode(reply))) { Remove(listener,true); }
     }
 }
 
@@ -349,7 +529,15 @@ void RoomServer::AssistPlayer(Peer peer,const Message& request)
             r.state=Condition::Failed;
             r.helper=r.helpAt=0;
         }
-        else if (action==Assist::Restart && r.id && r.state!=Condition::Down && !r.Rising(ms)) { r={}; }
+        // 旧版只清除救援状态。坠谷也能直接重试，此时可能完全没有救援记录。
+        else if (action==Assist::Restart && !player.player.summitMs && r.state!=Condition::Down && !r.Rising(ms))
+        {
+            r={};
+            for (unsigned i=0;i<itemLimit.size();++i)
+            { player.retryKit[i]=std::min(player.retryKit[i],itemLimit[i]); }
+            player.inventory=player.retryKit;
+            room.changed=true;
+        }
         else { return; }
         UpdateRescues(room,true);
         return;
@@ -456,6 +644,25 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
         return;
     }
     if (!session.realm || request.realm!=session.realm) { Remove(peer); return; }
+    if (request.op==Op::Supply)
+    {
+        if (session.room==lobby || request.mountain!=session.mountain || request.room!=session.room) { return; }
+        if (request.supply.action==Supply::Site)
+        {
+            auto& realm=realms.at(session.realm);
+            auto& room=realm.rooms[session.mountain][session.room];
+            if (!room.sites.empty()) { return; }
+            for (const auto& site:request.sites)
+            {
+                if (std::abs(site.x)>5000 || std::abs(site.y)>5000 || std::abs(site.z)>5000) { continue; }
+                if (std::none_of(room.sites.begin(),room.sites.end(),[&](const ShelterSite& other)
+                    { return std::hypot(site.x-other.x,site.z-other.z)<22; })) { room.sites.push_back(site); }
+            }
+            if (!room.sites.empty()) { PlaceShelters(realm,room); }
+        }
+        else { HandleSupply(peer,request.supply); }
+        return;
+    }
     if (request.op==Op::Summit)
     {
         if (session.room!=lobby && request.mountain==session.mountain && request.room==session.room)
@@ -472,7 +679,7 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
     }
     if (request.op==Op::TendFire)
     {
-        if (session.rescue.state==Condition::Down) { return; }
+        // 倒地和生火在途时也要回复失败，否则客户端会一直等待库存确认。
         if (session.room!=lobby && request.mountain==session.mountain && request.room==session.room)
         {
             TendFire(peer,request.target);
@@ -562,6 +769,8 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
             session.player.slot=static_cast<std::uint8_t>(std::find(used.begin(),used.end(),false)-used.begin());
             session.player.name=request.name;
             session.player.look=request.look;
+            session.inventory=request.inventory;
+            session.retryKit=request.inventory;
             static std::random_device random;
             do { for (auto& part:session.ticket) { part=random(); } } while (session.ticket==ResumeTicket{});
             // 空房重新开局才重置时间。后来者、重试和更换首位玩家都不重置。
@@ -572,10 +781,17 @@ void RoomServer::Handle(Peer peer,const Bytes& data,bool realtime)
                 room.photo={};
                 room.fires.clear();
                 room.nextFireId=1;
+                room.huts={};
+                room.sites.clear();
+                room.checkHutsMs=0;
+                room.moveHuts=false;
+                room.drops.clear();
+                room.nextDropId=1;
                 room.nextHazard=13000;
                 room.lastSync=0;
             }
             if (room.photo.state.kind==Peak::Done) { ClosePhoto(room,false); }
+            room.allReached=false;
             room.peers.push_back(peer);
             room.changed=true;
             realm.refreshLobby=true;
@@ -639,6 +855,11 @@ void RoomServer::Publish(std::uint8_t id,Realm& realm)
             roster.room=static_cast<std::uint8_t>(index);
             room.world.ms=room.ElapsedMs();
             roster.world=room.world;
+            roster.huts=room.huts;
+            for (const auto& p:room.drops)
+            {
+                if (room.world.ms-p.ms<dropLifeMs) { roster.drops.push_back(p); }
+            }
             for (auto& fire:room.fires)
             {
                 if (fire.endMs>room.world.ms) { roster.fires.push_back(fire); }
@@ -654,6 +875,7 @@ void RoomServer::Publish(std::uint8_t id,Realm& realm)
                 sessions[peer].motion.sent={};
                 roster.self=sessions[peer].player.id;
                 roster.fireUses=sessions[peer].fireUses;
+                roster.inventory=sessions[peer].inventory;
                 roster.ticket=sessions[peer].ticket; // 不放进公共成员列表。
                 // 已经收到过名单的玩家仍有原凭据，发包失败时走与意外掉线相同的处理。
                 if (!network.Send(peer,Encode(roster))) { Remove(peer,true); continue; }
@@ -794,6 +1016,7 @@ void RoomServer::PublishWorlds()
                 UpdateRescues(room);
                 auto ms=room.ElapsedMs();
                 TickPeak(room,ms);
+                UpdateShelters(realm,room,ms);
                 auto& world=room.world;
                 const bool ended=world.site && ms-world.hazardMs>=warningMs+hazardDurationMs[i];
                 // if (ms-room.lastSync<1000) { continue; } // 旧版每秒校时，灾害开始时会重置 lastSync。

@@ -14,7 +14,7 @@ public:
     const std::vector<RealmInfo>& Realms() const { return realms; }
     std::uint8_t RealmId() const { return realm; }
     bool SelectRealm(std::uint8_t id);
-    bool Join(int mountain,int room,std::string_view nickname,const Appearance& look={});
+    bool Join(int mountain,int room,std::string_view nickname,const Appearance& look={},const int* pack=nullptr);
     // 兼容只指定山脉的旧调用，默认加入该山的 01 号房。
     bool Join(int mountain,std::string_view nickname) { return Join(mountain,0,nickname); }
     bool Leave();
@@ -39,6 +39,12 @@ public:
     const std::vector<Campfire>& Fires() const { return fires; }
     std::uint32_t FireUses() const { return fireUses; }
     FireError TakeFireError();
+    bool SendSupply(Supply action,GroundItem point={});
+    const Inventory& Items() const { return inventory; }
+    const Shelters& Huts() const { return huts; }
+    void SendSites(const std::vector<ShelterSite>& sites);
+    const std::vector<GroundItem>& Drops() const { return drops; }
+    std::vector<SupplyEvent> TakeSupplies();
     const RoomWorld& World() const { return world; }
     double WorldSeconds() const;
     void Update();
@@ -91,6 +97,12 @@ private:
     std::uint32_t fireUses=0;
     FireError fireError=FireError::None;
     bool firePending=false;
+    Inventory inventory{};
+    Shelters huts{};
+    std::vector<GroundItem> drops;
+    std::vector<SupplyEvent> supplies;
+    bool supplyPending=false;
+    std::chrono::steady_clock::time_point nextSupply{};
     std::chrono::steady_clock::time_point nextFire{};
     std::string error;
     std::string serverIp;
