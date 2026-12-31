@@ -1,5 +1,10 @@
 #pragma once
 
+#ifdef _WIN32
+// 图形窗口尚未就绪时也能显示的系统提示。
+void ShowStartupError(const wchar_t* message);
+#endif
+
 // 正式版打开 PAK 后，工作目录是当前用户的“文档/SnowMountain”。
 #ifdef SNOW_PACKED_TERRAIN
 // #define SNOW_SAVE(name) name  // 旧版写在 exe 旁。

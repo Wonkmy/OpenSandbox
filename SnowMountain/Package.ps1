@@ -1,4 +1,5 @@
 ﻿# 发布目录只放成品和压缩包，编译中间文件、烘焙工具和临时文件另存。
+param([switch]$ZipOnly)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 # 旧版把工具和分发文件混放在 out\SnowDemo 下。
@@ -155,6 +156,21 @@ try {
     Assert-SnowPublishPath $release
     Assert-SnowPublishPath $previous
     Assert-SnowPublishPath $latest
+    # 仅更新试玩 ZIP 时保留邀请资料。新包完成后同盘替换，不额外留一套解压文件。
+    if ($ZipOnly) {
+        New-Item -ItemType Directory -Path $latest -Force | Out-Null
+        $targetZip=Join-Path $latest (Split-Path -Leaf $archive)
+        Assert-SnowPublishPath $targetZip
+        if (Test-Path -LiteralPath $targetZip -PathType Leaf) {
+            [IO.File]::Replace($archive,$targetZip,[NullString]::Value)
+        } else {
+            [IO.File]::Move($archive,$targetZip)
+        }
+        $installed=$true
+        Write-Host $notice
+        Get-Item -LiteralPath $targetZip | Select-Object FullName,Length
+        return
+    }
     if (Test-Path -LiteralPath $latest) {
         # 本地旧版可能留下存档和照片，打完 ZIP 再保留供首次迁移，不带给玩家。
         if (!(Test-Path -LiteralPath $latest -PathType Container)) { throw 'Publish 路径被文件占用。' }

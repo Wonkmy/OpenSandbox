@@ -16,6 +16,12 @@
 #include "TerrainCache.h"
 #include "Wind.h"
 #include <algorithm>
+#if defined(_WIN32) && !defined(SNOW_TERRAIN_BAKER)
+#include "external/glad.h"
+#define GLFW_INCLUDE_NONE
+#include "external/glfw/include/GLFW/glfw3.h"
+#include <cstdio>
+#endif
 
 #ifdef SNOW_TERRAIN_BAKER
 // 独立发布工具只生成场景，不进入游戏、不加载或修改玩家存档。
@@ -24,15 +30,52 @@ int wmain(int argc,wchar_t** argv)
     return argc==3?BakeAllTerrain(argv[1],argv[2]):1;
 }
 #else
+#ifdef _WIN32
+static bool CheckGraphicsStartup()
+{
+    // 检查这次窗口实际取得的上下文。rlGetVersion() 只反映编译选项。
+    const bool ready=IsWindowReady();
+    if (ready && GLAD_GL_VERSION_3_3) { return true; }
+
+    const int error=glfwGetError(nullptr);
+    if (ready || error==GLFW_VERSION_UNAVAILABLE || error==GLFW_API_UNAVAILABLE)
+    {
+        ShowStartupError(L"当前显卡或驱动无法提供游戏需要的 OpenGL 3.3。\n\n"
+                         L"请从电脑或显卡厂商官网下载并安装最新显卡驱动，然后重启电脑。\n"
+                         L"如果有两块显卡，请在 Windows 图形设置中为 SnowMountain.exe 选择高性能显卡。\n\n"
+                         L"如果显卡本身不支持 OpenGL 3.3，需要使用支持该版本的显卡。");
+    }
+    else
+    {
+        ShowStartupError(L"无法创建游戏窗口或初始化图形设备。\n\n"
+                         L"请检查显示设置和显卡驱动。如果正在使用远程桌面，请在本机重试。\n"
+                         L"游戏需要 OpenGL 3.3 或更高版本。");
+    }
+    if (ready) { CloseWindow(); }
+    return false;
+}
+#endif
+
 int main()
 {
     // 原窗口 MSAA 需重建窗口才能切换，改用即时切换的场景 FXAA。
     // SetConfigFlags(FLAG_WINDOW_RESIZABLE|FLAG_VSYNC_HINT|FLAG_MSAA_4X_HINT);
     SetConfigFlags(FLAG_WINDOW_RESIZABLE|FLAG_VSYNC_HINT);
+#ifdef _WIN32
+    // raylib 默认遇到图形设备激活失败会直接退出。仅在启动期间接管日志，让错误返回到下方提示。
+    SetTraceLogCallback([](int,const char* format,va_list args) {
+        std::vfprintf(stdout,format,args);
+        std::fputc('\n',stdout);
+    });
+#endif
 #ifdef SNOW_PACKED_TERRAIN
     InitWindow(1280,720,"雪境之巅  |  SnowMountain");
 #else
     InitWindow(1280,720,"雪境之巅  |  SnowMountain   ·   试玩版");
+#endif
+#ifdef _WIN32
+    SetTraceLogCallback(nullptr);
+    if (!CheckGraphicsStartup()) { return 1; }
 #endif
     SetExitKey(KEY_NULL);
     SetWindowMinSize(960,540);

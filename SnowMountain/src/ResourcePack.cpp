@@ -1,9 +1,17 @@
 #include "ResourcePack.h"
-#if defined(SNOW_PACKED_TERRAIN) || defined(SNOW_TERRAIN_BAKER)
+#ifdef _WIN32
 // Windows 头文件单独留在这里，避免和 raylib 的 CloseWindow、Rectangle 等名字冲突。
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+
+void ShowStartupError(const wchar_t* message)
+{
+    MessageBoxW(nullptr,message,L"雪境之巅 · 无法启动",MB_OK|MB_ICONERROR|MB_SETFOREGROUND);
+}
+#endif
+
+#if defined(SNOW_PACKED_TERRAIN) || defined(SNOW_TERRAIN_BAKER)
 #ifdef SNOW_PACKED_TERRAIN
 #include <objbase.h>
 #include <shlobj.h>
