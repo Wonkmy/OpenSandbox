@@ -91,9 +91,12 @@ int main(int argc,char** argv)
 #endif
     using namespace snow::net;
     bool gameOnly=argc==3 && std::string_view(argv[1])=="--game" && ValidEnvironmentKey(argv[2]);
-    if (argc!=1 && !gameOnly)
+    // 云主机的公网地址可能由 NAT 映射。单区域部署时同时监听目录和游戏，仍公布配置中的公网 IP。
+    bool cloud=argc==3 && std::string_view(argv[1])=="--cloud" && ValidEnvironmentKey(argv[2]);
+    // if (argc!=1 && !gameOnly) // 旧版只能启动独立游戏节点。
+    if (argc!=1 && !gameOnly && !cloud)
     {
-        std::fprintf(stderr,"用法：SnowMountainServer [--game 环境标识]，游戏端口固定 UDP %u。\n",unsigned(gamePort));
+        std::fprintf(stderr,"用法：SnowMountainServer [--game 环境标识 | --cloud 环境标识]，游戏端口固定 UDP %u。\n",unsigned(gamePort));
         return 1;
     }
 #if 0 // 旧版命令行允许覆盖端口。各环境改按 IP 区分，不能再修改端口。
@@ -112,7 +115,8 @@ int main(int argc,char** argv)
     std::vector<EnvironmentConfig> entries;
     int outboundMbps=3;
     if (!LoadServerConfig(config,entries,outboundMbps)) { return 1; }
-    if (gameOnly)
+    const bool singleNode=gameOnly || cloud;
+    if (singleNode)
     {
         // 独立节点只托管指定环境，不能凭一个不存在的标识启动默认房间。
         std::erase_if(entries,[&](const auto& entry){ return entry.info.key!=argv[2]; });
@@ -205,16 +209,16 @@ int main(int argc,char** argv)
         }
         std::printf("\n[%s] %s  %s  %s:%u\n",info.key.c_str(),info.name.c_str(),
                     info.status==EnvironmentStatus::Busy?"忙碌":"开启",info.ip.c_str(),unsigned(gamePort));
-        if (!gameOnly && !info.ip.starts_with("127.") && std::find(local.begin(),local.end(),info.ip)==local.end())
+        if (!singleNode && !info.ip.starts_with("127.") && std::find(local.begin(),local.end(),info.ip)==local.end())
         {
             std::printf("远端环境，仅加入目录。\n");
             continue;
         }
         auto server=std::make_unique<RoomServer>();
         // 旧版 Start(config,info.key,...) 会让所有本机环境复用同一份游戏服清单。
-        if (!server->Start(entries[i],gameOnly?nullptr:info.ip.c_str()))
+        if (!server->Start(entries[i],singleNode?nullptr:info.ip.c_str()))
         {
-            if (gameOnly) { return 1; }
+            if (singleNode) { return 1; }
             std::fprintf(stderr,"%s 启动失败，目录中标为不可用。\n",info.name.c_str());
             info.status=EnvironmentStatus::Unavailable;
             info.ip.clear();

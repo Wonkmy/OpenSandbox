@@ -6,39 +6,17 @@
   },
   "environments": [
     {
-      "id": "live",
-      "name": "亚洲",
-      "status": "closed",
-      "ip": "",
-      "realms": []
-    },
-    {
       "id": "test",
-      "name": "欧洲",
+      "name": "测试服",
       "status": "open",
-      "ip": "192.168.49.103",
+      "ip": "8.152.215.179",
       "realms": [
         { "id": 1, "name": "云海之巅" },
         { "id": 2, "name": "长夜星河" },
-        { "id": 3, "name": "松风雪谷" }
+        { "id": 3, "name": "松风雪谷" },
+        { "id": 4, "name": "林海听风" },
+        { "id": 5, "name": "雪岭晨光" }
       ]
-    },
-    {
-      "id": "local",
-      "name": "大洋洲",
-      "status": "open",
-      "ip": "127.0.0.1",
-      "realms": [
-        { "id": 1, "name": "云海之巅" },
-        { "id": 2, "name": "长夜星河" }
-      ]
-    },
-    {
-      "id": "bt",
-      "name": "北美洲",
-      "status": "closed",
-      "ip": "",
-      "realms": []
     }
   ]
 }

@@ -5,8 +5,9 @@
 
 using snow::net::State;
 static constexpr char choicePath[]=SNOW_SAVE("multiplayer-choice.ini");
-// 本机联调的唯一目录入口，环境的实际 IP 只从服务器获得。
-static constexpr char directoryHost[]="127.0.0.1";
+// static constexpr char directoryHost[]="127.0.0.1"; // 本机联调入口。
+// 种子测试版只内置目录地址，区域和游戏服仍由服务端统一下发。
+static constexpr char directoryHost[]="8.152.215.179";
 
 #if 0 // 旧版从本地文件解析每个环境的 IP 和端口。联网只使用服务端下发的目录。
 static std::string Trim(std::string_view text)

@@ -73,6 +73,8 @@ try {
         $gameSources=$project.Project.ItemGroup.ClCompile | Where-Object { $_.Include } | ForEach-Object { Join-Path $PSScriptRoot $_.Include }
         $gameSources+=@("$net\src\Transport.cpp","$net\src\RoomProtocol.cpp","$net\src\RoomClient.cpp")
         $flags+="/I$net\include"
+        # 烘焙器和客户端都会编译 Transport.cpp，同样需要 ENet 头文件。
+        $flags+="/I$enet\include"
         $objects+='ws2_32.lib'
         # 工具留在工作目录，不随包分发。始终从项目原始 OBJ 生成五座山与后三座的试玩版本。
         $baker=Join-Path $work 'SnowTerrainBaker.exe'

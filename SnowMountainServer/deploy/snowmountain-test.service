@@ -1,0 +1,24 @@
+[Unit]
+Description=SnowMountain seed test directory and game rooms
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/snowmountain-test
+ExecStart=/opt/snowmountain-test/SnowMountainServer --cloud test
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=20
+UMask=0077
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
